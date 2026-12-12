@@ -1,0 +1,19 @@
+[package]
+name = "word0"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Phase-0 spike: WordCraft's headless DOCX engine driven server-side behind an Axum HTTP route."
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Spike shortcut: path-dep directly onto WordCraft's byte-oriented codec + model
+# crates. They anchor to the wordcraft workspace for their `workspace = true`
+# inheritance. Phase 1 would vendor these into the forkable-co org to satisfy
+# the platform's "git deps only from forkable-co" rule (0-contrib core.md §9).
+wordcraft-doc = { path = "../wordcraft/crates/doc" }
+wordcraft-docx = { path = "../wordcraft/crates/docx" }
