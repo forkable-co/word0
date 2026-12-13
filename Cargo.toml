@@ -19,6 +19,7 @@ license = "MPL-2.0"
 zero-tenant = { path = "../0-libs/crates/zero-tenant" }
 zero-http = { path = "../0-libs/crates/zero-http" }
 zero-auth = { path = "../0-libs/crates/zero-auth" }
+zero-authz = { path = "../0-libs/crates/zero-authz" }
 
 # --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
 # SPIKE SHORTCUT + CONFORMANCE DEBT: local path-deps. The engine crates pull

@@ -44,6 +44,11 @@ pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>) -> Route
             "/v1/documents",
             post(documents::create).get(documents::list),
         )
+        .route("/v1/documents/{id}", get(documents::get_one))
+        .route(
+            "/v1/documents/{id}/grants",
+            post(documents::add_grant).delete(documents::remove_grant),
+        )
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(sessions)
         .with_state(state)

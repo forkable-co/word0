@@ -190,3 +190,53 @@ async fn user_discovers_own_tenant_but_not_others() {
         "a user cannot see other users' memberships"
     );
 }
+
+// The authz tuple table is a tenant resource: a grant written in one tenant is
+// invisible under another, so sharing can never leak across tenants.
+#[tokio::test]
+#[ignore = "needs Postgres as the NOSUPERUSER app role"]
+async fn relationship_grants_are_tenant_isolated() {
+    let pool = setup().await;
+    let a = new_tenant(&pool, "rel-a").await;
+    let b = new_tenant(&pool, "rel-b").await;
+
+    add_grant(&pool, a).await;
+    add_grant(&pool, b).await;
+
+    assert_eq!(
+        grant_count(&pool, a).await,
+        1,
+        "tenant A sees only its own grant"
+    );
+    assert_eq!(
+        grant_count(&pool, b).await,
+        1,
+        "tenant B sees only its own grant"
+    );
+}
+
+async fn add_grant(pool: &PgPool, tenant: Uuid) {
+    let mut tx = begin_tenant(pool, tenant).await.expect("begin_tenant");
+    sqlx::query(
+        "insert into relationships \
+         (tenant_id, object_type, object_id, relation, subject_type, subject_id) \
+         values ($1, 'document', $2, 'owner', 'user', $3)",
+    )
+    .bind(tenant)
+    .bind(Uuid::new_v4())
+    .bind(Uuid::new_v4())
+    .execute(&mut *tx)
+    .await
+    .expect("insert grant");
+    tx.commit().await.expect("commit");
+}
+
+async fn grant_count(pool: &PgPool, tenant: Uuid) -> i64 {
+    let mut tx = begin_tenant(pool, tenant).await.expect("begin_tenant");
+    let n: i64 = sqlx::query_scalar("select count(*) from relationships")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("count");
+    tx.commit().await.expect("commit");
+    n
+}
