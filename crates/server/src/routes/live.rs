@@ -103,6 +103,18 @@ pub async fn open(
         return Err(AppError::NotFound);
     }
     let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
+    // Sign this session's comments and tracked changes as the authenticated user
+    // (server-side, so a tenant peer can't spoof another author). Read within the
+    // tenant tx so RLS scopes it to this tenant. Re-applied on every open, so a
+    // shared document attributes edits to whoever currently holds it open.
+    let display_name: Option<String> =
+        sqlx::query_scalar("select display_name from users where id = $1")
+            .bind(user.user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some(name) = display_name {
+        handle.ctx.set_author(&name).map_err(map_cmd_err)?;
+    }
     tx.commit().await?;
     state(&handle, None)
 }
