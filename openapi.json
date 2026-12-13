@@ -1,0 +1,724 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "word0 API",
+    "description": "Multi-tenant WordCraft document service on the forkable platform.",
+    "license": {
+      "name": "MPL-2.0",
+      "identifier": "MPL-2.0"
+    },
+    "version": "0.0.0"
+  },
+  "paths": {
+    "/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Log in with email + password. Hardened per the auth standard: a per-account\nlockout, a constant-time verify (`verify_credential`) that spends argon2 time\neven for an unknown account, and an identical `401` for \"no such user\" and\n\"wrong password\" — so login is not a user-enumeration oracle.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in; session started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown account or wrong password (indistinguishable)"
+          },
+          "429": {
+            "description": "Account temporarily locked out"
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "description": "Session cleared"
+          }
+        }
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "The current session's identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active session"
+          }
+        }
+      }
+    },
+    "/v1/auth/signup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create the first user of a new org, make them a member, and log them in.",
+        "operationId": "signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Org + first user created; session started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (e.g. password too short)"
+          },
+          "409": {
+            "description": "Email already registered"
+          }
+        }
+      }
+    },
+    "/v1/commands": {
+      "get": {
+        "tags": [
+          "commands"
+        ],
+        "summary": "`GET /v1/commands` — the command catalog (id, summary, params, writes).",
+        "operationId": "list_commands",
+        "responses": {
+          "200": {
+            "description": "The editing-command catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommandMetaDoc"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active session"
+          }
+        }
+      }
+    },
+    "/v1/convert": {
+      "post": {
+        "tags": [
+          "engine"
+        ],
+        "operationId": "convert",
+        "requestBody": {
+          "description": "Raw .docx bytes",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Parse summary + round-trip proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body is not a parseable .docx"
+          }
+        }
+      }
+    },
+    "/v1/documents": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents` — the documents in the caller's tenant that the caller may\n`view` (RLS scopes to the tenant; authz filters within it).",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "Documents the caller may view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active session"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`POST /v1/documents` — body is raw .docx bytes. Parses with the engine,\nderives a title/word count, stores it under the caller's tenant, and makes\nthe caller its `owner`.",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "x-title",
+            "in": "header",
+            "description": "Optional document title",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Raw .docx bytes",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Document stored; caller is owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body is not a parseable .docx"
+          },
+          "401": {
+            "description": "No active session"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}` — one document's metadata, if the caller may view it.\nReturns 404 both when it does not exist and when the caller may not view it,\nso the endpoint does not reveal the existence of documents not shared with them.",
+        "operationId": "get_one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Document metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not viewable by the caller"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/commands": {
+      "post": {
+        "tags": [
+          "commands"
+        ],
+        "summary": "`POST /v1/documents/{id}/commands` — run one command against the document.",
+        "operationId": "run_command",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Command ran; current/bumped version + result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown command or invalid parameters"
+          },
+          "403": {
+            "description": "A writing command but caller lacks edit"
+          },
+          "404": {
+            "description": "Document not found or not viewable"
+          },
+          "409": {
+            "description": "Stale expected_version (concurrent write)"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/grants": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`POST /v1/documents/{id}/grants` — grant a user a relation on the document.\nRequires the caller to hold `manage` (i.e. be an owner).",
+        "operationId": "add_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Grant applied"
+          },
+          "400": {
+            "description": "Unknown relation"
+          },
+          "403": {
+            "description": "Caller lacks manage"
+          },
+          "404": {
+            "description": "Not found or not viewable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`DELETE /v1/documents/{id}/grants` — revoke a user's relation. Requires `manage`.",
+        "operationId": "remove_grant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Grant revoked"
+          },
+          "403": {
+            "description": "Caller lacks manage"
+          },
+          "404": {
+            "description": "Not found or not viewable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuthResponse": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "tenant_id"
+        ],
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CommandMetaDoc": {
+        "type": "object",
+        "description": "OpenAPI mirror of `zero_command::CommandMeta` (an external type that cannot\nderive `ToSchema` here), so the catalog's shape is in the published contract.",
+        "required": [
+          "id",
+          "summary",
+          "params",
+          "writes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Command id, e.g. `document.get_text` or `engine.execute`."
+          },
+          "params": {
+            "type": "string",
+            "description": "Human-readable parameter shape."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "writes": {
+            "type": "boolean",
+            "description": "Whether the command mutates the document (needs `edit`)."
+          }
+        }
+      },
+      "CommandResult": {
+        "type": "object",
+        "description": "Response of a command run: the document's (possibly bumped) version and the\ncommand's own result payload.",
+        "required": [
+          "version",
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "type": "object",
+            "description": "The command's result; shape depends on the command."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Document version after the call (bumped if the command wrote)."
+          }
+        }
+      },
+      "ConvertResponse": {
+        "type": "object",
+        "required": [
+          "parsed",
+          "paragraphs",
+          "words",
+          "chars",
+          "text_preview",
+          "roundtrip_bytes",
+          "roundtrip_ok"
+        ],
+        "properties": {
+          "chars": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "paragraphs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "parsed": {
+            "type": "boolean"
+          },
+          "roundtrip_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "roundtrip_ok": {
+            "type": "boolean"
+          },
+          "text_preview": {
+            "type": "string"
+          },
+          "words": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "CreatedDocument": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "words",
+          "byte_len",
+          "version"
+        ],
+        "properties": {
+          "byte_len": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic-concurrency token; a freshly created document is at version 1."
+          },
+          "words": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DocumentSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "format",
+          "byte_len",
+          "word_count",
+          "created_at",
+          "version"
+        ],
+        "properties": {
+          "byte_len": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic-concurrency token; pass it back on a write to guard against a\nconcurrent edit (see `routes::commands`)."
+          },
+          "word_count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GrantReq": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "relation"
+        ],
+        "properties": {
+          "relation": {
+            "type": "string",
+            "description": "One of `viewer`, `editor`, `owner`."
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "LoginReq": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "RunReq": {
+        "type": "object",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Command id to run (see `GET /v1/commands`)."
+          },
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optimistic-concurrency guard for a writing command: the `version` the\nclient last read. Absent = unconditional write."
+          },
+          "params": {
+            "type": "object",
+            "description": "Command parameters; shape depends on the command."
+          }
+        }
+      },
+      "SignupReq": {
+        "type": "object",
+        "required": [
+          "email",
+          "display_name",
+          "password",
+          "org_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "org_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "description": "Plaintext password; at least 8 characters."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Session authentication"
+    },
+    {
+      "name": "documents",
+      "description": "Tenant-scoped documents with per-document sharing"
+    },
+    {
+      "name": "commands",
+      "description": "Document-editing command catalog and execution"
+    },
+    {
+      "name": "engine",
+      "description": "Stateless engine proof"
+    }
+  ]
+}

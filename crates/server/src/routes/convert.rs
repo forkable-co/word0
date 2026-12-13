@@ -9,7 +9,7 @@ use wordcraft_doc::StoryRef;
 
 use crate::error::{AppError, Result};
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct ConvertResponse {
     parsed: bool,
     paragraphs: usize,
@@ -20,6 +20,14 @@ pub struct ConvertResponse {
     roundtrip_ok: bool,
 }
 
+#[utoipa::path(
+    post, path = "/v1/convert", tag = "engine",
+    request_body(content = Vec<u8>, description = "Raw .docx bytes", content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "Parse summary + round-trip proof", body = ConvertResponse),
+        (status = 400, description = "Body is not a parseable .docx"),
+    ),
+)]
 pub async fn convert(body: Bytes) -> Result<Json<ConvertResponse>> {
     let doc =
         wordcraft_docx::read(&body).map_err(|_| AppError::BadRequest("could not parse .docx"))?;

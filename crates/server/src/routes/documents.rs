@@ -24,7 +24,7 @@ use crate::authz;
 use crate::error::{AppError, Result};
 use crate::routes::AppState;
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct CreatedDocument {
     id: Uuid,
     title: String,
@@ -37,6 +37,16 @@ pub struct CreatedDocument {
 /// `POST /v1/documents` — body is raw .docx bytes. Parses with the engine,
 /// derives a title/word count, stores it under the caller's tenant, and makes
 /// the caller its `owner`.
+#[utoipa::path(
+    post, path = "/v1/documents", tag = "documents",
+    request_body(content = Vec<u8>, description = "Raw .docx bytes", content_type = "application/octet-stream"),
+    params(("x-title" = Option<String>, Header, description = "Optional document title")),
+    responses(
+        (status = 200, description = "Document stored; caller is owner", body = CreatedDocument),
+        (status = 400, description = "Body is not a parseable .docx"),
+        (status = 401, description = "No active session"),
+    ),
+)]
 pub async fn create(
     State(st): State<AppState>,
     session: Session,
@@ -84,7 +94,7 @@ pub async fn create(
     }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct DocumentSummary {
     id: Uuid,
     title: String,
@@ -111,6 +121,13 @@ fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
 
 /// `GET /v1/documents` — the documents in the caller's tenant that the caller may
 /// `view` (RLS scopes to the tenant; authz filters within it).
+#[utoipa::path(
+    get, path = "/v1/documents", tag = "documents",
+    responses(
+        (status = 200, description = "Documents the caller may view", body = Vec<DocumentSummary>),
+        (status = 401, description = "No active session"),
+    ),
+)]
 pub async fn list(
     State(st): State<AppState>,
     session: Session,
@@ -141,6 +158,14 @@ pub async fn list(
 /// `GET /v1/documents/{id}` — one document's metadata, if the caller may view it.
 /// Returns 404 both when it does not exist and when the caller may not view it,
 /// so the endpoint does not reveal the existence of documents not shared with them.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "Document metadata", body = DocumentSummary),
+        (status = 404, description = "Not found, or not viewable by the caller"),
+    ),
+)]
 pub async fn get_one(
     State(st): State<AppState>,
     session: Session,
@@ -169,14 +194,26 @@ pub async fn get_one(
         .ok_or(AppError::NotFound)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct GrantReq {
     user_id: Uuid,
+    /// One of `viewer`, `editor`, `owner`.
     relation: String,
 }
 
 /// `POST /v1/documents/{id}/grants` — grant a user a relation on the document.
 /// Requires the caller to hold `manage` (i.e. be an owner).
+#[utoipa::path(
+    post, path = "/v1/documents/{id}/grants", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    request_body = GrantReq,
+    responses(
+        (status = 200, description = "Grant applied"),
+        (status = 400, description = "Unknown relation"),
+        (status = 403, description = "Caller lacks manage"),
+        (status = 404, description = "Not found or not viewable"),
+    ),
+)]
 pub async fn add_grant(
     State(st): State<AppState>,
     session: Session,
@@ -206,6 +243,16 @@ pub async fn add_grant(
 }
 
 /// `DELETE /v1/documents/{id}/grants` — revoke a user's relation. Requires `manage`.
+#[utoipa::path(
+    delete, path = "/v1/documents/{id}/grants", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    request_body = GrantReq,
+    responses(
+        (status = 200, description = "Grant revoked"),
+        (status = 403, description = "Caller lacks manage"),
+        (status = 404, description = "Not found or not viewable"),
+    ),
+)]
 pub async fn remove_grant(
     State(st): State<AppState>,
     session: Session,

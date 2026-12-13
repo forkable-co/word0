@@ -48,21 +48,31 @@ pub async fn require_user(session: &Session) -> Result<CurrentUser, AppError> {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct AuthResponse {
     pub user_id: Uuid,
     pub tenant_id: Uuid,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct SignupReq {
     pub email: String,
     pub display_name: String,
+    /// Plaintext password; at least 8 characters.
     pub password: String,
     pub org_name: String,
 }
 
 /// Create the first user of a new org, make them a member, and log them in.
+#[utoipa::path(
+    post, path = "/v1/auth/signup", tag = "auth",
+    request_body = SignupReq,
+    responses(
+        (status = 200, description = "Org + first user created; session started", body = AuthResponse),
+        (status = 400, description = "Invalid input (e.g. password too short)"),
+        (status = 409, description = "Email already registered"),
+    ),
+)]
 pub async fn signup(
     State(state): State<AppState>,
     session: Session,
@@ -118,7 +128,7 @@ pub async fn signup(
     Ok(Json(AuthResponse { user_id, tenant_id }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct LoginReq {
     pub email: String,
     pub password: String,
@@ -128,6 +138,15 @@ pub struct LoginReq {
 /// lockout, a constant-time verify (`verify_credential`) that spends argon2 time
 /// even for an unknown account, and an identical `401` for "no such user" and
 /// "wrong password" — so login is not a user-enumeration oracle.
+#[utoipa::path(
+    post, path = "/v1/auth/login", tag = "auth",
+    request_body = LoginReq,
+    responses(
+        (status = 200, description = "Logged in; session started", body = AuthResponse),
+        (status = 401, description = "Unknown account or wrong password (indistinguishable)"),
+        (status = 429, description = "Account temporarily locked out"),
+    ),
+)]
 pub async fn login(
     State(state): State<AppState>,
     session: Session,
@@ -182,6 +201,13 @@ pub async fn login(
     Ok(Json(AuthResponse { user_id, tenant_id }))
 }
 
+#[utoipa::path(
+    get, path = "/v1/auth/me", tag = "auth",
+    responses(
+        (status = 200, description = "The current session's identity", body = AuthResponse),
+        (status = 401, description = "No active session"),
+    ),
+)]
 pub async fn me(session: Session) -> Result<Json<AuthResponse>, AppError> {
     let u = require_user(&session).await?;
     Ok(Json(AuthResponse {
@@ -190,6 +216,10 @@ pub async fn me(session: Session) -> Result<Json<AuthResponse>, AppError> {
     }))
 }
 
+#[utoipa::path(
+    post, path = "/v1/auth/logout", tag = "auth",
+    responses((status = 200, description = "Session cleared")),
+)]
 pub async fn logout(session: Session) -> Result<Json<Value>, AppError> {
     session
         .flush()

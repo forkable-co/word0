@@ -4,8 +4,10 @@
 //! (`zero-tenant`), session auth (`zero-auth`), the shared error contract
 //! (`zero-http`), a documents resource, and the engine `/v1/convert` proof.
 //!
-//! Not yet wired (next slices): the Postgres-backed `zero-authz` tuple store +
-//! grant routes (per-document sharing), OpenAPI, and the React surface.
+//! Not yet wired (next slices): the React surface.
+//!
+//! `word0-server openapi` prints the OpenAPI 3.1 document to stdout and exits
+//! (no database needed), so CI and the client generator can snapshot the contract.
 #![forbid(unsafe_code)]
 
 mod auth;
@@ -13,6 +15,7 @@ mod authz;
 mod commands;
 mod config;
 mod error;
+mod openapi;
 mod routes;
 
 use anyhow::Context;
@@ -20,6 +23,16 @@ use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // `openapi` subcommand: dump the contract and exit, before any DB work.
+    if std::env::args().nth(1).as_deref() == Some("openapi") {
+        use utoipa::OpenApi;
+        let doc = openapi::ApiDoc::openapi()
+            .to_pretty_json()
+            .context("serializing OpenAPI document")?;
+        println!("{doc}");
+        return Ok(());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
