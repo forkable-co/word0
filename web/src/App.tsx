@@ -8,14 +8,16 @@
 // what the React slice set out to establish. A rendered editing surface is a
 // later slice, once the engine exposes layout/render endpoints.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   ApiError,
   type AuthResponse,
-  type CommandMeta,
   type DocumentSummary,
+  type EngineCommand,
+  type SessionState,
 } from "./api";
+import { Ribbon } from "./Ribbon";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -218,61 +220,89 @@ function Uploader({
 }
 
 // ---------------------------------------------------------------------------
-// Document view — plain-text read + command-driven edits
+// Document view — live editing session driven by the ribbon
 // ---------------------------------------------------------------------------
-
-type DocState = { text: string; paragraphs: number; words: number; version: number };
+//
+// Opens a persistent server-side session for the document, so the caret,
+// selection and multi-step edits survive across requests. The ribbon runs
+// engine commands against that session; the text/counts/version shown here are
+// whatever the session returns after each run. The document body is still shown
+// as plain text (or the PDF render) — a laid-out WYSIWYG canvas is the next
+// increment, once per-page render is exposed over HTTP.
 
 function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) {
-  const [doc, setDoc] = useState<DocState | null>(null);
+  const [doc, setDoc] = useState<SessionState | null>(null);
+  const [commands, setCommands] = useState<EngineCommand[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [append, setAppend] = useState("");
+  const [insert, setInsert] = useState("");
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"text" | "pdf">("text");
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await api.runCommand(id, "document.get_text");
-      const r = res.result as unknown as { text: string; paragraphs: number; words: number };
-      setDoc({ text: r.text, paragraphs: r.paragraphs, words: r.words, version: res.version });
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to open document");
-    }
-  }, [id]);
+  // Guards against a stale async open landing after the user switched docs.
+  const liveId = useRef(id);
 
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function appendParagraph(e: React.FormEvent) {
-    e.preventDefault();
-    if (!doc || !append.trim()) return;
-    setBusy(true);
-    setNotice(null);
+    liveId.current = id;
+    let cancelled = false;
     setError(null);
-    try {
-      const res = await api.runCommand(
-        id,
-        "document.append_paragraph",
-        { text: append },
-        doc.version, // optimistic-concurrency guard
-      );
-      setAppend("");
-      setNotice(`Saved — now at v${res.version}.`);
-      await load();
-      onChanged();
-    } catch (err) {
-      if (err instanceof ApiError && err.isConflict) {
-        setError("Someone else edited this document. Reloaded to the latest version — try again.");
-        await load();
-      } else {
-        setError(err instanceof ApiError ? err.message : "Edit failed");
+    setDoc(null);
+    (async () => {
+      try {
+        const state = await api.openSession(id);
+        if (cancelled) return;
+        setDoc(state);
+        const cmds = await api.engineCommands(id);
+        if (!cancelled) setCommands(cmds);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : "Failed to open document");
+        }
       }
-    } finally {
-      setBusy(false);
-    }
+    })();
+    return () => {
+      cancelled = true;
+      // Best-effort: release the server-side session (last write already saved).
+      void api.closeSession(id).catch(() => {});
+    };
+  }, [id]);
+
+  // Run one engine command against the live session, folding the returned state
+  // back in. A lost optimistic-concurrency race (409) reopens the session.
+  const run = useCallback(
+    async (command: string, params: unknown, label: string) => {
+      if (!doc) return;
+      setBusy(true);
+      setNotice(null);
+      setError(null);
+      try {
+        const state = await api.runEngine(id, command, params, doc.version);
+        setDoc(state);
+        setNotice(`${label} — v${state.version}.`);
+        onChanged();
+      } catch (err) {
+        if (err instanceof ApiError && err.isConflict) {
+          setError("Another edit landed first. Reopening at the latest version — try again.");
+          try {
+            setDoc(await api.openSession(id));
+          } catch {
+            /* surfaced below on next action */
+          }
+        } else {
+          setError(err instanceof ApiError ? err.message : "Command failed");
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [doc, id, onChanged],
+  );
+
+  async function insertText(e: React.FormEvent) {
+    e.preventDefault();
+    if (!insert.trim()) return;
+    const text = insert;
+    setInsert("");
+    await run("text.insert", { text }, "Inserted at cursor");
   }
 
   if (error && !doc) return <div className="center error">{error}</div>;
@@ -280,6 +310,11 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
 
   return (
     <div className="doc">
+      <Ribbon
+        commands={commands}
+        busy={busy}
+        onRun={(cmd, params) => run(cmd.id, params, cmd.label)}
+      />
       <header className="doc-head">
         <div className="counts muted">
           {doc.paragraphs} paragraphs · {doc.words} words · <strong>v{doc.version}</strong>
@@ -302,44 +337,18 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
           src={api.pdfUrl(id, doc.version)}
         />
       )}
-      <form className="composer" onSubmit={appendParagraph}>
+      <form className="composer" onSubmit={insertText}>
         <input
-          placeholder="Append a paragraph…"
-          value={append}
-          onChange={(e) => setAppend(e.target.value)}
+          placeholder="Type to insert at the cursor…"
+          value={insert}
+          onChange={(e) => setInsert(e.target.value)}
         />
-        <button type="submit" className="primary" disabled={busy || !append.trim()}>
-          {busy ? "…" : "Append"}
+        <button type="submit" className="primary" disabled={busy || !insert.trim()}>
+          {busy ? "…" : "Insert"}
         </button>
       </form>
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
-      <CommandCatalog />
     </div>
-  );
-}
-
-function CommandCatalog() {
-  const [open, setOpen] = useState(false);
-  const [cmds, setCmds] = useState<CommandMeta[] | null>(null);
-
-  useEffect(() => {
-    if (open && !cmds) api.listCommands().then(setCmds).catch(() => setCmds([]));
-  }, [open, cmds]);
-
-  return (
-    <details className="catalog" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary>Command catalog{cmds ? ` (${cmds.length})` : ""}</summary>
-      <ul>
-        {cmds?.map((c) => (
-          <li key={c.id}>
-            <code>{c.id}</code>
-            {c.writes && <span className="badge">writes</span>}
-            <span className="muted"> — {c.summary}</span>
-          </li>
-        ))}
-        {cmds === null && <li className="muted">Loading…</li>}
-      </ul>
-    </details>
   );
 }
