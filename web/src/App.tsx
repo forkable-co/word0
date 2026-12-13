@@ -323,28 +323,40 @@ function Editor({
       {/* Title bar: quick-access actions · document title · account */}
       <div className="titlebar">
         <div className="qat">
+          <span
+            className="autosave on"
+            role="img"
+            aria-label="AutoSave is on — every change is saved automatically"
+            title="AutoSave — word0 saves every change automatically"
+          >
+            <span className="autosave-track" aria-hidden>
+              <span className="autosave-knob" />
+            </span>
+            <span className="autosave-label">AutoSave</span>
+          </span>
+          <span className="qat-sep" aria-hidden />
           <button
             className="qat-btn"
             title="Undo (Ctrl/Cmd+Z)"
+            aria-label="Undo"
             disabled={!doc || busy}
             onClick={() => run("edit.undo", {})}
           >
-            ↶
+            <Icon name="undo" />
           </button>
           <button
             className="qat-btn"
             title="Redo (Ctrl/Cmd+Shift+Z)"
+            aria-label="Redo"
             disabled={!doc || busy}
             onClick={() => run("edit.redo", {})}
           >
-            ↷
+            <Icon name="redo" />
           </button>
         </div>
         <div className="doc-title">
           <span className="doc-title-name">{title}</span>
-          {doc && (
-            <span className="doc-title-state">{busy ? "· Saving…" : `· Saved · v${doc.version}`}</span>
-          )}
+          {doc && <span className="doc-title-state">— {busy ? "Saving…" : "Saved"}</span>}
         </div>
         <div className="account">
           <ThemeToggle />
@@ -487,7 +499,16 @@ function Editor({
               >
                 −
               </button>
-              <span className="zoom-val">{Math.round(zoom * 100)}%</span>
+              <input
+                className="zoom-slider"
+                type="range"
+                min={50}
+                max={200}
+                step={10}
+                value={Math.round(zoom * 100)}
+                aria-label="Zoom"
+                onChange={(e) => setZoom(Math.round(Number(e.target.value)) / 100)}
+              />
               <button
                 className="zoom-btn"
                 aria-label="Zoom in"
@@ -496,6 +517,7 @@ function Editor({
               >
                 +
               </button>
+              <span className="zoom-val">{Math.round(zoom * 100)}%</span>
             </div>
           )}
         </div>
