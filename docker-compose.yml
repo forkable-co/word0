@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: word0
+      POSTGRES_PASSWORD: word0
+      POSTGRES_DB: word0
+    ports:
+      - "5432:5432"
+    volumes:
+      # Runs once on first init (as the superuser) to create the NOSUPERUSER
+      # app role the server connects as, so RLS is enforced.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U word0 -d word0"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
