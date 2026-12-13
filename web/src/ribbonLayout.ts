@@ -28,6 +28,8 @@ export type RibbonItemDef = {
   picker?: "tableGrid" | "symbolGrid";
   /** When set, the button opens a modal dialog instead of running its command. */
   dialog?: "link";
+  /** When set, the button toggles a side pane instead of running its command. */
+  pane?: "comments";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -289,7 +291,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
           { label: "Delete", command: "review.deleteComment", icon: "deleteComment" },
           { label: "Previous", command: "review.previousComment", icon: "prevComment" },
           { label: "Next", command: "review.nextComment", icon: "nextComment" },
-          { label: "Show Comments", command: "view.commentsPane", icon: "showComments" },
+          { label: "Show Comments", command: "view.commentsPane", icon: "showComments", pane: "comments" },
         ],
       },
       {
