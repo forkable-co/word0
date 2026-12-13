@@ -504,15 +504,98 @@ button.link:hover {
   flex-direction: column;
   overflow-y: auto;
 }
+.navpane-tabs {
+  display: flex;
+  gap: 0.1rem;
+  padding: 0.4rem 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.navpane-tabs button {
+  flex: 1;
+  border: none;
+  background: none;
+  padding: 0.4rem 0.3rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.navpane-tabs button:hover {
+  color: var(--ink);
+}
+.navpane-tabs button.on {
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
 .navpane-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 0.5rem;
-  padding: 0.75rem 0.75rem 0.5rem;
+  padding: 0.6rem 0.75rem 0.4rem;
 }
-.navpane-head strong {
-  font-size: 0.9rem;
+.nav-section {
+  padding: 0.5rem 0.6rem;
+  overflow-y: auto;
+}
+.nav-headings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nav-headings li {
+  padding: 0.3rem 0.4rem;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-headings li:hover {
+  background: var(--surface-3);
+}
+.nav-headings li.h-title {
+  font-weight: 600;
+}
+.nav-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+.nav-thumb {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  border-radius: 3px;
+  padding: 0;
+  cursor: pointer;
+  line-height: 0;
+  box-shadow: var(--shadow-xs);
+}
+.nav-thumb:hover {
+  border-color: var(--accent);
+}
+.nav-thumb img {
+  display: block;
+  width: 100%;
+}
+.nav-thumb-n {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 0.6rem;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.8);
+  padding: 0 0.2rem;
+  border-radius: 2px;
+  line-height: 1.2;
 }
 .upload {
   display: inline-block;

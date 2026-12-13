@@ -394,30 +394,17 @@ function Editor({
 
       {/* Body: navigation pane | document area */}
       <div className="win-body">
-        <aside className="navpane">
-          <div className="navpane-head">
-            <strong>Documents</strong>
-            <Uploader onCreated={onUpload} onError={setError} />
-          </div>
-          {listError && <p className="error">{listError}</p>}
-          <ul className="doc-list">
-            {docs.map((d) => (
-              <li
-                key={d.id}
-                className={d.id === id ? "on" : ""}
-                onClick={() => onSelect(d.id)}
-              >
-                <span className="title">{d.title || "Untitled"}</span>
-                <span className="meta">
-                  {d.word_count} words · v{d.version}
-                </span>
-              </li>
-            ))}
-            {docs.length === 0 && (
-              <li className="muted empty">No documents yet — upload a .docx.</li>
-            )}
-          </ul>
-        </aside>
+        <NavPane
+          docs={docs}
+          selectedId={id}
+          onSelect={onSelect}
+          onUpload={onUpload}
+          onError={setError}
+          listError={listError}
+          version={doc?.version ?? 0}
+          pageCount={pageCount}
+          run={run}
+        />
 
         <main className="doc-area">
           {!id ? (
@@ -517,6 +504,161 @@ function Editor({
         </div>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Navigation pane — Documents / Headings / Pages (like WordCraft's nav pane)
+// ---------------------------------------------------------------------------
+
+const HEADING_STYLES = [
+  "Title",
+  "Heading 1",
+  "Heading 2",
+  "Heading 3",
+  "Heading 4",
+  "Heading 5",
+  "Heading 6",
+];
+
+type InspectBlock = { index: number; type: string; style?: string; text?: string };
+type Heading = { index: number; level: number; text: string };
+
+function NavPane({
+  docs,
+  selectedId,
+  onSelect,
+  onUpload,
+  onError,
+  listError,
+  version,
+  pageCount,
+  run,
+}: {
+  docs: DocumentSummary[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onUpload: (id: string) => void;
+  onError: (msg: string) => void;
+  listError: string | null;
+  version: number;
+  pageCount: number;
+  run: (command: string, params: unknown, label?: string) => Promise<SessionState | null>;
+}) {
+  const [tab, setTab] = useState<"docs" | "headings" | "pages">("docs");
+  const [headings, setHeadings] = useState<Heading[] | null>(null);
+
+  // Build the heading outline from document.inspect when the Headings tab is open.
+  useEffect(() => {
+    if (tab !== "headings" || !selectedId) return;
+    let cancelled = false;
+    setHeadings(null);
+    run("document.inspect", { text: true })
+      .then((st) => {
+        if (cancelled || !st) return;
+        const blocks = ((st.result as { blocks?: InspectBlock[] } | undefined)?.blocks ?? []).filter(
+          (b) => b.type === "paragraph" && b.style && HEADING_STYLES.includes(b.style),
+        );
+        setHeadings(
+          blocks.map((b) => ({
+            index: b.index,
+            level: b.style === "Title" ? 0 : HEADING_STYLES.indexOf(b.style as string),
+            text: (b.text ?? "").trim() || "(untitled)",
+          })),
+        );
+      })
+      .catch(() => setHeadings([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, selectedId, version, run]);
+
+  function scrollToPage(i: number) {
+    document.querySelector(`.paper[data-page="${i}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
+  return (
+    <aside className="navpane">
+      <nav className="navpane-tabs">
+        <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
+          Documents
+        </button>
+        <button className={tab === "headings" ? "on" : ""} onClick={() => setTab("headings")}>
+          Headings
+        </button>
+        <button className={tab === "pages" ? "on" : ""} onClick={() => setTab("pages")}>
+          Pages
+        </button>
+      </nav>
+
+      {tab === "docs" && (
+        <>
+          <div className="navpane-head">
+            <Uploader onCreated={onUpload} onError={onError} />
+          </div>
+          {listError && <p className="error">{listError}</p>}
+          <ul className="doc-list">
+            {docs.map((d) => (
+              <li
+                key={d.id}
+                className={d.id === selectedId ? "on" : ""}
+                onClick={() => onSelect(d.id)}
+              >
+                <span className="title">{d.title || "Untitled"}</span>
+                <span className="meta">
+                  {d.word_count} words · v{d.version}
+                </span>
+              </li>
+            ))}
+            {docs.length === 0 && (
+              <li className="muted empty">No documents yet — upload a .docx.</li>
+            )}
+          </ul>
+        </>
+      )}
+
+      {tab === "headings" && (
+        <div className="nav-section">
+          {!selectedId ? (
+            <p className="muted empty">Open a document.</p>
+          ) : headings === null ? (
+            <p className="muted empty">Loading…</p>
+          ) : headings.length === 0 ? (
+            <p className="muted empty">No headings in this document.</p>
+          ) : (
+            <ul className="nav-headings">
+              {headings.map((h) => (
+                <li
+                  key={h.index}
+                  style={{ paddingLeft: `${0.5 + h.level * 0.8}rem` }}
+                  className={h.level === 0 ? "h-title" : ""}
+                  onClick={() =>
+                    run("caret.set", { pos: { story: "body", path: [h.index], off: 0 } })
+                  }
+                >
+                  {h.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {tab === "pages" && (
+        <div className="nav-section nav-pages">
+          {!selectedId ? (
+            <p className="muted empty">Open a document.</p>
+          ) : (
+            Array.from({ length: pageCount }, (_, i) => (
+              <button key={i} className="nav-thumb" onClick={() => scrollToPage(i)} title={`Page ${i + 1}`}>
+                <img src={api.pageUrl(selectedId, i, version, 0.28)} alt={`Page ${i + 1}`} />
+                <span className="nav-thumb-n">{i + 1}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </aside>
   );
 }
 
