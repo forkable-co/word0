@@ -9,7 +9,9 @@
 
 use utoipa::OpenApi;
 
-use crate::{auth, routes::commands, routes::convert, routes::documents, routes::live};
+use crate::{
+    auth, routes::commands, routes::convert, routes::documents, routes::live, routes::pages,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -35,6 +37,8 @@ use crate::{auth, routes::commands, routes::convert, routes::documents, routes::
         documents::list,
         documents::get_one,
         documents::get_pdf,
+        pages::page_info,
+        pages::page_png,
         documents::add_grant,
         documents::remove_grant,
         commands::list_commands,
@@ -54,6 +58,7 @@ use crate::{auth, routes::commands, routes::convert, routes::documents, routes::
         commands::CommandMetaDoc,
         commands::RunReq,
         commands::CommandResult,
+        pages::PageInfo,
     )),
 )]
 pub struct ApiDoc;
@@ -85,6 +90,8 @@ mod tests {
             "/v1/documents",
             "/v1/documents/{id}",
             "/v1/documents/{id}/pdf",
+            "/v1/documents/{id}/pages",
+            "/v1/documents/{id}/pages/{page}",
             "/v1/documents/{id}/grants",
             "/v1/commands",
             "/v1/documents/{id}/commands",

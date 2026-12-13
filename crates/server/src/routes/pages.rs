@@ -1,0 +1,208 @@
+//! `/v1/documents/{id}/pages` — the document laid out into pages and rasterized.
+//!
+//! This is the WYSIWYG substrate for the web editor: the same WordCraft layout
+//! and renderer the desktop app uses, exposed one page at a time as a PNG. The
+//! React canvas lays the page images out like paper and refreshes them when the
+//! document's version changes after an edit. Unlike the PDF route (one opaque
+//! document), per-page rasters can later carry a caret/selection overlay and
+//! hit-testing, which is why the editor renders these rather than the PDF.
+//!
+//! Both handlers are stateless and read the *stored* document (every live-session
+//! write already persists, bumping the version), so any viewer — not only the
+//! editing session — can render. Authorization matches the rest of the resource:
+//! `view`, with 404 hiding a non-viewable document.
+
+use axum::extract::{Path, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::response::IntoResponse;
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use tower_sessions::Session;
+use uuid::Uuid;
+use wordcraft_doc::Document;
+use wordcraft_layout::{LayoutCache, LayoutOptions, layout};
+use wordcraft_render::{RenderOptions, render_page};
+use zero_authz::ObjectRef;
+
+use crate::auth::require_user;
+use crate::authz;
+use crate::error::{AppError, Result};
+use crate::routes::AppState;
+
+/// Load the stored document and its version, after a `view` check (404 if the
+/// caller can't see it or it doesn't exist).
+async fn load_viewable(
+    st: &AppState,
+    user: &zero_auth::CurrentUser,
+    id: Uuid,
+) -> Result<(Document, i64)> {
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    let row = sqlx::query("select bytes, version from documents where id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let bytes: Vec<u8> = row.get("bytes");
+    let version: i64 = row.get("version");
+    let doc = wordcraft_docx::read(&bytes)
+        .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
+    Ok((doc, version))
+}
+
+/// Lay the document out in print view (paginated pages).
+fn paginate(doc: &Document) -> wordcraft_layout::DocLayout {
+    layout(doc, &mut LayoutCache::new(), &LayoutOptions::default())
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct PageInfo {
+    /// Number of laid-out pages (at least 1 for a non-empty document).
+    pub count: usize,
+    /// The document version these pages were laid out from; the canvas uses it to
+    /// cache-bust the page images.
+    pub version: i64,
+}
+
+/// `GET /v1/documents/{id}/pages` — how many pages the document lays out to.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/pages", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "Page count and the version they were laid out from", body = PageInfo),
+        (status = 404, description = "Not found or not viewable"),
+    ),
+)]
+pub async fn page_info(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<PageInfo>> {
+    let user = require_user(&session).await?;
+    let (doc, version) = load_viewable(&st, &user, id).await?;
+    let count = paginate(&doc).pages.len();
+    Ok(axum::Json(PageInfo { count, version }))
+}
+
+#[derive(Deserialize)]
+pub struct PageQuery {
+    /// Device pixels per layout point. Clamped to a sane range; defaults to 1.5.
+    #[serde(default)]
+    scale: Option<f32>,
+    /// Cache-busting version marker; read by the browser, ignored by the server.
+    #[serde(default, rename = "v")]
+    _v: Option<i64>,
+}
+
+/// Lower/upper bounds on render scale, so a crafted query can't ask for a
+/// gigapixel raster (the renderer also clamps the pixel side).
+const MIN_SCALE: f32 = 0.5;
+const MAX_SCALE: f32 = 4.0;
+const DEFAULT_SCALE: f32 = 1.5;
+
+/// `GET /v1/documents/{id}/pages/{page}` — one laid-out page as a PNG (`page` is
+/// 0-based). Rendered with WordCraft's own layout + renderer.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/pages/{page}", tag = "documents",
+    params(
+        ("id" = Uuid, Path, description = "Document id"),
+        ("page" = usize, Path, description = "0-based page index"),
+        ("scale" = Option<f32>, Query, description = "Device pixels per point (0.5–4.0, default 1.5)"),
+    ),
+    responses(
+        (status = 200, description = "The page rendered to PNG", content_type = "image/png", body = Vec<u8>),
+        (status = 404, description = "Document not viewable, or page index out of range"),
+    ),
+)]
+pub async fn page_png(
+    State(st): State<AppState>,
+    session: Session,
+    Path((id, page)): Path<(Uuid, usize)>,
+    Query(q): Query<PageQuery>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+    let (doc, _version) = load_viewable(&st, &user, id).await?;
+
+    let lay = paginate(&doc);
+    let p = lay.pages.get(page).ok_or(AppError::NotFound)?;
+
+    let scale = q
+        .scale
+        .filter(|s| s.is_finite())
+        .unwrap_or(DEFAULT_SCALE)
+        .clamp(MIN_SCALE, MAX_SCALE);
+    let png = render_page(&doc, p, scale, &RenderOptions::default()).to_png();
+    if png.is_empty() {
+        return Err(AppError::Internal(anyhow::anyhow!(
+            "page render produced no image"
+        )));
+    }
+
+    Ok((
+        [
+            (CONTENT_TYPE, "image/png".to_string()),
+            // Immutable per (version, scale): the canvas cache-busts via `?v=`.
+            (
+                CACHE_CONTROL,
+                "private, max-age=31536000, immutable".to_string(),
+            ),
+        ],
+        png,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use wordcraft_doc::{Block, CharProps, Paragraph};
+
+    /// The whole layout+render pipeline must actually produce a PNG raster in
+    /// this build — it exercises WordCraft's layout, the renderer, and their
+    /// image/krilla pins (the same reason the PDF route has its own smoke). A
+    /// reader can't confirm by inspection that these pins render here, so the
+    /// test earns its place.
+    #[test]
+    fn a_page_renders_to_a_png() {
+        let mut doc = Document::new();
+        doc.body.push(Arc::new(Block::Para(Paragraph::with_text(
+            "Hello from word0.",
+            CharProps::default(),
+        ))));
+
+        let lay = paginate(&doc);
+        assert!(
+            !lay.pages.is_empty(),
+            "a non-empty document lays out to at least one page"
+        );
+
+        let png = render_page(
+            &doc,
+            &lay.pages[0],
+            DEFAULT_SCALE,
+            &RenderOptions::default(),
+        )
+        .to_png();
+        // PNG magic number.
+        assert!(
+            png.starts_with(&[0x89, b'P', b'N', b'G']),
+            "output is a PNG"
+        );
+        assert!(png.len() > 1000, "a rendered page is a non-trivial image");
+    }
+
+    #[test]
+    fn scale_is_clamped_to_bounds() {
+        // A crafted query can't drive the renderer to a gigapixel raster, nor to
+        // a zero/negative scale.
+        let bounded = |s: Option<f32>| s.unwrap_or(DEFAULT_SCALE).clamp(MIN_SCALE, MAX_SCALE);
+        assert!(bounded(Some(1000.0)) <= MAX_SCALE);
+        assert!(bounded(Some(0.0)) >= MIN_SCALE);
+        assert_eq!(bounded(None), DEFAULT_SCALE);
+    }
+}

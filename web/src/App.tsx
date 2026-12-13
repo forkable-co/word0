@@ -15,6 +15,7 @@ import {
   type AuthResponse,
   type DocumentSummary,
   type EngineCommand,
+  type PageInfo,
   type SessionState,
 } from "./api";
 import { Ribbon } from "./Ribbon";
@@ -226,9 +227,12 @@ function Uploader({
 // Opens a persistent server-side session for the document, so the caret,
 // selection and multi-step edits survive across requests. The ribbon runs
 // engine commands against that session; the text/counts/version shown here are
-// whatever the session returns after each run. The document body is still shown
-// as plain text (or the PDF render) — a laid-out WYSIWYG canvas is the next
-// increment, once per-page render is exposed over HTTP.
+// whatever the session returns after each run.
+//
+// The default view is the laid-out WYSIWYG canvas: WordCraft's own layout +
+// renderer, served one PNG page at a time (`/documents/{id}/pages`). Each ribbon
+// edit bumps the version, which re-fetches the page images, so formatting shows
+// on the page. Text and PDF views remain as alternates.
 
 function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [doc, setDoc] = useState<SessionState | null>(null);
@@ -237,7 +241,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
   const [notice, setNotice] = useState<string | null>(null);
   const [insert, setInsert] = useState("");
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"text" | "pdf">("text");
+  const [view, setView] = useState<"pages" | "text" | "pdf">("pages");
   // Guards against a stale async open landing after the user switched docs.
   const liveId = useRef(id);
 
@@ -320,15 +324,20 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
           {doc.paragraphs} paragraphs · {doc.words} words · <strong>v{doc.version}</strong>
         </div>
         <div className="view-toggle">
+          <button className={view === "pages" ? "on" : ""} onClick={() => setView("pages")}>
+            Pages
+          </button>
           <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>
             Text
           </button>
           <button className={view === "pdf" ? "on" : ""} onClick={() => setView("pdf")}>
-            Rendered
+            PDF
           </button>
         </div>
       </header>
-      {view === "text" ? (
+      {view === "pages" ? (
+        <PageCanvas id={id} version={doc.version} />
+      ) : view === "text" ? (
         <pre className="doc-text">{doc.text || "(empty document)"}</pre>
       ) : (
         <iframe
@@ -349,6 +358,53 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
       </form>
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Rendered page canvas — WordCraft's layout + renderer, one PNG per page
+// ---------------------------------------------------------------------------
+//
+// Re-fetches the page count whenever the version changes (an edit may add or
+// remove pages), and renders each page as an image cache-busted by the version
+// so a format shows up immediately. Rendered at 2× for crisp text on HiDPI
+// displays; CSS scales each page down to the column width.
+
+function PageCanvas({ id, version }: { id: string; version: number }) {
+  const [info, setInfo] = useState<PageInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    api
+      .pageInfo(id)
+      .then((i) => {
+        if (!cancelled) setInfo(i);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof ApiError ? e.message : "Failed to render pages");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, version]);
+
+  if (error) return <div className="center error">{error}</div>;
+  if (!info) return <div className="center muted">Rendering…</div>;
+
+  return (
+    <div className="pages">
+      {Array.from({ length: info.count }, (_, i) => (
+        <img
+          key={i}
+          className="page-img"
+          src={api.pageUrl(id, i, version, 2)}
+          alt={`Page ${i + 1} of ${info.count}`}
+          loading="lazy"
+        />
+      ))}
     </div>
   );
 }

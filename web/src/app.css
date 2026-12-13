@@ -377,6 +377,22 @@ button.link {
   border-radius: 10px;
   background: var(--panel);
 }
+.pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 0;
+  background: #e9ebef;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.page-img {
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.18);
+}
 .doc-text {
   background: var(--panel);
   border: 1px solid var(--border);
