@@ -16,6 +16,7 @@ export type DocumentSummary = components["schemas"]["DocumentSummary"];
 export type CreatedDocument = components["schemas"]["CreatedDocument"];
 export type CommandMeta = components["schemas"]["CommandMetaDoc"];
 export type CommandResult = components["schemas"]["CommandResult"];
+export type PageInfo = components["schemas"]["PageInfo"];
 
 /** State of a live editing session, as returned by `session/open` and
  *  `session/run`. These endpoints return an untyped JSON body on the server
@@ -104,6 +105,14 @@ export const api = {
   /** URL of the document rendered to PDF (same-origin; the cookie flows). The
    *  `v` param busts the browser cache when the document changes. */
   pdfUrl: (id: string, version: number) => `/v1/documents/${id}/pdf?v=${version}`,
+
+  /** How many pages the document lays out to, plus the version they reflect. */
+  pageInfo: (id: string) => json<PageInfo>("GET", `/v1/documents/${id}/pages`),
+
+  /** URL of one laid-out page rendered to PNG (0-based). `v` cache-busts per
+   *  document version; `scale` is device pixels per layout point. */
+  pageUrl: (id: string, page: number, version: number, scale = 1.5) =>
+    `/v1/documents/${id}/pages/${page}?v=${version}&scale=${scale}`,
 
   listCommands: () => json<CommandMeta[]>("GET", "/v1/commands"),
 

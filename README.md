@@ -88,15 +88,20 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
 
 ## Web UI (`web/`)
 
-A React 19 + Vite + TypeScript SPA — a minimal **editing shell** over the API:
-session signup/login, the tenant's document list, `.docx` upload, a plain-text
-view (via the `document.get_text` command), and command-driven edits (append
-paragraph) carrying the optimistic-concurrency `version` with 409-conflict
-handling. The API client (`src/api/schema.ts`) is **generated from `openapi.json`**,
-so the types are checked against the Rust handlers, not hand-restated.
+A React 19 + Vite + TypeScript SPA: session signup/login, the tenant's document
+list and `.docx` upload, then a **WordCraft-style editor** over a live editing
+session — a ribbon generated from the engine's own command catalog
+(`engine.commands`, grouped by each command's `Tab › Group` location) that runs
+formatting and editing commands against the per-document session, and a **rendered
+page canvas** (WordCraft's own layout + renderer, one PNG per page via
+`/documents/{id}/pages`) that refreshes as edits bump the version. Text and PDF
+views remain as alternates. Edits carry the optimistic-concurrency `version` with
+409-conflict handling. The API client (`src/api/schema.ts`) is **generated from
+`openapi.json`**, so the types are checked against the Rust handlers, not
+hand-restated.
 
-It is deliberately **not** a WYSIWYG canvas: WordCraft's layout/render isn't
-exposed over HTTP yet, so a rendered editing surface is a later slice.
+The canvas renders pages server-side as images; a client-side caret/selection
+overlay and in-canvas hit-testing are the next steps toward direct editing.
 
 **Dev** (two origins, Vite proxies the API):
 
@@ -127,18 +132,11 @@ is absent, `/app` just 404s and the API is unaffected.
   is a member acting within the granting tenant, so end-to-end two-user sharing
   can't be driven over HTTP yet (the authz decision itself is unit- and
   integration-tested). Group (`userset`) grants and folders also land here.
-- Stateful editing: `engine.execute` runs each call against a fresh `Session`
-  (caret starts at the document start), so multi-step interactions that depend on
-  a persistent caret/selection aren't expressible yet, and layout/render commands
-  aren't exposed. A persistent per-document `Session` is deliberately deferred into
-  the real-time-collaboration slice below — holding mutable sessions in memory,
-  keyed by document, fights the stateless RLS-per-transaction model (it forces
-  sticky routing and eviction) and is exactly the state a CRDT layer will own, so
-  building it before then would be throwaway. (The *write-safety* half of this —
-  the optimistic-concurrency guard — is already wired; see capabilities.)
-- A **rendered** editing surface (WYSIWYG): the SPA (`web/`) is a plain-text
-  shell today; a laid-out, rendered document view needs the engine's layout/render
-  exposed over HTTP first.
+- Direct editing on the canvas: the rendered page canvas is display-only today —
+  edits go through the ribbon and the composer, not by clicking into the page. A
+  client-side caret/selection overlay, keyboard entry routed to the session, and
+  in-canvas hit-testing (mapping a click to a document position) are the next
+  steps. The engine's layout already returns the position index needed for this.
 - Adopting the platform design system (`@0/ui` / `@0/tokens`): the SPA uses plain
   CSS for now; swapping in the shared components/tokens is a clean follow-up.
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred. This

@@ -31,6 +31,8 @@ wordcraft-doc = { path = "../wordcraft/crates/doc" }
 wordcraft-docx = { path = "../wordcraft/crates/docx" }
 wordcraft-engine = { path = "../wordcraft/crates/engine" }
 wordcraft-pdf = { path = "../wordcraft/crates/pdf" }
+wordcraft-layout = { path = "../wordcraft/crates/layout" }
+wordcraft-render = { path = "../wordcraft/crates/render" }
 
 # --- Third-party (versions aligned with 0-libs) ---------------------------------
 axum = "0.8"

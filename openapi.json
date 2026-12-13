@@ -444,6 +444,103 @@
         }
       }
     },
+    "/v1/documents/{id}/pages": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/pages` — how many pages the document lays out to.",
+        "operationId": "page_info",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page count and the version they were laid out from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or not viewable"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/pages/{page}": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/pages/{page}` — one laid-out page as a PNG (`page` is\n0-based). Rendered with WordCraft's own layout + renderer.",
+        "operationId": "page_png",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "description": "0-based page index",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "scale",
+            "in": "query",
+            "description": "Device pixels per point (0.5–4.0, default 1.5)",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "float"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page rendered to PNG",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Document not viewable, or page index out of range"
+          }
+        }
+      }
+    },
     "/v1/documents/{id}/pdf": {
       "get": {
         "tags": [
@@ -787,6 +884,25 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "PageInfo": {
+        "type": "object",
+        "required": [
+          "count",
+          "version"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Number of laid-out pages (at least 1 for a non-empty document).",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The document version these pages were laid out from; the canvas uses it to\ncache-bust the page images."
           }
         }
       },
