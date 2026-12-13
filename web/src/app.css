@@ -389,6 +389,7 @@ button.link {
   overflow: auto;
   max-height: 72vh;
   outline: none;
+  user-select: none;
 }
 .canvas:focus-visible {
   box-shadow: 0 0 0 2px var(--accent);
