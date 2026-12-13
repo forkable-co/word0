@@ -1,20 +1,26 @@
-//! `/v1/documents` — a tenant-scoped resource. The active tenant comes from the
-//! caller's authenticated session; the document is stored as its original bytes
-//! (round-tripped through the WordCraft engine) plus engine-derived metadata.
-//! Every statement runs inside a `begin_tenant` transaction, so RLS — not a WHERE
-//! clause — enforces tenant isolation.
+//! `/v1/documents` — a tenant-scoped resource with per-document sharing.
+//!
+//! RLS (`begin_tenant`) scopes every row to one tenant; the `zero-authz` engine
+//! then decides, within the tenant, which documents a user may see or manage. A
+//! document is private to its creator (its `owner`) until explicitly shared, so
+//! listing and fetching are filtered by the `view` permission, and sharing needs
+//! `manage`. The document body is stored as its original bytes (round-tripped
+//! through the WordCraft engine) plus engine-derived metadata.
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
 use wordcraft_doc::StoryRef;
+use zero_authz::ObjectRef;
 
 use crate::auth::require_user;
+use crate::authz;
 use crate::error::{AppError, Result};
 use crate::routes::AppState;
 
@@ -26,15 +32,16 @@ pub struct CreatedDocument {
     byte_len: usize,
 }
 
-/// `POST /v1/documents` — body is raw .docx bytes. Validates and parses with the
-/// engine, derives a title/word count, and stores it under the caller's tenant.
+/// `POST /v1/documents` — body is raw .docx bytes. Parses with the engine,
+/// derives a title/word count, stores it under the caller's tenant, and makes
+/// the caller its `owner`.
 pub async fn create(
     State(st): State<AppState>,
     session: Session,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<CreatedDocument>> {
-    let tenant = require_user(&session).await?.tenant_id;
+    let user = require_user(&session).await?;
 
     let doc =
         wordcraft_docx::read(&body).map_err(|_| AppError::BadRequest("could not parse .docx"))?;
@@ -43,17 +50,26 @@ pub async fn create(
     let byte_len = body.len();
     let title = title_from_headers(&headers).unwrap_or_else(|| first_line(&text));
 
-    let mut tx = zero_tenant::begin_tenant(&st.pool, tenant).await?;
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into documents (tenant_id, title, format, byte_len, word_count, bytes) \
          values ($1, $2, 'docx', $3, $4, $5) returning id",
     )
-    .bind(tenant)
+    .bind(user.tenant_id)
     .bind(&title)
     .bind(byte_len as i32)
     .bind(words as i32)
     .bind(body.as_ref())
     .fetch_one(&mut *tx)
+    .await?;
+    authz::grant_user(
+        &mut tx,
+        user.tenant_id,
+        authz::DOCUMENT,
+        id,
+        "owner",
+        user.user_id,
+    )
     .await?;
     tx.commit().await?;
 
@@ -75,15 +91,27 @@ pub struct DocumentSummary {
     created_at: String,
 }
 
-/// `GET /v1/documents` — the caller's tenant's documents (RLS scopes the rows; the
-/// query carries no tenant filter of its own, by design).
+fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
+    DocumentSummary {
+        id: r.get("id"),
+        title: r.get("title"),
+        format: r.get("format"),
+        byte_len: r.get("byte_len"),
+        word_count: r.get("word_count"),
+        created_at: r.get("created_at"),
+    }
+}
+
+/// `GET /v1/documents` — the documents in the caller's tenant that the caller may
+/// `view` (RLS scopes to the tenant; authz filters within it).
 pub async fn list(
     State(st): State<AppState>,
     session: Session,
 ) -> Result<Json<Vec<DocumentSummary>>> {
-    let tenant = require_user(&session).await?.tenant_id;
+    let user = require_user(&session).await?;
 
-    let mut tx = zero_tenant::begin_tenant(&st.pool, tenant).await?;
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
     let rows = sqlx::query(
         "select id, title, format, byte_len, word_count, created_at::text as created_at \
          from documents order by created_at desc",
@@ -94,16 +122,114 @@ pub async fn list(
 
     let docs = rows
         .iter()
-        .map(|r| DocumentSummary {
-            id: r.get("id"),
-            title: r.get("title"),
-            format: r.get("format"),
-            byte_len: r.get("byte_len"),
-            word_count: r.get("word_count"),
-            created_at: r.get("created_at"),
+        .filter(|r| {
+            let obj = ObjectRef::new(authz::DOCUMENT, r.get::<Uuid, _>("id"));
+            engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj)
         })
+        .map(summary)
         .collect();
     Ok(Json(docs))
+}
+
+/// `GET /v1/documents/{id}` — one document's metadata, if the caller may view it.
+/// Returns 404 both when it does not exist and when the caller may not view it,
+/// so the endpoint does not reveal the existence of documents not shared with them.
+pub async fn get_one(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<Json<DocumentSummary>> {
+    let user = require_user(&session).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    let row = sqlx::query(
+        "select id, title, format, byte_len, word_count, created_at::text as created_at \
+         from documents where id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    row.as_ref()
+        .map(summary)
+        .map(Json)
+        .ok_or(AppError::NotFound)
+}
+
+#[derive(Deserialize)]
+pub struct GrantReq {
+    user_id: Uuid,
+    relation: String,
+}
+
+/// `POST /v1/documents/{id}/grants` — grant a user a relation on the document.
+/// Requires the caller to hold `manage` (i.e. be an owner).
+pub async fn add_grant(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+    Json(req): Json<GrantReq>,
+) -> Result<Json<Value>> {
+    if !authz::GRANTABLE.contains(&req.relation.as_str()) {
+        return Err(AppError::BadRequest(
+            "relation must be viewer, editor or owner",
+        ));
+    }
+    let user = require_user(&session).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    require_manage(&mut tx, &user, id).await?;
+    authz::grant_user(
+        &mut tx,
+        user.tenant_id,
+        authz::DOCUMENT,
+        id,
+        &req.relation,
+        req.user_id,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// `DELETE /v1/documents/{id}/grants` — revoke a user's relation. Requires `manage`.
+pub async fn remove_grant(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+    Json(req): Json<GrantReq>,
+) -> Result<Json<Value>> {
+    let user = require_user(&session).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    require_manage(&mut tx, &user, id).await?;
+    authz::revoke_user(&mut tx, authz::DOCUMENT, id, &req.relation, req.user_id).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Error unless the caller may `manage` the document. 404 (not 403) when they
+/// cannot even view it, so the endpoint does not confirm the document exists.
+async fn require_manage(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: &zero_auth::CurrentUser,
+    doc_id: Uuid,
+) -> Result<()> {
+    let engine = authz::load_engine(tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, doc_id);
+    if engine.check(user.tenant_id, user.user_id, authz::MANAGE, &obj) {
+        Ok(())
+    } else if engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        Err(AppError::Forbidden)
+    } else {
+        Err(AppError::NotFound)
+    }
 }
 
 /// A title from an optional `X-Title` header, if present and non-empty.

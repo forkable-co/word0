@@ -22,6 +22,12 @@ React SPA.
 - **Documents resource** (`/v1/documents`): stores a document's original bytes
   (round-tripped through the WordCraft engine) + engine-derived metadata, scoped
   to the caller's session tenant via `begin_tenant`.
+- **Per-document sharing** (`zero-authz`): a document is private to its `owner`
+  (the creator) until shared. Listing and fetching are filtered by the `view`
+  permission; granting/revoking needs `manage`. Tuples live in a tenant-scoped
+  `relationships` table; the authorizer loads one tenant's tuples under RLS and
+  evaluates the `document`/`folder` policy (parent inheritance) in memory. The
+  policy is unit-tested; the tuple table's isolation is integration-tested.
 - **Engine proof** (`/v1/convert`): raw `.docx` in → JSON summary + write/re-read
   round-trip, carried over from the Phase-0 spike.
 - **Shared error contract** (`zero-http::AppError`).
@@ -36,8 +42,11 @@ React SPA.
 | `POST` | `/v1/auth/logout` | clear the session |
 | `GET`  | `/v1/auth/me` | current `{user_id, tenant_id}` or `401` |
 | `POST` | `/v1/convert` | stateless engine proof; body = `.docx` bytes |
-| `POST` | `/v1/documents` | create; body = `.docx` bytes; tenant from the session |
-| `GET`  | `/v1/documents` | list the caller's tenant's documents |
+| `POST` | `/v1/documents` | create; body = `.docx` bytes; caller becomes `owner` |
+| `GET`  | `/v1/documents` | list documents the caller may `view` |
+| `GET`  | `/v1/documents/{id}` | one document's metadata if viewable (else `404`) |
+| `POST` | `/v1/documents/{id}/grants` | grant a user a relation; needs `manage` (JSON) |
+| `DELETE` | `/v1/documents/{id}/grants` | revoke a user's relation; needs `manage` (JSON) |
 
 ## Dev quickstart
 
@@ -55,8 +64,11 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
 
 ## Not yet wired (next slices)
 
-- Per-document sharing: the `zero-authz` document/folder policy + Postgres tuple
-  store + grant/revoke routes.
+- Membership & invites: adding a second user to an existing tenant and switching
+  the active tenant. Until then, a grant to a user is only usable once that user
+  is a member acting within the granting tenant, so end-to-end two-user sharing
+  can't be driven over HTTP yet (the authz decision itself is unit- and
+  integration-tested). Group (`userset`) grants and folders also land here.
 - OpenAPI (utoipa) + generated TypeScript client.
 - The React + Vite editing surface (`web/`).
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.

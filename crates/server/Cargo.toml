@@ -14,6 +14,7 @@ path = "src/main.rs"
 zero-tenant.workspace = true
 zero-http.workspace = true
 zero-auth = { workspace = true, features = ["pg"] }
+zero-authz.workspace = true
 tower-sessions.workspace = true
 wordcraft-doc.workspace = true
 wordcraft-docx.workspace = true

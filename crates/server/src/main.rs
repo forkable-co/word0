@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod auth;
+mod authz;
 mod config;
 mod error;
 mod routes;
