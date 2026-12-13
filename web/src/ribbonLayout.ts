@@ -372,6 +372,61 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
   },
 ];
 
+/** A contextual tab shown only when the selection is in the relevant object.
+ *  `detect` is a command id that the engine enables only in that context (every
+ *  `table.*` command is gated on being in a table), so the ribbon can show the
+ *  tab when that command is NOT in the disabled set. */
+export type ContextualTabDef = RibbonTabDef & { detect: string };
+
+/** Table Tools — shown when the caret is in a table. All commands here are
+ *  parameter-less (they act on the caret's table/cell), so a plain click works. */
+export const TABLE_TAB: ContextualTabDef = {
+  name: "Table",
+  detect: "table.insertRowBelow",
+  groups: [
+    {
+      name: "Rows & Columns",
+      items: [
+        { label: "Insert Above", command: "table.insertRowAbove", icon: "insertRowAbove", big: true },
+        { label: "Insert Below", command: "table.insertRowBelow", icon: "insertRowBelow", big: true },
+        { label: "Insert Left", command: "table.insertColumnLeft", icon: "insertColumnLeft", big: true },
+        { label: "Insert Right", command: "table.insertColumnRight", icon: "insertColumnRight", big: true },
+        { label: "Delete Rows", command: "table.deleteRow", icon: "deleteRow", big: true },
+        { label: "Delete Columns", command: "table.deleteColumn", icon: "deleteColumn", big: true },
+      ],
+    },
+    {
+      name: "Merge",
+      items: [
+        { label: "Merge Cells", command: "table.merge", icon: "mergeCells", big: true },
+        { label: "Split Cells", command: "table.split", icon: "splitCells", big: true },
+        { label: "Split Table", command: "table.splitTable", icon: "splitTable", big: true },
+      ],
+    },
+    {
+      name: "Cell Size",
+      items: [
+        { label: "Distribute Rows", command: "table.distributeRows", icon: "distributeRows", big: true },
+        { label: "Distribute Columns", command: "table.distributeColumns", icon: "distributeColumns", big: true },
+      ],
+    },
+    {
+      name: "Data",
+      items: [
+        { label: "Formula", command: "table.formula", icon: "formula", big: true },
+        { label: "Convert to Text", command: "table.toText", icon: "convertToText", big: true },
+      ],
+    },
+    {
+      name: "Table",
+      items: [
+        { label: "Select Table", command: "table.selectTable", icon: "selectTable", big: true },
+        { label: "Delete Table", command: "table.deleteTable", icon: "deleteTable", big: true },
+      ],
+    },
+  ],
+};
+
 /** True for commands not available over the HTTP command surface (dialogs,
  *  window ops) — the renderer shows these disabled. */
 export function isUnavailable(command: string): boolean {
