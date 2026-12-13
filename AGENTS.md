@@ -388,18 +388,19 @@ GUI is not carried over — the editing surface is being rebuilt as a React SPA.
 **Stack.** Rust backend (`crates/server`: Axum + SQLx + Postgres with Row-Level
 Security; `zero-tenant`/`zero-http`/`zero-authz` from 0-libs). WordCraft engine
 crates (`wordcraft-doc`, `wordcraft-docx`) provide byte-oriented codecs. React +
-Vite + TypeScript SPA in `web/` (not yet started). OpenAPI client to come.
+Vite + TypeScript SPA in `web/` (in progress). OpenAPI client to come.
 
 **Backend conventions.**
 - Every tenant-scoped query runs inside a tenant transaction (`zero-tenant::begin_tenant`,
   RLS via `app.tenant_id`); the app connects as a **NOSUPERUSER** role so RLS is
   never bypassed.
 - Auth primitives come from `zero-auth` (argon2, API-token hashing, session/bearer);
-  app-specific signup/login stays in this repo. **Not yet wired** — the document
-  routes take the tenant from an `X-Tenant-Id` header as an explicit interim.
+  app-specific signup/login lives in this repo (`crates/server/src/auth.rs`). Requests
+  authenticate via a session — `require_user` returns the `CurrentUser { user_id,
+  tenant_id }` that scopes the tenant transaction; there is no `X-Tenant-Id` header.
 - Per-document sharing/privacy is modelled by the `zero-authz` ReBAC authorizer
-  (`crates/server/src/authz.rs`); the Postgres tuple store + grant routes are the
-  next slice.
+  (`crates/server/src/authz.rs`), with the Postgres tuple store and grant routes
+  (`POST`/`DELETE /v1/documents/{id}/grants`) in place.
 - Migrations are embedded; every new table ships its RLS policy
   (`using (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)`).
 
