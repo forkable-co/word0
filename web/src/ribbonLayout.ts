@@ -1,0 +1,332 @@
+// Curated ribbon layout, translated from WordCraft's hand-authored ribbon
+// (storytold/wordcraft, crates/ui-egui/src/ribbon/*.rs): each tab's real groups
+// and buttons, with the engine command and WordCraft icon for each. This drives
+// the ribbon for the standard tabs so the tab/group/button structure matches
+// WordCraft; the Home tab keeps its own live formatting toolbar (FormatBar).
+//
+// A button runs its `command` via the engine. Commands that open a dialog or need
+// a real window (`ui.*`, `file.*`) aren't available over the HTTP command surface
+// yet, so the renderer shows them disabled. `icon` defaults to the command's icon.
+
+export type RibbonItemDef = {
+  label: string;
+  command: string;
+  icon?: string;
+  /** Big (icon-over-label) button; else a small icon button. */
+  big?: boolean;
+};
+
+export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
+export type RibbonTabDef = { name: string; groups: RibbonGroupDef[] };
+
+export const RIBBON_LAYOUT: RibbonTabDef[] = [
+  {
+    name: "Insert",
+    groups: [
+      {
+        name: "Pages",
+        items: [
+          { label: "Cover Page", command: "insert.coverPage", icon: "coverPage", big: true },
+          { label: "Blank Page", command: "insert.blankPage", icon: "blankPage" },
+          { label: "Page Break", command: "insert.pageBreak", icon: "pageBreak" },
+        ],
+      },
+      {
+        name: "Tables",
+        items: [{ label: "Table", command: "ui.dialog", icon: "table", big: true }],
+      },
+      {
+        name: "Illustrations",
+        items: [
+          { label: "Pictures", command: "insert.picture", icon: "picture", big: true },
+          { label: "Shapes", command: "insert.shape", icon: "shapes", big: true },
+          { label: "Drawing Canvas", command: "insert.canvas", icon: "canvas" },
+        ],
+      },
+      {
+        name: "Links",
+        items: [
+          { label: "Link", command: "ui.dialog", icon: "link" },
+          { label: "Bookmark", command: "ui.dialog", icon: "bookmark" },
+          { label: "Cross-reference", command: "insert.crossReference", icon: "crossRef" },
+        ],
+      },
+      {
+        name: "Comments",
+        items: [{ label: "Comment", command: "review.newComment", icon: "newComment", big: true }],
+      },
+      {
+        name: "Header & Footer",
+        items: [
+          { label: "Header", command: "insert.header", icon: "header", big: true },
+          { label: "Footer", command: "insert.footer", icon: "footer", big: true },
+          { label: "Page Number", command: "insert.pageNumber", icon: "pageNumber", big: true },
+        ],
+      },
+      {
+        name: "Text",
+        items: [
+          { label: "Text Box", command: "insert.textBox", icon: "textBox", big: true },
+          { label: "Quick Parts", command: "insert.quickParts", icon: "quickParts" },
+          { label: "Drop Cap", command: "insert.dropCap", icon: "dropCap" },
+        ],
+      },
+      {
+        name: "Symbols",
+        items: [{ label: "Symbol", command: "ui.dialog", icon: "symbol", big: true }],
+      },
+    ],
+  },
+  {
+    name: "Draw",
+    groups: [
+      {
+        name: "Drawing Tools",
+        items: [
+          { label: "Add Pen", command: "draw.addPen", icon: "addPen", big: true },
+          { label: "Remove Pen", command: "draw.removePen", icon: "removePen" },
+        ],
+      },
+      {
+        name: "Convert",
+        items: [
+          { label: "Ink to Shape", command: "draw.inkToShape", icon: "inkToShape", big: true },
+          { label: "Ink to Math", command: "draw.inkToMath", icon: "inkToMath", big: true },
+        ],
+      },
+      {
+        name: "Insert",
+        items: [{ label: "Drawing Canvas", command: "insert.canvas", icon: "canvas", big: true }],
+      },
+      {
+        name: "Replay",
+        items: [{ label: "Ink Replay", command: "draw.replay", icon: "replay", big: true }],
+      },
+    ],
+  },
+  {
+    name: "Design",
+    groups: [
+      {
+        name: "Themes",
+        items: [{ label: "Themes", command: "design.theme", icon: "themes", big: true }],
+      },
+      {
+        name: "Document Formatting",
+        items: [
+          { label: "Colors", command: "design.themeColors", icon: "colors" },
+          { label: "Fonts", command: "design.themeFonts", icon: "fonts" },
+          { label: "Paragraph Spacing", command: "design.paragraphSpacing", icon: "paraSpacing" },
+          { label: "Effects", command: "design.effects", icon: "effectsDesign" },
+        ],
+      },
+      {
+        name: "Page Background",
+        items: [
+          { label: "Watermark", command: "design.watermark", icon: "watermark", big: true },
+          { label: "Page Color", command: "design.pageColor", icon: "pageColor", big: true },
+          { label: "Page Borders", command: "design.pageBorders", icon: "pageBorders", big: true },
+        ],
+      },
+    ],
+  },
+  {
+    name: "Layout",
+    groups: [
+      {
+        name: "Page Setup",
+        items: [
+          { label: "Margins", command: "layout.margins", icon: "margins", big: true },
+          { label: "Orientation", command: "layout.orientation", icon: "orientation", big: true },
+          { label: "Columns", command: "layout.columns", icon: "columns", big: true },
+          { label: "Breaks", command: "layout.break", icon: "breaks" },
+          { label: "Line Numbers", command: "layout.lineNumbers", icon: "lineNumbers" },
+          { label: "Hyphenation", command: "layout.hyphenation", icon: "hyphenation" },
+        ],
+      },
+      {
+        name: "Arrange",
+        items: [
+          { label: "Position", command: "arrange.position", icon: "position" },
+          { label: "Bring Forward", command: "arrange.bringForward", icon: "bringForward" },
+          { label: "Send Backward", command: "arrange.sendBackward", icon: "sendBackward" },
+          { label: "Selection Pane", command: "arrange.selectionPane", icon: "selectionPane" },
+        ],
+      },
+    ],
+  },
+  {
+    name: "References",
+    groups: [
+      {
+        name: "Table of Contents",
+        items: [
+          { label: "Table of Contents", command: "references.toc", icon: "toc", big: true },
+          { label: "Update Table", command: "references.updateToc", icon: "updateTable" },
+        ],
+      },
+      {
+        name: "Footnotes",
+        items: [{ label: "Insert Footnote", command: "references.footnote", icon: "footnote", big: true }],
+      },
+      {
+        name: "Citations & Bibliography",
+        items: [
+          { label: "Insert Citation", command: "references.citation", icon: "citation", big: true },
+          { label: "Manage Sources", command: "references.sources", icon: "sources" },
+          { label: "Bibliography", command: "references.bibliography", icon: "bibliography" },
+        ],
+      },
+      {
+        name: "Captions",
+        items: [{ label: "Insert Caption", command: "references.caption", icon: "caption", big: true }],
+      },
+      {
+        name: "Index",
+        items: [{ label: "Mark Entry", command: "references.markEntry", icon: "markEntry", big: true }],
+      },
+    ],
+  },
+  {
+    name: "Mailings",
+    groups: [
+      {
+        name: "Start Mail Merge",
+        items: [
+          { label: "Start Mail Merge", command: "mailings.start", icon: "mailMerge", big: true },
+          { label: "Edit Recipient List", command: "mailings.editRecipients", icon: "editRecipients", big: true },
+        ],
+      },
+      {
+        name: "Write & Insert Fields",
+        items: [
+          { label: "Rules", command: "mailings.rules", icon: "rules" },
+          { label: "Match Fields", command: "mailings.matchFields", icon: "matchFields" },
+        ],
+      },
+      {
+        name: "Preview Results",
+        items: [
+          { label: "Preview Results", command: "mailings.preview", icon: "preview", big: true },
+          { label: "Find Recipient", command: "mailings.findRecipient", icon: "find" },
+          { label: "Check for Errors", command: "mailings.checkErrors", icon: "checkErrors" },
+        ],
+      },
+      {
+        name: "Finish",
+        items: [{ label: "Finish & Merge", command: "mailings.finish", icon: "finish", big: true }],
+      },
+    ],
+  },
+  {
+    name: "Review",
+    groups: [
+      {
+        name: "Proofing",
+        items: [
+          { label: "Spelling & Grammar", command: "review.spelling", icon: "spelling", big: true },
+          { label: "Thesaurus", command: "review.thesaurus", icon: "thesaurus" },
+          { label: "Word Count", command: "ui.dialog", icon: "wordCount" },
+        ],
+      },
+      {
+        name: "Speech",
+        items: [{ label: "Read Aloud", command: "review.readAloud", icon: "readAloud", big: true }],
+      },
+      {
+        name: "Language",
+        items: [{ label: "Translate", command: "review.translate", icon: "translate", big: true }],
+      },
+      {
+        name: "Comments",
+        items: [
+          { label: "New Comment", command: "review.newComment", icon: "newComment", big: true },
+          { label: "Delete", command: "review.deleteComment", icon: "deleteComment" },
+          { label: "Previous", command: "review.previousComment", icon: "prevComment" },
+          { label: "Next", command: "review.nextComment", icon: "nextComment" },
+          { label: "Show Comments", command: "view.commentsPane", icon: "showComments" },
+        ],
+      },
+      {
+        name: "Tracking",
+        items: [
+          { label: "Track Changes", command: "review.trackChanges", icon: "trackChanges", big: true },
+          { label: "Reviewing Pane", command: "review.changes", icon: "reviewingPane" },
+        ],
+      },
+      {
+        name: "Changes",
+        items: [
+          { label: "Accept", command: "review.acceptAndNext", icon: "accept", big: true },
+          { label: "Reject", command: "review.rejectAndNext", icon: "reject", big: true },
+          { label: "Previous", command: "review.previousChange", icon: "prevChange" },
+          { label: "Next", command: "review.nextChange", icon: "nextChange" },
+        ],
+      },
+      {
+        name: "Compare",
+        items: [{ label: "Compare", command: "review.compare", icon: "compare", big: true }],
+      },
+      {
+        name: "Protect",
+        items: [
+          { label: "Block Authors", command: "review.blockAuthors", icon: "blockAuthors" },
+          { label: "Restrict Editing", command: "review.restrict", icon: "restrict" },
+        ],
+      },
+    ],
+  },
+  {
+    name: "View",
+    groups: [
+      {
+        name: "Views",
+        items: [
+          { label: "Read Mode", command: "view.readMode", icon: "readMode", big: true },
+          { label: "Print Layout", command: "view.printLayout", icon: "printLayout", big: true },
+          { label: "Web Layout", command: "view.webLayout", icon: "webLayout", big: true },
+          { label: "Outline", command: "view.outline", icon: "outline" },
+          { label: "Draft", command: "view.draft", icon: "draft" },
+        ],
+      },
+      {
+        name: "Immersive",
+        items: [
+          { label: "Focus", command: "view.focus", icon: "focus", big: true },
+          { label: "Immersive Reader", command: "view.immersive", icon: "immersive", big: true },
+        ],
+      },
+      {
+        name: "Page Movement",
+        items: [
+          { label: "Vertical", command: "view.vertical", icon: "vertical" },
+          { label: "Side to Side", command: "view.sideToSide", icon: "sideToSide" },
+        ],
+      },
+      {
+        name: "Zoom",
+        items: [
+          { label: "100%", command: "view.zoom100", icon: "zoom100" },
+          { label: "Zoom In", command: "view.zoomIn", icon: "zoomIn" },
+          { label: "Zoom Out", command: "view.zoomOut", icon: "zoomOut" },
+          { label: "One Page", command: "view.onePage", icon: "onePage" },
+          { label: "Page Width", command: "view.pageWidth", icon: "pageWidth" },
+        ],
+      },
+      {
+        name: "Window",
+        items: [
+          { label: "New Window", command: "view.newWindow", icon: "newWindow" },
+          { label: "Split", command: "view.split", icon: "split" },
+          { label: "Full Screen", command: "view.fullScreen", icon: "fullScreen" },
+        ],
+      },
+    ],
+  },
+];
+
+/** True for commands not available over the HTTP command surface (dialogs,
+ *  window ops) — the renderer shows these disabled. */
+export function isUnavailable(command: string): boolean {
+  return command.startsWith("ui.") || command.startsWith("file.");
+}

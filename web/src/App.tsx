@@ -15,7 +15,6 @@ import {
   type AuthResponse,
   type CaretRect,
   type DocumentSummary,
-  type EngineCommand,
   type PageInfo,
   type SelRect,
   type SelectionGeom,
@@ -235,7 +234,6 @@ function Editor({
 }) {
   const id = selectedId;
   const [doc, setDoc] = useState<SessionState | null>(null);
-  const [commands, setCommands] = useState<EngineCommand[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [insert, setInsert] = useState("");
@@ -262,8 +260,6 @@ function Editor({
         const state = await api.openSession(id);
         if (cancelled) return;
         setDoc(state);
-        const cmds = await api.engineCommands(id);
-        if (!cancelled) setCommands(cmds);
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to open document");
       }
@@ -370,18 +366,15 @@ function Editor({
       </div>
 
       {/* Ribbon: tabs + groups (or a placeholder before a document is open) */}
-      {id && commands.length > 0 ? (
+      {id ? (
         <Ribbon
-          commands={commands}
           busy={busy}
           format={doc?.format}
-          onRun={(cmd, params) => {
-            void run(cmd.id, params, cmd.label);
-          }}
           onCommand={(cmdId, params) => {
             void run(cmdId, params ?? {});
           }}
           onOpenBackstage={() => setBackstage(true)}
+          onOpenFind={setFindMode}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />

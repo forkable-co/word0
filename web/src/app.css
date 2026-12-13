@@ -463,6 +463,11 @@ button.link:hover {
 .ribbon-btn.has-icon .rb-label {
   font-size: 0.7rem;
 }
+.ribbon-btn.rb-small {
+  padding: 0.35rem;
+  min-width: 30px;
+  justify-content: center;
+}
 .ribbon-btn .rb-icon {
   color: var(--accent-ink);
 }
@@ -521,6 +526,32 @@ button.link:hover {
 .fb-toggle.active {
   background: var(--accent-weak);
   border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.fb-styles {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 0.2rem;
+  align-content: center;
+  height: 100%;
+}
+.fb-style {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--r-sm);
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fb-style:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.fb-style.active {
+  border-color: var(--accent);
+  background: var(--accent-weak);
   color: var(--accent-ink);
 }
 .ribbon-params {
