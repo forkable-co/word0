@@ -54,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
         .context("running migrations")?;
 
     let sessions = routes::session_layer(cfg.secure_cookies);
-    let app = routes::router(pool, sessions);
+    let app = routes::router(pool, sessions, &cfg.web_dist);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
         .await

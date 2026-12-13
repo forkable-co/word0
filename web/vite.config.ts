@@ -7,6 +7,9 @@ import react from "@vitejs/plugin-react";
 // follow-up (see README).
 const target = "http://localhost:8099";
 export default defineConfig({
+  // word0-server serves the built app under /app, so built asset URLs are
+  // /app/assets/… . In dev, open http://localhost:5173/app/ .
+  base: "/app/",
   plugins: [react()],
   server: {
     proxy: {
