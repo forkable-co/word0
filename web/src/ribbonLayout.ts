@@ -23,8 +23,9 @@ export type RibbonItemDef = {
   choices?: RibbonChoice[];
   /** When set, the button opens a special picker instead of running directly.
    *  `tableGrid` = the Word-style hover grid that runs `command` with
-   *  `{ rows, cols }`. */
-  picker?: "tableGrid";
+   *  `{ rows, cols }`. `symbolGrid` = a grid of glyphs that runs `command` with
+   *  `{ char }`. */
+  picker?: "tableGrid" | "symbolGrid";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -84,7 +85,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
       },
       {
         name: "Symbols",
-        items: [{ label: "Symbol", command: "ui.dialog", icon: "symbol", big: true }],
+        items: [{ label: "Symbol", command: "insert.symbol", icon: "symbol", big: true, picker: "symbolGrid" }],
       },
     ],
   },
