@@ -2327,6 +2327,7 @@ name = "word0-server"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum",
  "serde",
  "serde_json",
@@ -2340,6 +2341,7 @@ dependencies = [
  "wordcraft-docx",
  "zero-auth",
  "zero-authz",
+ "zero-command",
  "zero-http",
  "zero-tenant",
 ]
@@ -2426,6 +2428,16 @@ name = "zero-authz"
 version = "0.1.0"
 dependencies = [
  "uuid",
+]
+
+[[package]]
+name = "zero-command"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

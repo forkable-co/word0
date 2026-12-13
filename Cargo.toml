@@ -20,6 +20,7 @@ zero-tenant = { path = "../0-libs/crates/zero-tenant" }
 zero-http = { path = "../0-libs/crates/zero-http" }
 zero-auth = { path = "../0-libs/crates/zero-auth" }
 zero-authz = { path = "../0-libs/crates/zero-authz" }
+zero-command = { path = "../0-libs/crates/zero-command" }
 
 # --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
 # SPIKE SHORTCUT + CONFORMANCE DEBT: local path-deps. The engine crates pull
@@ -37,6 +38,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
+async-trait = "0.1"
 # tower-sessions 0.14 = the axum-0.8-compatible line (axum-core 0.5). NOTE: we do
 # NOT use zero-auth's `session` feature — it pins tower-sessions 0.13 (axum-core
 # 0.4 / axum 0.7), whose `Session` can't be an axum-0.8 extractor. We keep

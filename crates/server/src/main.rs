@@ -10,6 +10,7 @@
 
 mod auth;
 mod authz;
+mod commands;
 mod config;
 mod error;
 mod routes;

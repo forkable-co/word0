@@ -5,6 +5,7 @@
 //! the active tenant comes from the caller's session, and every DB access goes
 //! through `zero_tenant::begin_tenant` so row-level security scopes it.
 
+mod commands;
 mod convert;
 mod documents;
 
@@ -49,6 +50,8 @@ pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>) -> Route
             "/v1/documents/{id}/grants",
             post(documents::add_grant).delete(documents::remove_grant),
         )
+        .route("/v1/commands", get(commands::list_commands))
+        .route("/v1/documents/{id}/commands", post(commands::run_command))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(sessions)
         .with_state(state)
