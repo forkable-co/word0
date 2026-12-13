@@ -15,6 +15,7 @@ const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 export function Ribbon({
   onCommand,
   onOpenBackstage,
+  onOpenFind,
   format,
   busy,
 }: {
@@ -22,6 +23,8 @@ export function Ribbon({
   onCommand: (id: string, params?: unknown) => void;
   /** Open the File backstage (the File tab is not a ribbon panel). */
   onOpenBackstage: () => void;
+  /** Open the find/replace bar (Home › Editing). */
+  onOpenFind: (mode: "find" | "replace") => void;
   /** Active formatting at the caret, for the Home toolbar's live state. */
   format?: FormatState;
   busy: boolean;
@@ -50,7 +53,7 @@ export function Ribbon({
       </nav>
 
       {current === "Home" ? (
-        <FormatBar format={format} busy={busy} onCommand={onCommand} />
+        <FormatBar format={format} busy={busy} onCommand={onCommand} onOpenFind={onOpenFind} />
       ) : curated ? (
         <div className="ribbon-groups" role="tabpanel" aria-label={`${current} commands`}>
           {curated.groups.map((g) => (
@@ -108,18 +111,23 @@ const FB_FONTS = [
 ];
 const FB_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 
+const FB_STYLES = ["Normal", "Heading 1", "Heading 2", "Title"];
+
 function FormatBar({
   format,
   busy,
   onCommand,
+  onOpenFind,
 }: {
   format?: FormatState;
   busy: boolean;
   onCommand: (id: string, params?: unknown) => void;
+  onOpenFind: (mode: "find" | "replace") => void;
 }) {
   const f = format ?? {};
   const font = typeof f.font === "string" ? f.font : "";
   const size = typeof f.size === "number" ? f.size : null;
+  const styleName = typeof f.styleName === "string" ? f.styleName : "";
 
   const face = (id: string, glyph: string, style?: React.CSSProperties) => {
     const ic = iconForCommand(id);
@@ -151,8 +159,34 @@ function FormatBar({
     </button>
   );
 
+  const big = (id: string, label: string) => (
+    <button
+      className="ribbon-btn has-icon"
+      title={label}
+      disabled={busy}
+      onClick={() => onCommand(id)}
+    >
+      <Icon name={iconForCommand(id) ?? "paste"} className="rb-icon" />
+      <span className="rb-label">{label}</span>
+    </button>
+  );
+
   return (
     <div className="ribbon-groups formatbar" role="tabpanel" aria-label="Home commands">
+      <div className="ribbon-group">
+        {big("edit.paste", "Paste")}
+        <div className="ribbon-group-name">Clipboard</div>
+      </div>
+      <div className="ribbon-group">
+        <div className="fb-rows">
+          <div className="fb-row">
+            {action("edit.cut", "Cut", "✂")}
+            {action("edit.copy", "Copy", "⧉")}
+            {action("edit.formatPainter", "Format Painter", "🖌")}
+          </div>
+        </div>
+        <div className="ribbon-group-name">&nbsp;</div>
+      </div>
       <div className="ribbon-group">
         <div className="fb-rows">
           <div className="fb-row">
@@ -219,6 +253,38 @@ function FormatBar({
           </div>
         </div>
         <div className="ribbon-group-name">Paragraph</div>
+      </div>
+
+      <div className="ribbon-group">
+        <div className="fb-styles">
+          {FB_STYLES.map((s) => (
+            <button
+              key={s}
+              className={`fb-style${styleName === s ? " active" : ""}`}
+              title={s}
+              disabled={busy}
+              onClick={() => onCommand("styles.apply", { style: s })}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <div className="ribbon-group-name">Styles</div>
+      </div>
+
+      <div className="ribbon-group">
+        <div className="fb-rows">
+          <div className="fb-row">
+            <button className="fb-btn" title="Find (Ctrl/Cmd+F)" disabled={busy} onClick={() => onOpenFind("find")}>
+              <Icon name="find" />
+            </button>
+            <button className="fb-btn" title="Replace (Ctrl/Cmd+H)" disabled={busy} onClick={() => onOpenFind("replace")}>
+              <Icon name="replace" />
+            </button>
+            {action("select.all", "Select all", "▣")}
+          </div>
+        </div>
+        <div className="ribbon-group-name">Editing</div>
       </div>
     </div>
   );

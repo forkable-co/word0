@@ -374,6 +374,7 @@ function Editor({
             void run(cmdId, params ?? {});
           }}
           onOpenBackstage={() => setBackstage(true)}
+          onOpenFind={setFindMode}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
