@@ -21,6 +21,7 @@ tower-sessions.workspace = true
 wordcraft-doc.workspace = true
 wordcraft-docx.workspace = true
 wordcraft-engine.workspace = true
+wordcraft-pdf.workspace = true
 axum.workspace = true
 tokio.workspace = true
 # Specified in full (not via workspace) so the `migrate` feature is on for the

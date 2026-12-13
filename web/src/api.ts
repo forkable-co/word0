@@ -77,6 +77,10 @@ export const api = {
     return parse<CreatedDocument>(r);
   },
 
+  /** URL of the document rendered to PDF (same-origin; the cookie flows). The
+   *  `v` param busts the browser cache when the document changes. */
+  pdfUrl: (id: string, version: number) => `/v1/documents/${id}/pdf?v=${version}`,
+
   listCommands: () => json<CommandMeta[]>("GET", "/v1/commands"),
 
   /**

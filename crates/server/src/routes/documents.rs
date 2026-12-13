@@ -11,6 +11,8 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -194,6 +196,78 @@ pub async fn get_one(
         .ok_or(AppError::NotFound)
 }
 
+/// `GET /v1/documents/{id}/pdf` — the document laid out and rendered to PDF, if
+/// the caller may view it. This is the first "rendered" view of a document (the
+/// SPA otherwise shows plain text); it is read-only. 404 both when it does not
+/// exist and when the caller may not view it, matching `get_one`.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/pdf", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "The document rendered to PDF",
+            content_type = "application/pdf", body = Vec<u8>),
+        (status = 404, description = "Not found, or not viewable by the caller"),
+        (status = 500, description = "The document could not be rendered"),
+    ),
+)]
+pub async fn get_pdf(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    let row = sqlx::query("select title, bytes from documents where id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let title: String = row.get("title");
+    let bytes: Vec<u8> = row.get("bytes");
+
+    let doc = wordcraft_docx::read(&bytes)
+        .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
+    let pdf = wordcraft_pdf::export(&doc, &Default::default())
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("pdf export failed: {e}")))?;
+
+    let filename = pdf_filename(&title);
+    Ok((
+        [
+            (CONTENT_TYPE, "application/pdf".to_string()),
+            (
+                CONTENT_DISPOSITION,
+                format!("inline; filename=\"{filename}\""),
+            ),
+        ],
+        pdf,
+    ))
+}
+
+/// A safe ASCII `name.pdf` for the Content-Disposition header (no quotes, control
+/// chars or path separators that could break the header or escape a directory).
+fn pdf_filename(title: &str) -> String {
+    let stem: String = title
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    let stem = stem.trim_matches('_');
+    format!("{}.pdf", if stem.is_empty() { "document" } else { stem })
+}
+
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct GrantReq {
     user_id: Uuid,
@@ -299,4 +373,39 @@ fn first_line(text: &str) -> String {
         .find(|l| !l.is_empty())
         .map(|l| l.chars().take(120).collect::<String>())
         .unwrap_or_else(|| "Untitled".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pdf_filename;
+
+    #[test]
+    fn pdf_filename_is_sanitized() {
+        assert_eq!(pdf_filename("Quarterly Report"), "Quarterly_Report.pdf");
+        // No quotes/slashes/control chars survive to break the header or escape a dir.
+        assert_eq!(pdf_filename("../../etc/passwd"), "etc_passwd.pdf");
+        assert_eq!(pdf_filename(" \"weird\" "), "weird.pdf");
+        // Empty or all-stripped titles fall back to a default.
+        assert_eq!(pdf_filename(""), "document.pdf");
+        assert_eq!(pdf_filename("///"), "document.pdf");
+    }
+
+    /// The engine's PDF path actually renders in *this* build — guarding the
+    /// `[patch.crates-io] krilla` pin (crates.io krilla broke craft-pdf's API, so
+    /// a wrong pin would fail here, not just in wordcraft). A reader can't verify
+    /// that by inspection, so the test earns its place.
+    #[test]
+    fn export_produces_a_pdf() {
+        use std::sync::Arc;
+        use wordcraft_doc::{Block, CharProps, Document, Paragraph};
+
+        let mut doc = Document::new();
+        doc.body.push(Arc::new(Block::Para(Paragraph::with_text(
+            "Hello from word0.",
+            CharProps::default(),
+        ))));
+        let pdf = wordcraft_pdf::export(&doc, &Default::default()).expect("export");
+        assert!(pdf.starts_with(b"%PDF"), "output is a PDF document");
+        assert!(pdf.len() > 500, "a rendered page is non-trivial");
+    }
 }

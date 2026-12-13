@@ -229,6 +229,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
   const [notice, setNotice] = useState<string | null>(null);
   const [append, setAppend] = useState("");
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"text" | "pdf">("text");
 
   const load = useCallback(async () => {
     setError(null);
@@ -283,8 +284,24 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         <div className="counts muted">
           {doc.paragraphs} paragraphs · {doc.words} words · <strong>v{doc.version}</strong>
         </div>
+        <div className="view-toggle">
+          <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>
+            Text
+          </button>
+          <button className={view === "pdf" ? "on" : ""} onClick={() => setView("pdf")}>
+            Rendered
+          </button>
+        </div>
       </header>
-      <pre className="doc-text">{doc.text || "(empty document)"}</pre>
+      {view === "text" ? (
+        <pre className="doc-text">{doc.text || "(empty document)"}</pre>
+      ) : (
+        <iframe
+          className="doc-pdf"
+          title="Rendered document"
+          src={api.pdfUrl(id, doc.version)}
+        />
+      )}
       <form className="composer" onSubmit={appendParagraph}>
         <input
           placeholder="Append a paragraph…"
