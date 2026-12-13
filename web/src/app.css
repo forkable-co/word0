@@ -715,6 +715,51 @@ button.link:hover {
   color: var(--accent-ink);
 }
 
+/* ─────────────────────── Font colour pickers ─────────────────────── */
+.color-glyph {
+  display: inline-block;
+  line-height: 0.9;
+  padding-bottom: 1px;
+}
+.color-menu {
+  padding: 0.4rem;
+}
+.color-reset {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  margin-bottom: 0.3rem;
+  border: none;
+  background: none;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+.color-reset:hover {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 18px);
+  gap: 3px;
+}
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.color-swatch:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* ─────────────────────── Ribbon group launcher ─────────────────────── */
 .ribbon-group-name {
   display: flex;

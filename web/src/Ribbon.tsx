@@ -523,6 +523,79 @@ function FbMenu({
   );
 }
 
+// Home › Font color + highlight palette (hex, no leading #). Standard Word-ish set.
+const PALETTE = [
+  "000000", "404040", "808080", "A6A6A6", "D9D9D9", "FFFFFF",
+  "C00000", "FF0000", "FFC000", "FFFF00", "92D050", "00B050",
+  "00B0F0", "0070C0", "002060", "7030A0", "E36C09", "948A54",
+];
+
+// A font-color / highlight swatch button with a dropdown palette.
+function ColorButton({
+  title,
+  glyph,
+  underline,
+  busy,
+  onPick,
+  resetLabel,
+  resetValue,
+}: {
+  title: string;
+  glyph: string;
+  /** A colour bar drawn under the glyph (font-colour button). */
+  underline?: string;
+  busy: boolean;
+  onPick: (color: string | null) => void;
+  resetLabel: string;
+  resetValue: string | null;
+}) {
+  const menu = useMenu();
+  const pick = (c: string | null) => {
+    menu.setOpen(false);
+    onPick(c);
+  };
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="fb-btn fb-menu-btn"
+        title={title}
+        aria-label={title}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        disabled={busy}
+        onClick={() => menu.setOpen(!menu.open)}
+      >
+        <span className="color-glyph" style={underline ? { borderBottom: `3px solid ${underline}` } : undefined}>
+          {glyph}
+        </span>
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
+          <button className="color-reset" disabled={busy} onClick={() => pick(resetValue)}>
+            {resetLabel}
+          </button>
+          <div className="color-grid">
+            {PALETTE.map((c) => (
+              <button
+                key={c}
+                className="color-swatch"
+                style={{ background: `#${c}` }}
+                aria-label={`#${c}`}
+                disabled={busy}
+                onClick={() => pick(c)}
+              />
+            ))}
+          </div>
+        </MenuPortal>
+      )}
+    </>
+  );
+}
+
 // A small group dialog launcher (the arrow in a Word ribbon group's corner).
 function GroupLauncher({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -674,6 +747,23 @@ function FormatBar({
             {toggle(f.strike, "format.strikethrough", "Strikethrough", "S", {
               textDecoration: "line-through",
             })}
+            <ColorButton
+              title="Font Color"
+              glyph="A"
+              underline="#C00000"
+              busy={busy}
+              onPick={(c) => onCommand("format.color", { color: c })}
+              resetLabel="Automatic"
+              resetValue="auto"
+            />
+            <ColorButton
+              title="Text Highlight Color"
+              glyph="▉"
+              busy={busy}
+              onPick={(c) => onCommand("format.highlight", { color: c })}
+              resetLabel="No color"
+              resetValue={null}
+            />
           </div>
         </div>
         <div className="ribbon-group-name">
