@@ -17,6 +17,30 @@ export type CreatedDocument = components["schemas"]["CreatedDocument"];
 export type CommandMeta = components["schemas"]["CommandMetaDoc"];
 export type CommandResult = components["schemas"]["CommandResult"];
 
+/** State of a live editing session, as returned by `session/open` and
+ *  `session/run`. These endpoints return an untyped JSON body on the server
+ *  (`Json<Value>`), so the shape is declared here rather than generated. */
+export type SessionState = {
+  version: number;
+  text: string;
+  paragraphs: number;
+  words: number;
+  /** The command's own return value, present on `run`. */
+  result?: unknown;
+};
+
+/** One entry of the WordCraft engine's command catalog (`engine.commands`).
+ *  `location` is a `Tab › Group › …` path (e.g. `"Home › Font"`) that the
+ *  ribbon groups by; `mutates` marks a writing command. */
+export type EngineCommand = {
+  id: string;
+  label: string;
+  location: string;
+  shortcut: string;
+  params: string;
+  mutates: boolean;
+};
+
 /** An API call that failed with a known HTTP status and the server's message. */
 export class ApiError extends Error {
   constructor(
@@ -99,4 +123,50 @@ export const api = {
       params,
       ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
     }),
+
+  // --- Live editing session ---------------------------------------------
+  // A persistent per-document session: caret, selection and multi-step edits
+  // compound across requests (unlike the stateless `runCommand` above). The
+  // ribbon runs every edit through here so formatting applies to the live
+  // selection. See `routes/live.rs`.
+
+  /** Start (or rejoin) the live session; returns the current document state. */
+  openSession: (id: string) =>
+    json<SessionState>("POST", `/v1/documents/${id}/session/open`),
+
+  /** Run a registered DocCtx command against the live session. Pass
+   *  `expectedVersion` on a writing command for the optimistic-concurrency
+   *  guard (a lost race rejects with 409 rather than clobbering). */
+  runSession: (
+    id: string,
+    command: string,
+    params: unknown = {},
+    expectedVersion?: number,
+  ) =>
+    json<SessionState>("POST", `/v1/documents/${id}/session/run`, {
+      command,
+      params,
+      ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+    }),
+
+  /** Run one WordCraft engine command by id (the catalog behind the ribbon),
+   *  bridged through the session's `engine.execute`. Treated as a write. */
+  runEngine: (
+    id: string,
+    command: string,
+    params: unknown = {},
+    expectedVersion?: number,
+  ) =>
+    api.runSession(id, "engine.execute", { command, params }, expectedVersion),
+
+  /** The WordCraft engine's full command catalog, read through the live
+   *  session (`engine.commands` is non-writing, so no version bump). */
+  async engineCommands(id: string): Promise<EngineCommand[]> {
+    const res = await api.runSession(id, "engine.commands");
+    return Array.isArray(res.result) ? (res.result as EngineCommand[]) : [];
+  },
+
+  /** Drop the live session (its last write is already persisted). Idempotent. */
+  closeSession: (id: string) =>
+    json<{ ok: boolean }>("POST", `/v1/documents/${id}/session/close`),
 };
