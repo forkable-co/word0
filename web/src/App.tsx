@@ -334,17 +334,40 @@ function Editor({
     [doc, id, refresh],
   );
 
-  // Run several commands in order for a dialog's "OK": each awaits the previous,
-  // so each uses the version the last one produced (no same-version write race,
-  // unlike firing them all at once). Stops if one fails.
+  // Run several commands in order for a dialog's "OK". Threads the version from
+  // each response into the next request, so the sequence doesn't race itself on a
+  // stale version (which calling `run` repeatedly would, since it reads the
+  // version from its own closure). A conflict or unknown outcome resyncs.
   const runSeq = useCallback(
     async (cmds: { command: string; params: unknown }[]) => {
-      for (const c of cmds) {
-        const s = await run(c.command, c.params);
-        if (!s) break;
+      if (!id || !doc || cmds.length === 0) return;
+      setBusy(true);
+      setNotice(null);
+      setError(null);
+      let version = doc.version;
+      try {
+        for (const c of cmds) {
+          const state = await api.runEngine(id, c.command, c.params, version);
+          version = state.version;
+          setDoc(state);
+        }
+        refresh();
+      } catch (err) {
+        if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
+          setError("Reopened at the latest version — try again.");
+          try {
+            setDoc(await api.openSession(id));
+          } catch {
+            /* surfaced on next action */
+          }
+        } else {
+          setError(err instanceof ApiError ? err.message : "Command failed");
+        }
+      } finally {
+        setBusy(false);
       }
     },
-    [run],
+    [doc, id, refresh],
   );
 
   // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
