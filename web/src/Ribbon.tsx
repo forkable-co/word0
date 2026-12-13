@@ -192,6 +192,69 @@ function TableGridButton({
   );
 }
 
+// Insert › Symbols: a curated set of common glyphs (currency, punctuation, math,
+// arrows, fractions), inserted via the engine `insert.symbol {char}`.
+const SYMBOLS = [
+  "€", "£", "¥", "¢", "©", "®", "™", "°",
+  "§", "¶", "†", "‡", "•", "…", "–", "—",
+  "“", "”", "‘", "’", "«", "»", "×", "÷",
+  "±", "≠", "≤", "≥", "≈", "∞", "√", "∫",
+  "µ", "π", "Ω", "Σ", "∆", "→", "←", "↔",
+  "½", "¼", "¾", "¹", "²", "³", "★", "✓",
+];
+
+function SymbolGridButton({
+  item,
+  busy,
+  onCommand,
+}: {
+  item: RibbonItemDef;
+  busy: boolean;
+  onCommand: (id: string, params?: unknown) => void;
+}) {
+  const menu = useMenu();
+  const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="ribbon-btn rb-has-menu has-icon rb-big"
+        title={item.label}
+        disabled={busy}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onClick={() => menu.setOpen(!menu.open)}
+      >
+        {ic && <Icon name={ic} className="rb-icon" />}
+        <span className="rb-label">{item.label}</span>
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="symbol-grid-menu">
+          <div className="symbol-grid">
+            {SYMBOLS.map((ch) => (
+              <button
+                key={ch}
+                className="symbol-cell"
+                aria-label={`Insert ${ch}`}
+                disabled={busy}
+                onClick={() => {
+                  menu.setOpen(false);
+                  onCommand(item.command, { char: ch });
+                }}
+              >
+                {ch}
+              </button>
+            ))}
+          </div>
+        </MenuPortal>
+      )}
+    </>
+  );
+}
+
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
 export function Ribbon({
@@ -289,6 +352,9 @@ function RibbonButtonView({
   // A button may open a special picker (e.g. the Insert Table size grid).
   if (item.picker === "tableGrid") {
     return <TableGridButton item={item} busy={busy} onCommand={onCommand} />;
+  }
+  if (item.picker === "symbolGrid") {
+    return <SymbolGridButton item={item} busy={busy} onCommand={onCommand} />;
   }
 
   // A button with choices opens a menu (each choice runs the command with its
