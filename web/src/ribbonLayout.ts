@@ -21,6 +21,10 @@ export type RibbonItemDef = {
   /** When set, the button opens a menu of these choices instead of running the
    *  command with no params; each choice runs `command` with its own params. */
   choices?: RibbonChoice[];
+  /** When set, the button opens a special picker instead of running directly.
+   *  `tableGrid` = the Word-style hover grid that runs `command` with
+   *  `{ rows, cols }`. */
+  picker?: "tableGrid";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -40,7 +44,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
       },
       {
         name: "Tables",
-        items: [{ label: "Table", command: "ui.dialog", icon: "table", big: true }],
+        items: [{ label: "Table", command: "insert.table", icon: "table", big: true, picker: "tableGrid" }],
       },
       {
         name: "Illustrations",
