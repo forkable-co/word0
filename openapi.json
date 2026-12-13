@@ -444,6 +444,36 @@
         }
       }
     },
+    "/v1/documents/{id}/inspect": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/inspect` — the document's structured read-model (the\nengine's `document.inspect`): logical blocks (paragraphs with their style,\nruns and formatting, lists, tables), parts, sections, selection and counts.\nView-gated and stateless over the stored document, like the page rasters.",
+        "description": "This is the agent read-model and the source for the editor's accessible-text\nlayer over the rendered pages: the engine's layout stays the visual authority\n(the PNGs), while this gives real, structured text for screen readers, agents\nand search — the same decoupling the desktop app uses (opaque canvas +\n`document.inspect` + accessibility tree).",
+        "operationId": "document_inspect",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Structured read-model: blocks, parts, sections, selection, counts"
+          },
+          "404": {
+            "description": "Document not viewable"
+          }
+        }
+      }
+    },
     "/v1/documents/{id}/pages": {
       "get": {
         "tags": [
@@ -705,7 +735,8 @@
           "id",
           "summary",
           "params",
-          "writes"
+          "writes",
+          "risk"
         ],
         "properties": {
           "id": {
@@ -715,6 +746,10 @@
           "params": {
             "type": "string",
             "description": "Human-readable parameter shape."
+          },
+          "risk": {
+            "type": "string",
+            "description": "How much care the command needs before running: `safe`, `guarded` or\n`costly`. This server's commands are all `safe`."
           },
           "summary": {
             "type": "string"

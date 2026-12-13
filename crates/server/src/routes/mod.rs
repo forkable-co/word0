@@ -84,6 +84,7 @@ pub fn router(
         .route("/v1/documents/{id}/pdf", get(documents::get_pdf))
         .route("/v1/documents/{id}/pages", get(pages::page_info))
         .route("/v1/documents/{id}/pages/{page}", get(pages::page_png))
+        .route("/v1/documents/{id}/inspect", get(pages::document_inspect))
         .route(
             "/v1/documents/{id}/grants",
             post(documents::add_grant).delete(documents::remove_grant),

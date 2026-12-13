@@ -156,6 +156,40 @@ pub async fn page_png(
     ))
 }
 
+/// `GET /v1/documents/{id}/inspect` — the document's structured read-model (the
+/// engine's `document.inspect`): logical blocks (paragraphs with their style,
+/// runs and formatting, lists, tables), parts, sections, selection and counts.
+/// View-gated and stateless over the stored document, like the page rasters.
+///
+/// This is the agent read-model and the source for the editor's accessible-text
+/// layer over the rendered pages: the engine's layout stays the visual authority
+/// (the PNGs), while this gives real, structured text for screen readers, agents
+/// and search — the same decoupling the desktop app uses (opaque canvas +
+/// `document.inspect` + accessibility tree).
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/inspect", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "Structured read-model: blocks, parts, sections, selection, counts"),
+        (status = 404, description = "Document not viewable"),
+    ),
+)]
+pub async fn document_inspect(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<serde_json::Value>> {
+    let user = require_user(&session).await?;
+    let (doc, _version) = load_viewable(&st, &user, id).await?;
+    // document.inspect is a pure read; run it against a throwaway session on the
+    // stored document (no live caret needed for the read-model's content).
+    let mut engine = wordcraft_engine::Session::new(doc);
+    let model = engine
+        .run("document.inspect", &serde_json::json!({ "text": true }))
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("document.inspect failed: {e}")))?;
+    Ok(axum::Json(model))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
