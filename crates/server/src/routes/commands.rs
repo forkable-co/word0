@@ -5,11 +5,20 @@
 //! authorize (`view` to run anything, `edit` for a writing command), load the
 //! document, dispatch, and — for a write — persist the edited bytes. Load, edit
 //! and save happen in one tenant transaction.
+//!
+//! Every response carries the document's `version`, a monotonic optimistic-
+//! concurrency token. A writing request may include `expected_version`: if it is
+//! present and no longer matches the stored version (a concurrent editor wrote in
+//! between), the write is rejected with 409 Conflict instead of silently
+//! clobbering that edit. A successful write bumps the version and returns the new
+//! one, so a client can chain edits. Omitting `expected_version` is an
+//! unconditional write (If-Match absent), kept for simple, single-writer clients.
 
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
+use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
 use wordcraft_doc::StoryRef;
@@ -33,6 +42,21 @@ pub struct RunReq {
     command: String,
     #[serde(default)]
     params: Value,
+    /// Optimistic-concurrency guard for a writing command: the `version` the
+    /// client last read. Absent = unconditional write.
+    #[serde(default)]
+    expected_version: Option<i64>,
+}
+
+/// Decide an optimistic-concurrency write against the stored version.
+///
+/// Absent expectation: unconditional (proceed). Present and equal: proceed.
+/// Present and different: a concurrent write landed in between — conflict.
+fn version_ok(expected: Option<i64>, current: i64) -> bool {
+    match expected {
+        None => true,
+        Some(v) => v == current,
+    }
 }
 
 /// `POST /v1/documents/{id}/commands` — run one command against the document.
@@ -63,12 +87,23 @@ pub async fn run_command(
         return Err(AppError::Forbidden);
     }
 
-    // Load the document (RLS-scoped) and parse it with the engine.
-    let bytes: Option<Vec<u8>> = sqlx::query_scalar("select bytes from documents where id = $1")
+    // Load the document (RLS-scoped) and its current version, and parse it.
+    let row = sqlx::query("select bytes, version from documents where id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-    let bytes = bytes.ok_or(AppError::NotFound)?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let bytes: Vec<u8> = row.get("bytes");
+    let mut version: i64 = row.get("version");
+
+    // Optimistic-concurrency guard: reject a stale write before touching the
+    // document, so a concurrent editor's change is never silently overwritten.
+    if writes && !version_ok(req.expected_version, version) {
+        return Err(AppError::Conflict(
+            "document was modified by another write; re-read and retry",
+        ));
+    }
+
     let doc = wordcraft_docx::read(&bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
     let ctx = DocCtx::new(doc);
@@ -78,25 +113,25 @@ pub async fn run_command(
         .await
         .map_err(map_cmd_err)?;
 
-    // Persist a writing command's result back to the row.
+    // Persist a writing command's result back to the row, bumping the version.
     if writes {
         let doc = ctx.into_doc();
         let out = wordcraft_docx::write(&doc)
             .map_err(|e| AppError::Internal(anyhow::anyhow!("re-serialize failed: {e:?}")))?;
         let words = doc.plain_text(StoryRef::Body).split_whitespace().count() as i32;
-        sqlx::query(
-            "update documents set bytes = $1, byte_len = $2, word_count = $3, updated_at = now() \
-             where id = $4",
+        version = sqlx::query_scalar(
+            "update documents set bytes = $1, byte_len = $2, word_count = $3, \
+             version = version + 1, updated_at = now() where id = $4 returning version",
         )
         .bind(&out)
         .bind(out.len() as i32)
         .bind(words)
         .bind(id)
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(result))
+    Ok(Json(json!({ "version": version, "result": result })))
 }
 
 fn map_cmd_err(e: CommandError) -> AppError {
@@ -106,5 +141,22 @@ fn map_cmd_err(e: CommandError) -> AppError {
         CommandError::Denied => AppError::Forbidden,
         CommandError::NotFound => AppError::NotFound,
         CommandError::Failed(_) => AppError::Internal(anyhow::anyhow!("command failed")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_ok;
+
+    #[test]
+    fn version_guard_semantics() {
+        // Absent expectation is an unconditional write.
+        assert!(version_ok(None, 7));
+        // Matching version proceeds.
+        assert!(version_ok(Some(7), 7));
+        // A stale expectation (someone else wrote in between) is a conflict.
+        assert!(!version_ok(Some(6), 7));
+        // A future/garbage expectation is likewise refused, never a write.
+        assert!(!version_ok(Some(8), 7));
     }
 }
