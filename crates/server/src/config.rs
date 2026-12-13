@@ -11,6 +11,9 @@ pub struct Config {
     pub max_connections: u32,
     /// Mark the session cookie `Secure` (set in production behind HTTPS).
     pub secure_cookies: bool,
+    /// Directory holding the built SPA (`web/dist`), served under `/app`. When it
+    /// does not exist (e.g. the frontend hasn't been built), `/app` simply 404s.
+    pub web_dist: String,
 }
 
 impl Config {
@@ -26,6 +29,7 @@ impl Config {
             secure_cookies: std::env::var("SECURE_COOKIES")
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
+            web_dist: std::env::var("WEB_DIST").unwrap_or_else(|_| "web/dist".to_string()),
         })
     }
 }

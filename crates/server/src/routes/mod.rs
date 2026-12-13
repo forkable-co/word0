@@ -11,8 +11,11 @@ pub(crate) mod documents;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Redirect};
 use axum::routing::{get, post};
 use sqlx::PgPool;
+use tower_http::services::ServeDir;
 use tower_sessions::{MemoryStore, SessionManagerLayer};
 
 const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
@@ -32,10 +35,32 @@ pub fn session_layer(secure_cookies: bool) -> SessionManagerLayer<MemoryStore> {
     SessionManagerLayer::new(MemoryStore::default()).with_secure(secure_cookies)
 }
 
-pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>) -> Router {
+pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>, web_dist: &str) -> Router {
     let state = AppState { pool };
+
+    // The built SPA under /app: real files in /app/assets/* are served from disk;
+    // any other /app path (the SPA's own client-side routes) serves index.html
+    // with 200 so the app boots and routes client-side. A top-level fallback does
+    // the index serving (ServeDir's own not_found_service forces a 404 status).
+    // index.html is read once at build time; if the frontend isn't built it is
+    // absent and /app paths 404, leaving the API unaffected. A non-/app unmatched
+    // path (e.g. an unknown /v1 route) stays a plain 404.
+    let index_html = std::fs::read_to_string(format!("{web_dist}/index.html")).ok();
+    let spa_fallback = move |uri: axum::http::Uri| {
+        let html = index_html.clone();
+        async move {
+            match html {
+                Some(h) if uri.path().starts_with("/app") => Html(h).into_response(),
+                _ => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    };
+
     Router::new()
         .route("/health", get(|| async { "ok" }))
+        // `/` redirects to the SPA; its hashed assets come from disk.
+        .route("/", get(|| async { Redirect::temporary("/app/") }))
+        .nest_service("/app/assets", ServeDir::new(format!("{web_dist}/assets")))
         .route("/v1/auth/signup", post(crate::auth::signup))
         .route("/v1/auth/login", post(crate::auth::login))
         .route("/v1/auth/logout", post(crate::auth::logout))
@@ -53,6 +78,7 @@ pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>) -> Route
         )
         .route("/v1/commands", get(commands::list_commands))
         .route("/v1/documents/{id}/commands", post(commands::run_command))
+        .fallback(spa_fallback)
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(sessions)
         .with_state(state)

@@ -51,6 +51,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # OpenAPI: derive the spec from the handler/type annotations (MIT/Apache-2.0).
 utoipa = { version = "5", features = ["uuid"] }
+# Static file serving for the built SPA under /app (MIT).
+tower-http = { version = "0.6", features = ["fs"] }
 
 # The engine's PDF stack (wordcraft-pdf → craft-pdf) is written against
 # storytold's fork of krilla, not the crates.io release (which has since broken

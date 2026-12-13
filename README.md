@@ -98,13 +98,27 @@ so the types are checked against the Rust handlers, not hand-restated.
 It is deliberately **not** a WYSIWYG canvas: WordCraft's layout/render isn't
 exposed over HTTP yet, so a rendered editing surface is a later slice.
 
+**Dev** (two origins, Vite proxies the API):
+
 ```sh
 cargo run -p word0-server          # backend on :8099 (DB up, as above)
 cd web && pnpm install
-pnpm dev                           # SPA on :5173, proxies /v1 → :8099
+pnpm dev                           # open http://localhost:5173/app/ ; proxies /v1 → :8099
 # regenerate the client after a contract change:
 pnpm gen-api                       # ../openapi.json → src/api/schema.ts
 ```
+
+**Production** (one origin — `word0-server` serves the built SPA):
+
+```sh
+cd web && pnpm build               # emits web/dist (base /app/)
+cargo run -p word0-server          # serves the app at http://127.0.0.1:8099/app/
+```
+
+The server serves `web/dist` under `/app` (hashed assets from `/app/assets`, any
+other `/app` path falls back to `index.html` with 200 so client-side routing
+works); `/` redirects to `/app/`. Override the directory with `WEB_DIST`; if it
+is absent, `/app` just 404s and the API is unaffected.
 
 ## Not yet wired (next slices)
 
@@ -124,8 +138,9 @@ pnpm gen-api                       # ../openapi.json → src/api/schema.ts
   the optimistic-concurrency guard — is already wired; see capabilities.)
 - A **rendered** editing surface (WYSIWYG): the SPA (`web/`) is a plain-text
   shell today; a laid-out, rendered document view needs the engine's layout/render
-  exposed over HTTP first. Serving the built SPA (`web/dist`) from `word0-server`
-  (so there's one origin in production) is a small follow-up too.
+  exposed over HTTP first.
+- Adopting the platform design system (`@0/ui` / `@0/tokens`): the SPA uses plain
+  CSS for now; swapping in the shared components/tokens is a clean follow-up.
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred. This
   slice also absorbs the deferred persistent per-document `Session`.
 
