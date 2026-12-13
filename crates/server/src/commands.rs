@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use wordcraft_doc::{Block, CharProps, Document, Paragraph, StoryRef};
 use wordcraft_engine::Session;
-use zero_command::{Command, CommandError, CommandMeta, Registry};
+use zero_command::{Command, CommandError, CommandMeta, Registry, Risk};
 
 /// What a document command runs against: a headless engine session for one request.
 pub struct DocCtx {
@@ -125,18 +125,35 @@ pub fn registry() -> Registry<DocCtx> {
     r
 }
 
+/// Build a [`CommandMeta`] for this server's DocCtx commands, filling the
+/// optional fields (`description`, `param_schema`, `risk`, `scopes`) with their
+/// neutral defaults. These commands expose only id/summary/params/writes; the
+/// helper keeps them building as `zero_command::CommandMeta` grows fields.
+fn doc_meta(id: &str, summary: &str, params: &str, writes: bool) -> CommandMeta {
+    CommandMeta {
+        id: id.into(),
+        summary: summary.into(),
+        description: String::new(),
+        params: params.into(),
+        param_schema: Vec::new(),
+        writes,
+        risk: Risk::Safe,
+        scopes: Vec::new(),
+    }
+}
+
 /// `document.get_text` — read the body as plain text, with counts.
 struct GetText;
 
 #[async_trait]
 impl Command<DocCtx> for GetText {
     fn meta(&self) -> CommandMeta {
-        CommandMeta {
-            id: "document.get_text",
-            summary: "Read the document body as plain text, with paragraph/word/char counts.",
-            params: "{}",
-            writes: false,
-        }
+        doc_meta(
+            "document.get_text",
+            "Read the document body as plain text, with paragraph/word/char counts.",
+            "{}",
+            false,
+        )
     }
 
     async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
@@ -155,12 +172,12 @@ struct AppendParagraph;
 #[async_trait]
 impl Command<DocCtx> for AppendParagraph {
     fn meta(&self) -> CommandMeta {
-        CommandMeta {
-            id: "document.append_paragraph",
-            summary: "Append a paragraph of text to the end of the document body.",
-            params: "{ text: string }",
-            writes: true,
-        }
+        doc_meta(
+            "document.append_paragraph",
+            "Append a paragraph of text to the end of the document body.",
+            "{ text: string }",
+            true,
+        )
     }
 
     async fn run(&self, ctx: &DocCtx, params: Value) -> Result<Value, CommandError> {
@@ -187,12 +204,12 @@ struct EngineCommands;
 #[async_trait]
 impl Command<DocCtx> for EngineCommands {
     fn meta(&self) -> CommandMeta {
-        CommandMeta {
-            id: "engine.commands",
-            summary: "List the WordCraft engine's command catalog (ids, labels, params).",
-            params: "{}",
-            writes: false,
-        }
+        doc_meta(
+            "engine.commands",
+            "List the WordCraft engine's command catalog (ids, labels, params).",
+            "{}",
+            false,
+        )
     }
 
     async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
@@ -208,12 +225,12 @@ struct EngineExecute;
 #[async_trait]
 impl Command<DocCtx> for EngineExecute {
     fn meta(&self) -> CommandMeta {
-        CommandMeta {
-            id: "engine.execute",
-            summary: "Run a WordCraft engine command by id against the document.",
-            params: "{ command: string, params?: object }",
-            writes: true,
-        }
+        doc_meta(
+            "engine.execute",
+            "Run a WordCraft engine command by id against the document.",
+            "{ command: string, params?: object }",
+            true,
+        )
     }
 
     async fn run(&self, ctx: &DocCtx, params: Value) -> Result<Value, CommandError> {
