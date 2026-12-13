@@ -126,11 +126,30 @@ impl DocCtx {
             .collect())
     }
 
+    /// Sign this session's comments and tracked changes as `name`, so a
+    /// multi-user document attributes edits to whoever made them. word0 sets
+    /// this from the authenticated user (server-side) rather than trusting a
+    /// client-supplied author, which a tenant peer could spoof. Initials are
+    /// left empty so the engine derives them from the name. A blank name signs
+    /// as the default (anonymous), matching the engine's own behaviour.
+    pub fn set_author(&self, name: &str) -> Result<(), CommandError> {
+        let mut session = self.lock()?;
+        session.author = normalize_author(name);
+        session.initials = String::new();
+        Ok(())
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>, CommandError> {
         self.session
             .lock()
             .map_err(|_| CommandError::Failed("session lock poisoned".into()))
     }
+}
+
+/// Normalize an author name for signing: trimmed and capped at 200 characters,
+/// mirroring the engine control-protocol's `author` handling.
+fn normalize_author(name: &str) -> String {
+    name.trim().chars().take(200).collect()
 }
 
 /// Build the document-command registry.
@@ -494,6 +513,47 @@ mod tests {
             "disabled is a subset of the catalog ({} of {})",
             disabled.len(),
             total
+        );
+    }
+
+    #[test]
+    fn author_is_trimmed_and_capped() {
+        assert_eq!(normalize_author("  Alice Example  "), "Alice Example");
+        assert_eq!(normalize_author(""), "");
+        assert_eq!(normalize_author("   "), "");
+        let long = "x".repeat(500);
+        assert_eq!(normalize_author(&long).chars().count(), 200);
+    }
+
+    #[tokio::test]
+    async fn set_author_signs_new_comments() {
+        // Attribution primitive: a comment made after set_author is signed by
+        // that name (the engine reads the session author we set).
+        let ctx = DocCtx::new(Document::new());
+        ctx.set_author("Alice Example").expect("set author");
+        registry()
+            .dispatch(
+                &ctx,
+                "engine.execute",
+                json!({ "command": "review.newComment", "params": { "text": "note" } }),
+                true,
+            )
+            .await
+            .expect("new comment");
+        // engine.execute is uniformly write-gated at the word0 layer (it can run
+        // any command), so even this pure read passes can_edit = true.
+        let comments = registry()
+            .dispatch(
+                &ctx,
+                "engine.execute",
+                json!({ "command": "review.comments", "params": {} }),
+                true,
+            )
+            .await
+            .expect("list comments");
+        assert!(
+            comments.to_string().contains("Alice Example"),
+            "the new comment is attributed to the session author, got {comments}"
         );
     }
 
