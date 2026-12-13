@@ -28,6 +28,13 @@ React SPA.
   `relationships` table; the authorizer loads one tenant's tuples under RLS and
   evaluates the `document`/`folder` policy (parent inheritance) in memory. The
   policy is unit-tested; the tuple table's isolation is integration-tested.
+- **Editing via commands** (`zero-command`): every document edit goes through a
+  registered, named, documented command run against the WordCraft engine's model
+  — the platform's moat, so one code path serves the (future) UI, CLI and
+  MCP/agent surfaces, with one place to gate writes. `GET /v1/commands` lists the
+  catalog; `POST /v1/documents/{id}/commands` runs one (reads need `view`, writes
+  need `edit`) and persists the re-serialized document. Starter commands:
+  `document.get_text` (read) and `document.append_paragraph` (write).
 - **Engine proof** (`/v1/convert`): raw `.docx` in → JSON summary + write/re-read
   round-trip, carried over from the Phase-0 spike.
 - **Shared error contract** (`zero-http::AppError`).
@@ -47,6 +54,8 @@ React SPA.
 | `GET`  | `/v1/documents/{id}` | one document's metadata if viewable (else `404`) |
 | `POST` | `/v1/documents/{id}/grants` | grant a user a relation; needs `manage` (JSON) |
 | `DELETE` | `/v1/documents/{id}/grants` | revoke a user's relation; needs `manage` (JSON) |
+| `GET`  | `/v1/commands` | list the editing-command catalog |
+| `POST` | `/v1/documents/{id}/commands` | run a command `{command, params}`; writes need `edit` |
 
 ## Dev quickstart
 
@@ -69,6 +78,9 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
   is a member acting within the granting tenant, so end-to-end two-user sharing
   can't be driven over HTTP yet (the authz decision itself is unit- and
   integration-tested). Group (`userset`) grants and folders also land here.
+- More editing commands, and bridging WordCraft's full `CommandSpec` catalog
+  (the engine's ~40 command modules) into the registry via a headless engine
+  `Session` — the "headless reach" work — so the whole feature set is drivable.
 - OpenAPI (utoipa) + generated TypeScript client.
 - The React + Vite editing surface (`web/`).
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.
