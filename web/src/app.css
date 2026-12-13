@@ -593,6 +593,37 @@ button.link:hover {
 .canvas:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+.ruler {
+  position: relative;
+  flex: none;
+  height: 22px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  font-size: 0.6rem;
+  color: var(--muted);
+}
+.ruler-margin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--surface-3);
+  border-right: 1px solid var(--line);
+}
+.ruler-margin:last-of-type {
+  border-right: none;
+  border-left: 1px solid var(--line);
+}
+.ruler-num {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-left: 1px solid var(--line-strong);
+  padding-left: 2px;
+  line-height: 1;
+}
 .paper {
   position: relative;
   flex: none;

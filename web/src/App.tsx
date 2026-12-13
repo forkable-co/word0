@@ -749,6 +749,7 @@ function CanvasEditor({
   onPageCount: (n: number) => void;
 }) {
   const [info, setInfo] = useState<PageInfo | null>(null);
+  const [pageWidthPt, setPageWidthPt] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The freshest version, updated from every response so queued commands don't
   // lose the optimistic-concurrency race against each other.
@@ -1085,6 +1086,7 @@ function CanvasEditor({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
+      {pageWidthPt && <Ruler widthPt={pageWidthPt} zoom={zoom} />}
       {Array.from({ length: info.count }, (_, i) => (
         <PagePaper
           key={i}
@@ -1095,8 +1097,38 @@ function CanvasEditor({
           zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
+          onMeasure={i === 0 ? setPageWidthPt : undefined}
         />
       ))}
+    </div>
+  );
+}
+
+// A horizontal ruler above the page, like WordCraft's. Inch marks across the
+// page width, with the (assumed 1-inch) margins shaded. Decorative for now —
+// dragging margins/indents is a later step; the engine's page.body rect would
+// give the exact margins.
+const RULER_MARGIN_PT = 72; // 1 inch
+function Ruler({ widthPt, zoom }: { widthPt: number; zoom: number }) {
+  const inches = Math.ceil(widthPt / 72);
+  const marks = [];
+  for (let i = 0; i <= inches; i++) {
+    const leftPt = RULER_MARGIN_PT + i * 72; // number origin at the left margin
+    if (leftPt > widthPt) break;
+    marks.push(
+      <span key={i} className="ruler-num" style={{ left: leftPt * zoom }}>
+        {i === 0 ? "" : i}
+      </span>,
+    );
+  }
+  return (
+    <div className="ruler" style={{ width: widthPt * zoom }} aria-hidden>
+      <div className="ruler-margin" style={{ left: 0, width: RULER_MARGIN_PT * zoom }} />
+      <div
+        className="ruler-margin"
+        style={{ left: (widthPt - RULER_MARGIN_PT) * zoom, width: RULER_MARGIN_PT * zoom }}
+      />
+      {marks}
     </div>
   );
 }
@@ -1114,6 +1146,7 @@ function PagePaper({
   zoom,
   caret,
   rects,
+  onMeasure,
 }: {
   id: string;
   page: number;
@@ -1122,6 +1155,7 @@ function PagePaper({
   zoom: number;
   caret: CaretRect | null;
   rects: SelRect[];
+  onMeasure?: (widthPt: number) => void;
 }) {
   // Natural page size in layout points (image is rendered at RENDER_SCALE).
   const [pts, setPts] = useState<{ w: number; h: number } | null>(null);
@@ -1137,12 +1171,11 @@ function PagePaper({
         src={api.pageUrl(id, page, version, RENDER_SCALE)}
         alt={`Page ${page + 1} of ${count}`}
         draggable={false}
-        onLoad={(e) =>
-          setPts({
-            w: e.currentTarget.naturalWidth / RENDER_SCALE,
-            h: e.currentTarget.naturalHeight / RENDER_SCALE,
-          })
-        }
+        onLoad={(e) => {
+          const w = e.currentTarget.naturalWidth / RENDER_SCALE;
+          setPts({ w, h: e.currentTarget.naturalHeight / RENDER_SCALE });
+          onMeasure?.(w);
+        }}
       />
       {rects.map((r, k) => (
         <div
