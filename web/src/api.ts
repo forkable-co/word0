@@ -104,6 +104,37 @@ export class ApiError extends Error {
   get isConflict() {
     return this.status === 409;
   }
+  /** True when the request's outcome is unknown: it timed out or the network
+   *  failed before a response arrived. A write may or may not have been applied,
+   *  so the caller must resync (reopen) — never replay the command, or it could
+   *  apply twice. (Modelled as status 0.) */
+  get isUnknownOutcome() {
+    return this.status === 0;
+  }
+}
+
+/** How long an API request waits before its outcome is treated as unknown. A
+ *  hung request must not block the edit queue forever; when this fires the write
+ *  may or may not have landed, so callers resync rather than replay. */
+export const REQUEST_TIMEOUT_MS = 15000;
+
+/** fetch with a timeout. A timeout or a pre-response network failure becomes an
+ *  ApiError with `isUnknownOutcome` (status 0): the request was sent, so whether
+ *  it took effect is unknown and it must not be blindly replayed. */
+async function fetchWithTimeout(path: string, init: RequestInit): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(path, { ...init, signal: ctrl.signal });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") {
+      throw new ApiError(0, "The server didn't respond in time — your last change may or may not have been saved.");
+    }
+    // A network failure before any response: also an unknown outcome.
+    throw new ApiError(0, e instanceof Error ? e.message : "Network error");
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function parse<T>(r: Response): Promise<T> {
@@ -119,7 +150,7 @@ async function parse<T>(r: Response): Promise<T> {
 }
 
 async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const r = await fetch(path, {
+  const r = await fetchWithTimeout(path, {
     method,
     credentials: "include",
     headers: body === undefined ? {} : { "content-type": "application/json" },
