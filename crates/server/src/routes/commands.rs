@@ -43,6 +43,11 @@ pub struct CommandMetaDoc {
     params: String,
     /// Whether the command mutates the document (needs `edit`).
     writes: bool,
+    /// How much care the command needs before running: `safe`, `guarded` or
+    /// `costly`. This server's commands are all `safe`.
+    risk: String,
+    // `zero_command::CommandMeta` also carries `description`, `param_schema` and
+    // `scopes`; this server leaves them empty, so they are omitted from the JSON.
 }
 
 /// `GET /v1/commands` — the command catalog (id, summary, params, writes).
