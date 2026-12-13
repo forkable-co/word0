@@ -305,8 +305,15 @@ function Editor({
         refresh();
         return state;
       } catch (err) {
-        if (err instanceof ApiError && err.isConflict) {
-          setError("Another edit landed first. Reopening at the latest version — try again.");
+        // Conflict or unknown outcome (timeout / network failure): resync to the
+        // server's state rather than replaying — the write may already have
+        // applied, and its version guard would reject a replay anyway.
+        if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
+          setError(
+            err.isConflict
+              ? "Another edit landed first. Reopening at the latest version — try again."
+              : "Couldn't confirm your last change — reopened at the saved version.",
+          );
           try {
             setDoc(await api.openSession(id));
           } catch {
@@ -1096,10 +1103,21 @@ function CanvasEditor({
   const queue = useRef<QueuedCmd[]>([]);
   const running = useRef(false);
   const dragging = useRef(false);
+  // Set on teardown (document/view change): a queued command must not run later,
+  // and an in-flight response must not apply to a session that's gone.
+  const cancelled = useRef(false);
 
   useEffect(() => {
     versionRef.current = version;
   }, [version]);
+
+  useEffect(() => {
+    cancelled.current = false;
+    return () => {
+      cancelled.current = true;
+      queue.current = [];
+    };
+  }, [id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1159,19 +1177,27 @@ function CanvasEditor({
   // Drain the queue one command at a time; the running command is shifted off, so
   // everything left in `queue` is pending and safe to coalesce into.
   const pump = useCallback(() => {
-    if (running.current) return;
+    if (running.current || cancelled.current) return;
     const next = queue.current.shift();
     if (!next) return;
     running.current = true;
     api
       .runEngine(id, next.command, next.params, versionRef.current)
       .then((state) => {
+        if (cancelled.current) return; // session torn down while in flight
         versionRef.current = state.version;
         onState(state);
         next.after?.(state);
       })
       .catch(async (err) => {
-        if (err instanceof ApiError && err.isConflict) {
+        if (cancelled.current) return; // session torn down; nothing to resync
+        // A conflict (stale version) or an unknown outcome (timeout / network
+        // failure before a response) both mean the queued commands can no longer
+        // trust versionRef. Drop them and resync to the server's truth — never
+        // replay, or an already-applied write would apply twice. The version
+        // guard on each write makes this safe: if the lost command did land, the
+        // reopened state shows it; if not, nothing was applied.
+        if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
           queue.current = []; // queued commands assumed a version that's gone
           try {
             const s = await api.openSession(id);
@@ -1180,7 +1206,11 @@ function CanvasEditor({
           } catch {
             /* surfaced below */
           }
-          onError("Reloaded after a concurrent edit — try again.");
+          onError(
+            err.isConflict
+              ? "Reloaded after a concurrent edit — try again."
+              : "Couldn't confirm your last change — reloaded to the saved version.",
+          );
         } else {
           onError(err instanceof ApiError ? err.message : "Edit failed");
         }
