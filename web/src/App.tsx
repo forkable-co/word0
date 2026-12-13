@@ -14,8 +14,10 @@ import {
   ApiError,
   type AuthResponse,
   type CaretRect,
+  type DocumentInspect,
   type DocumentSummary,
   type EngineCommand,
+  type InspectBlock,
   type PageInfo,
   type SelRect,
   type SelectionGeom,
@@ -717,7 +719,6 @@ const HEADING_STYLES = [
   "Heading 6",
 ];
 
-type InspectBlock = { index: number; type: string; style?: string; text?: string };
 type Heading = { index: number; level: number; text: string };
 
 function NavPane({
@@ -1087,6 +1088,7 @@ function CanvasEditor({
   onPageCount: (n: number) => void;
 }) {
   const [info, setInfo] = useState<PageInfo | null>(null);
+  const [inspect, setInspect] = useState<DocumentInspect | null>(null);
   const [pageWidthPt, setPageWidthPt] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1118,6 +1120,24 @@ function CanvasEditor({
       cancelled = true;
     };
   }, [id, version, onError, onPageCount]);
+
+  // The structured read-model (document.inspect), refreshed with the version, for
+  // the accessible-text layer behind the rendered pages. Non-fatal if it fails:
+  // the pages still render; only the text alternative is missing.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .inspect(id)
+      .then((m) => {
+        if (!cancelled) setInspect(m);
+      })
+      .catch(() => {
+        /* a11y layer is best-effort */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, version]);
 
   // Focus the canvas once its pages first render, so typing works immediately
   // without a click. Only once (a ref guard), so a later re-render — e.g. a
@@ -1438,6 +1458,7 @@ function CanvasEditor({
       onPointerUp={onPointerUp}
       onContextMenu={onContextMenu}
     >
+      {inspect && <DocA11yText blocks={inspect.blocks} />}
       {pageWidthPt && <Ruler widthPt={pageWidthPt} zoom={zoom} />}
       {Array.from({ length: info.count }, (_, i) => (
         <PagePaper
@@ -1529,6 +1550,58 @@ function ContextMenu({
 // dragging margins/indents is a later step; the engine's page.body rect would
 // give the exact margins.
 const RULER_MARGIN_PT = 72; // 1 inch
+// The accessible-text layer: a visually-hidden but screen-reader-/agent-/
+// find-visible mirror of the document's content, from `document.inspect`. The
+// rendered PNG pages are the visual; this gives real, structured text so the
+// document isn't an opaque image (the same decoupling WordCraft uses: an opaque
+// canvas plus a separate structured tree). Headings map to heading levels by
+// style; other paragraphs and list items to <p>; tables to <table>.
+function a11yHeadingLevel(style?: string): 1 | 2 | 3 | 4 | null {
+  switch (style) {
+    case "Title":
+      return 1;
+    case "Heading 1":
+      return 2;
+    case "Heading 2":
+      return 3;
+    case "Heading 3":
+      return 4;
+    default:
+      return null;
+  }
+}
+
+function DocA11yText({ blocks }: { blocks: InspectBlock[] }) {
+  return (
+    <div className="doc-a11y" role="document" aria-label="Document text">
+      {blocks.map((b, i) => {
+        if (b.type === "table") {
+          return (
+            <table key={i}>
+              <tbody>
+                {(b.cells ?? []).map((row, r) => (
+                  <tr key={r}>
+                    {row.map((cell, c) => (
+                      <td key={c}>{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }
+        const text = b.text ?? "";
+        const level = a11yHeadingLevel(b.style);
+        if (level) {
+          const H = `h${level}` as "h1" | "h2" | "h3" | "h4";
+          return <H key={i}>{text}</H>;
+        }
+        return <p key={i}>{text}</p>;
+      })}
+    </div>
+  );
+}
+
 function Ruler({ widthPt, zoom }: { widthPt: number; zoom: number }) {
   const inches = Math.ceil(widthPt / 72);
   const marks = [];

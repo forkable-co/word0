@@ -953,6 +953,22 @@ button.link:hover {
 }
 
 /* ─────────────── Rendered canvas (WordCraft pages) ─────────────── */
+/* Accessible-text layer: present in the DOM and the accessibility tree (screen
+   readers, agents, find-in-page), but visually hidden — the PNG pages are the
+   visual. Standard sr-only technique. */
+.doc-a11y {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .canvas {
   display: flex;
   flex-direction: column;

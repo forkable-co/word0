@@ -91,6 +91,32 @@ export type EngineCommand = {
   enabled: boolean;
 };
 
+/** One block of the document's structured read-model (`document.inspect`). A
+ *  paragraph carries its style and text (runs/props omitted here — the a11y layer
+ *  needs reading order and headings, not formatting); a table carries its cells.
+ *  The engine returns more fields; we type only what the read-model layer uses. */
+export type InspectBlock = {
+  index: number;
+  type: "paragraph" | "table";
+  /** Paragraph style name, e.g. "Title", "Heading 1", "Normal". */
+  style?: string;
+  /** Paragraph text (present when inspected with text). */
+  text?: string;
+  /** List membership, when the paragraph is a list item. */
+  list?: { num: number; level: number };
+  /** Table cells as rows of plain-text strings. */
+  cells?: string[][];
+};
+
+/** The document's structured read-model: the engine's `document.inspect`, used
+ *  for the accessible-text layer, agents and search (the PNG pages stay the
+ *  visual). Only the fields the client reads are typed. */
+export type DocumentInspect = {
+  blocks: InspectBlock[];
+  pages: number;
+  words: number;
+};
+
 /** An API call that failed with a known HTTP status and the server's message. */
 export class ApiError extends Error {
   constructor(
@@ -157,6 +183,10 @@ export const api = {
 
   /** How many pages the document lays out to, plus the version they reflect. */
   pageInfo: (id: string) => json<PageInfo>("GET", `/v1/documents/${id}/pages`),
+
+  /** The document's structured read-model (`document.inspect`): logical blocks,
+   *  for the accessible-text layer, agents and search. View-gated. */
+  inspect: (id: string) => json<DocumentInspect>("GET", `/v1/documents/${id}/inspect`),
 
   /** URL of one laid-out page rendered to PNG (0-based). `v` cache-busts per
    *  document version; `scale` is device pixels per layout point. */
