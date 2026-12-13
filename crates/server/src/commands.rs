@@ -56,6 +56,47 @@ impl DocCtx {
         Ok((text, paragraphs, words))
     }
 
+    /// Caret and selection geometry for the current selection, in layout points,
+    /// so the web canvas can draw a caret/selection overlay over the page images
+    /// it renders separately. Positions are in the same coordinate space as the
+    /// `/pages` rasters (layout points; the client multiplies by its render
+    /// scale). Uses the session's cached layout, so repeated calls are cheap
+    /// until the next edit invalidates it.
+    pub fn geometry(&self) -> Result<Value, CommandError> {
+        let mut session = self.lock()?;
+        let lay = session.layout();
+        let sel = session.sel.clone();
+
+        let caret = lay.caret(&sel.focus).map(|c| {
+            json!({ "page": c.page, "x": c.x, "top": c.top, "height": c.height, "width": c.width })
+        });
+
+        // Highlight rectangles for a non-collapsed selection, one per line it
+        // crosses, each tagged with its page.
+        let rects: Vec<Value> = if sel.is_collapsed() {
+            Vec::new()
+        } else {
+            let (a, b) = sel.ordered();
+            let hint = caret
+                .as_ref()
+                .and_then(|c| c["page"].as_u64())
+                .map(|p| p as usize)
+                .unwrap_or(0);
+            lay.selection_rects(&session.doc, &a, &b, hint)
+                .into_iter()
+                .map(|(page, r)| json!({ "page": page, "x": r.x, "y": r.y, "w": r.w, "h": r.h }))
+                .collect()
+        };
+
+        Ok(json!({
+            "anchor": serde_json::to_value(&sel.anchor).unwrap_or(Value::Null),
+            "focus": serde_json::to_value(&sel.focus).unwrap_or(Value::Null),
+            "collapsed": sel.is_collapsed(),
+            "caret": caret,
+            "rects": rects,
+        }))
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>, CommandError> {
         self.session
             .lock()
@@ -192,6 +233,65 @@ impl Command<DocCtx> for EngineExecute {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn geometry_reports_caret_and_selection() {
+        // The canvas overlay is driven entirely by this geometry, so it must
+        // report a caret rect for the focus, and highlight rects for a real
+        // selection — neither verifiable by reading, since both come out of the
+        // layout engine.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "text.insert", "params": { "text": "Hello brave world" } }),
+            true,
+        )
+        .await
+        .expect("insert");
+
+        // Collapsed caret at an interior position → a caret rect, no highlight.
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "caret.set", "params": { "pos": { "story": "body", "path": [0], "off": 5 } } }),
+            true,
+        )
+        .await
+        .expect("caret.set");
+        let g = ctx.geometry().expect("geometry");
+        assert_eq!(g["collapsed"], json!(true));
+        assert!(
+            g["caret"]["height"].as_f64().unwrap_or(0.0) > 0.0,
+            "caret has a height"
+        );
+        assert!(
+            g["rects"].as_array().unwrap().is_empty(),
+            "collapsed caret has no highlight"
+        );
+
+        // A real range → one or more highlight rects.
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "select.range", "params": {
+                "anchor": { "story": "body", "path": [0], "off": 0 },
+                "focus": { "story": "body", "path": [0], "off": 5 },
+            }}),
+            true,
+        )
+        .await
+        .expect("select.range");
+        let g = ctx.geometry().expect("geometry");
+        assert_eq!(g["collapsed"], json!(false));
+        let rects = g["rects"].as_array().unwrap();
+        assert!(!rects.is_empty(), "a selection produces highlight rects");
+        assert!(
+            rects[0]["w"].as_f64().unwrap_or(0.0) > 0.0,
+            "a highlight rect has width"
+        );
+    }
 
     #[tokio::test]
     async fn caret_persists_when_a_ctx_is_reused() {
