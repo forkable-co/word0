@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import type { EngineCommand, FormatState } from "./api";
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
-import { RIBBON_LAYOUT, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
+import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
 
 // Registry-sourced enrichment for the (curated) ribbon buttons: labels/shortcuts
 // from the engine catalog and the live disabled set. The layout stays curated;
@@ -291,8 +291,20 @@ export function Ribbon({
 }) {
   const enrich: RibbonEnrich = { cmdMeta, disabledCommands };
   const [activeTab, setActiveTab] = useState("Home");
-  const current = TAB_NAMES.includes(activeTab) ? activeTab : "Home";
-  const curated = RIBBON_LAYOUT.find((t) => t.name === current);
+  // The Table contextual tab shows only while the caret is in a table. Every
+  // table.* command is gated on that, so the engine's disabled set tells us:
+  // the tab's detector command is NOT disabled exactly when we're in a table.
+  const inTable = !disabledCommands.has(TABLE_TAB.detect);
+  const tabs = inTable ? [...TAB_NAMES, TABLE_TAB.name] : TAB_NAMES;
+  const current = tabs.includes(activeTab) ? activeTab : "Home";
+  const curated = current === TABLE_TAB.name ? TABLE_TAB : RIBBON_LAYOUT.find((t) => t.name === current);
+
+  // Switch to the Table tab when the caret first enters a table (as Word does).
+  const wasInTable = useRef(inTable);
+  useEffect(() => {
+    if (inTable && !wasInTable.current) setActiveTab(TABLE_TAB.name);
+    wasInTable.current = inTable;
+  }, [inTable]);
 
   return (
     <div className="ribbon">
@@ -300,12 +312,12 @@ export function Ribbon({
         <button className="ribbon-file" onClick={onOpenBackstage} title="File">
           File
         </button>
-        {TAB_NAMES.map((name) => (
+        {tabs.map((name) => (
           <button
             key={name}
             role="tab"
             aria-selected={name === current}
-            className={name === current ? "on" : ""}
+            className={`${name === current ? "on" : ""}${name === TABLE_TAB.name ? " ribbon-tab-contextual" : ""}`}
             onClick={() => setActiveTab(name)}
           >
             {name}

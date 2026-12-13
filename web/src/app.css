@@ -312,6 +312,18 @@ button.link:hover {
   font-weight: 600;
   border-bottom-color: var(--accent);
 }
+/* Contextual tab (Table Tools): tinted so it reads as a transient, grouped tab. */
+.ribbon-tab-contextual {
+  color: var(--accent-ink);
+  background: var(--accent-weak);
+  border-top: 2px solid var(--accent);
+  border-top-left-radius: var(--r-sm);
+  border-top-right-radius: var(--r-sm);
+  margin-left: 0.4rem;
+}
+.ribbon-tab-contextual.on {
+  background: var(--accent-weak);
+}
 .ribbon-file {
   background: var(--accent) !important;
   color: var(--on-accent) !important;
