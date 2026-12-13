@@ -12,11 +12,14 @@
 import { useMemo, useState } from "react";
 import type { EngineCommand, FormatState } from "./api";
 import { buildRibbon, type RibbonButton } from "./ribbon";
+import { Icon } from "./Icon";
+import { iconForCommand } from "./icons";
 
 export function Ribbon({
   commands,
   onRun,
   onCommand,
+  onOpenBackstage,
   format,
   busy,
 }: {
@@ -24,11 +27,15 @@ export function Ribbon({
   onRun: (cmd: EngineCommand, params: unknown) => void | Promise<void>;
   /** Run an engine command by id (used by the Home formatting toolbar). */
   onCommand: (id: string, params?: unknown) => void;
+  /** Open the File backstage (the File tab is not a ribbon panel). */
+  onOpenBackstage: () => void;
   /** Active formatting at the caret, for the toolbar's live state. */
   format?: FormatState;
   busy: boolean;
 }) {
-  const tabs = useMemo(() => buildRibbon(commands), [commands]);
+  // The File tab opens the backstage, not a ribbon panel, and its file.* commands
+  // aren't available over HTTP — so drop it from the generated tabs.
+  const tabs = useMemo(() => buildRibbon(commands).filter((t) => t.name !== "File"), [commands]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [armed, setArmed] = useState<EngineCommand | null>(null);
 
@@ -47,6 +54,9 @@ export function Ribbon({
   return (
     <div className="ribbon">
       <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
+        <button className="ribbon-file" onClick={onOpenBackstage} title="File">
+          File
+        </button>
         {tabs.map((t) => (
           <button
             key={t.name}
@@ -70,19 +80,23 @@ export function Ribbon({
         {current.groups.map((g) => (
           <div className="ribbon-group" key={g.name}>
             <div className="ribbon-buttons">
-              {g.buttons.map((b) => (
-                <button
-                  key={b.cmd.id}
-                  className={`ribbon-btn${armed?.id === b.cmd.id ? " armed" : ""}`}
-                  title={ribbonTitle(b)}
-                  disabled={busy}
-                  onClick={() => click(b)}
-                >
-                  <span className="rb-label">{b.cmd.label}</span>
-                  {b.sub && <span className="rb-sub">{b.sub}</span>}
-                  {!b.parameterless && <span className="rb-dots" aria-hidden>…</span>}
-                </button>
-              ))}
+              {g.buttons.map((b) => {
+                const ic = iconForCommand(b.cmd.id);
+                return (
+                  <button
+                    key={b.cmd.id}
+                    className={`ribbon-btn${ic ? " has-icon" : ""}${armed?.id === b.cmd.id ? " armed" : ""}`}
+                    title={ribbonTitle(b)}
+                    disabled={busy}
+                    onClick={() => click(b)}
+                  >
+                    {ic && <Icon name={ic} className="rb-icon" />}
+                    <span className="rb-label">{b.cmd.label}</span>
+                    {b.sub && <span className="rb-sub">{b.sub}</span>}
+                    {!b.parameterless && <span className="rb-dots" aria-hidden>…</span>}
+                  </button>
+                );
+              })}
             </div>
             <div className="ribbon-group-name">{g.name}</div>
           </div>
@@ -134,6 +148,11 @@ function FormatBar({
   const font = typeof f.font === "string" ? f.font : "";
   const size = typeof f.size === "number" ? f.size : null;
 
+  const face = (id: string, glyph: string, style?: React.CSSProperties) => {
+    const ic = iconForCommand(id);
+    return ic ? <Icon name={ic} /> : <span style={style}>{glyph}</span>;
+  };
+
   const toggle = (on: boolean | undefined, id: string, label: string, glyph: string, style?: React.CSSProperties) => (
     <button
       className={`fb-btn fb-toggle${on ? " active" : ""}`}
@@ -141,10 +160,9 @@ function FormatBar({
       aria-label={label}
       aria-pressed={!!on}
       disabled={busy}
-      style={style}
       onClick={() => onCommand(id)}
     >
-      {glyph}
+      {face(id, glyph, style)}
     </button>
   );
 
@@ -156,7 +174,7 @@ function FormatBar({
       disabled={busy}
       onClick={() => onCommand(id)}
     >
-      {glyph}
+      {face(id, glyph)}
     </button>
   );
 

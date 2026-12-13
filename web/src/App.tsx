@@ -22,6 +22,7 @@ import {
   type SessionState,
 } from "./api";
 import { Ribbon } from "./Ribbon";
+import { Icon } from "./Icon";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -241,6 +242,9 @@ function Editor({
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"pages" | "text" | "pdf">("pages");
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pageCount, setPageCount] = useState(0);
+  const [backstage, setBackstage] = useState(false);
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -347,6 +351,7 @@ function Editor({
           )}
         </div>
         <div className="account">
+          <ThemeToggle />
           <button
             className="pill"
             title="Find and replace (Ctrl/Cmd+F)"
@@ -376,6 +381,7 @@ function Editor({
           onCommand={(cmdId, params) => {
             void run(cmdId, params ?? {});
           }}
+          onOpenBackstage={() => setBackstage(true)}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
@@ -392,30 +398,17 @@ function Editor({
 
       {/* Body: navigation pane | document area */}
       <div className="win-body">
-        <aside className="navpane">
-          <div className="navpane-head">
-            <strong>Documents</strong>
-            <Uploader onCreated={onUpload} onError={setError} />
-          </div>
-          {listError && <p className="error">{listError}</p>}
-          <ul className="doc-list">
-            {docs.map((d) => (
-              <li
-                key={d.id}
-                className={d.id === id ? "on" : ""}
-                onClick={() => onSelect(d.id)}
-              >
-                <span className="title">{d.title || "Untitled"}</span>
-                <span className="meta">
-                  {d.word_count} words · v{d.version}
-                </span>
-              </li>
-            ))}
-            {docs.length === 0 && (
-              <li className="muted empty">No documents yet — upload a .docx.</li>
-            )}
-          </ul>
-        </aside>
+        <NavPane
+          docs={docs}
+          selectedId={id}
+          onSelect={onSelect}
+          onUpload={onUpload}
+          onError={setError}
+          listError={listError}
+          version={doc?.version ?? 0}
+          pageCount={pageCount}
+          run={run}
+        />
 
         <main className="doc-area">
           {!id ? (
@@ -431,9 +424,11 @@ function Editor({
                   id={id}
                   version={doc.version}
                   selection={doc.selection}
+                  zoom={zoom}
                   onState={onCanvasState}
                   onError={setError}
                   onOpenFind={setFindMode}
+                  onPageCount={setPageCount}
                 />
               ) : view === "text" ? (
                 <pre className="doc-text">{doc.text || "(empty document)"}</pre>
@@ -460,9 +455,22 @@ function Editor({
       {/* Status bar */}
       <div className="statusbar">
         <div className="status-left">
-          {doc
-            ? `${doc.paragraphs} paragraph${doc.paragraphs === 1 ? "" : "s"} · ${doc.words} word${doc.words === 1 ? "" : "s"} · v${doc.version}`
-            : "Ready"}
+          {doc ? (
+            <>
+              {pageCount > 0 && (
+                <span>
+                  Page {(doc.selection?.caret?.page ?? 0) + 1} of {pageCount}
+                </span>
+              )}
+              <span>
+                {doc.words} word{doc.words === 1 ? "" : "s"}
+              </span>
+              <span className="faint-sep">·</span>
+              <span>v{doc.version}</span>
+            </>
+          ) : (
+            "Ready"
+          )}
         </div>
         <div className="status-right">
           <div className="view-toggle" title="Document view">
@@ -476,9 +484,342 @@ function Editor({
               PDF
             </button>
           </div>
+          {view === "pages" && (
+            <div className="zoom" title="Zoom">
+              <button
+                className="zoom-btn"
+                aria-label="Zoom out"
+                disabled={zoom <= 0.5}
+                onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
+              >
+                −
+              </button>
+              <span className="zoom-val">{Math.round(zoom * 100)}%</span>
+              <button
+                className="zoom-btn"
+                aria-label="Zoom in"
+                disabled={zoom >= 2}
+                onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
+              >
+                +
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {backstage && (
+        <Backstage
+          id={id}
+          doc={doc}
+          title={title}
+          user={user}
+          docs={docs}
+          onSelect={(d) => {
+            onSelect(d);
+            setBackstage(false);
+          }}
+          onUpload={(d) => {
+            onUpload(d);
+            setBackstage(false);
+          }}
+          onError={setError}
+          onClose={() => setBackstage(false)}
+        />
+      )}
     </div>
+  );
+}
+
+// Light/dark theme toggle. The forkable tokens define a full dark palette under
+// [data-theme="dark"]; we set it on <html> and remember the choice.
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    try {
+      localStorage.setItem("word0-theme", dark ? "dark" : "light");
+    } catch {
+      /* ignore */
+    }
+  }, [dark]);
+  return (
+    <button
+      className="qat-btn"
+      title={dark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label="Toggle theme"
+      onClick={() => setDark((d) => !d)}
+    >
+      {dark ? "☀" : "☾"}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Backstage — the File menu (Info / New / Export / Print / Open)
+// ---------------------------------------------------------------------------
+
+function Backstage({
+  id,
+  doc,
+  title,
+  user,
+  docs,
+  onSelect,
+  onUpload,
+  onError,
+  onClose,
+}: {
+  id: string | null;
+  doc: SessionState | null;
+  title: string;
+  user: AuthResponse;
+  docs: DocumentSummary[];
+  onSelect: (id: string) => void;
+  onUpload: (id: string) => void;
+  onError: (msg: string) => void;
+  onClose: () => void;
+}) {
+  const [pane, setPane] = useState<"info" | "new" | "open">("info");
+
+  // Close on Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const pdfHref = id && doc ? api.pdfUrl(id, doc.version) : null;
+
+  return (
+    <div className="backstage">
+      <nav className="backstage-nav">
+        <button className="backstage-back" onClick={onClose} title="Close (Esc)">
+          ← Back
+        </button>
+        <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
+          Info
+        </button>
+        <button className={pane === "new" ? "on" : ""} onClick={() => setPane("new")}>
+          New
+        </button>
+        <button className={pane === "open" ? "on" : ""} onClick={() => setPane("open")}>
+          Open
+        </button>
+        {pdfHref && (
+          <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
+            Export PDF
+          </a>
+        )}
+        {pdfHref && (
+          <a className="backstage-link" href={pdfHref} target="_blank" rel="noreferrer">
+            Print / Open PDF
+          </a>
+        )}
+      </nav>
+
+      <div className="backstage-body">
+        {pane === "info" && (
+          <div className="backstage-pane">
+            <h1>{title}</h1>
+            {doc ? (
+              <dl className="info-grid">
+                <dt>Words</dt>
+                <dd>{doc.words}</dd>
+                <dt>Paragraphs</dt>
+                <dd>{doc.paragraphs}</dd>
+                <dt>Version</dt>
+                <dd>{doc.version}</dd>
+                <dt>Tenant</dt>
+                <dd className="mono">{user.tenant_id}</dd>
+              </dl>
+            ) : (
+              <p className="muted">No document open.</p>
+            )}
+          </div>
+        )}
+        {pane === "new" && (
+          <div className="backstage-pane">
+            <h1>New document</h1>
+            <p className="muted">Upload a Word document (.docx) to start editing.</p>
+            <Uploader onCreated={onUpload} onError={onError} />
+          </div>
+        )}
+        {pane === "open" && (
+          <div className="backstage-pane">
+            <h1>Open</h1>
+            <ul className="backstage-docs">
+              {docs.map((d) => (
+                <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
+                  <span className="title">{d.title || "Untitled"}</span>
+                  <span className="meta">
+                    {d.word_count} words · v{d.version}
+                  </span>
+                </li>
+              ))}
+              {docs.length === 0 && <li className="muted empty">No documents yet.</li>}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Navigation pane — Documents / Headings / Pages (like WordCraft's nav pane)
+// ---------------------------------------------------------------------------
+
+const HEADING_STYLES = [
+  "Title",
+  "Heading 1",
+  "Heading 2",
+  "Heading 3",
+  "Heading 4",
+  "Heading 5",
+  "Heading 6",
+];
+
+type InspectBlock = { index: number; type: string; style?: string; text?: string };
+type Heading = { index: number; level: number; text: string };
+
+function NavPane({
+  docs,
+  selectedId,
+  onSelect,
+  onUpload,
+  onError,
+  listError,
+  version,
+  pageCount,
+  run,
+}: {
+  docs: DocumentSummary[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onUpload: (id: string) => void;
+  onError: (msg: string) => void;
+  listError: string | null;
+  version: number;
+  pageCount: number;
+  run: (command: string, params: unknown, label?: string) => Promise<SessionState | null>;
+}) {
+  const [tab, setTab] = useState<"docs" | "headings" | "pages">("docs");
+  const [headings, setHeadings] = useState<Heading[] | null>(null);
+
+  // Build the heading outline from document.inspect when the Headings tab is open.
+  useEffect(() => {
+    if (tab !== "headings" || !selectedId) return;
+    let cancelled = false;
+    setHeadings(null);
+    run("document.inspect", { text: true })
+      .then((st) => {
+        if (cancelled || !st) return;
+        const blocks = ((st.result as { blocks?: InspectBlock[] } | undefined)?.blocks ?? []).filter(
+          (b) => b.type === "paragraph" && b.style && HEADING_STYLES.includes(b.style),
+        );
+        setHeadings(
+          blocks.map((b) => ({
+            index: b.index,
+            level: b.style === "Title" ? 0 : HEADING_STYLES.indexOf(b.style as string),
+            text: (b.text ?? "").trim() || "(untitled)",
+          })),
+        );
+      })
+      .catch(() => setHeadings([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, selectedId, version, run]);
+
+  function scrollToPage(i: number) {
+    document.querySelector(`.paper[data-page="${i}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
+  return (
+    <aside className="navpane">
+      <nav className="navpane-tabs">
+        <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
+          Documents
+        </button>
+        <button className={tab === "headings" ? "on" : ""} onClick={() => setTab("headings")}>
+          Headings
+        </button>
+        <button className={tab === "pages" ? "on" : ""} onClick={() => setTab("pages")}>
+          Pages
+        </button>
+      </nav>
+
+      {tab === "docs" && (
+        <>
+          <div className="navpane-head">
+            <Uploader onCreated={onUpload} onError={onError} />
+          </div>
+          {listError && <p className="error">{listError}</p>}
+          <ul className="doc-list">
+            {docs.map((d) => (
+              <li
+                key={d.id}
+                className={d.id === selectedId ? "on" : ""}
+                onClick={() => onSelect(d.id)}
+              >
+                <span className="title">{d.title || "Untitled"}</span>
+                <span className="meta">
+                  {d.word_count} words · v{d.version}
+                </span>
+              </li>
+            ))}
+            {docs.length === 0 && (
+              <li className="muted empty">No documents yet — upload a .docx.</li>
+            )}
+          </ul>
+        </>
+      )}
+
+      {tab === "headings" && (
+        <div className="nav-section">
+          {!selectedId ? (
+            <p className="muted empty">Open a document.</p>
+          ) : headings === null ? (
+            <p className="muted empty">Loading…</p>
+          ) : headings.length === 0 ? (
+            <p className="muted empty">No headings in this document.</p>
+          ) : (
+            <ul className="nav-headings">
+              {headings.map((h) => (
+                <li
+                  key={h.index}
+                  style={{ paddingLeft: `${0.5 + h.level * 0.8}rem` }}
+                  className={h.level === 0 ? "h-title" : ""}
+                  onClick={() =>
+                    run("caret.set", { pos: { story: "body", path: [h.index], off: 0 } })
+                  }
+                >
+                  {h.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {tab === "pages" && (
+        <div className="nav-section nav-pages">
+          {!selectedId ? (
+            <p className="muted empty">Open a document.</p>
+          ) : (
+            Array.from({ length: pageCount }, (_, i) => (
+              <button key={i} className="nav-thumb" onClick={() => scrollToPage(i)} title={`Page ${i + 1}`}>
+                <img src={api.pageUrl(selectedId, i, version, 0.28)} alt={`Page ${i + 1}`} />
+                <span className="nav-thumb-n">{i + 1}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </aside>
   );
 }
 
@@ -695,18 +1036,24 @@ function CanvasEditor({
   id,
   version,
   selection,
+  zoom,
   onState,
   onError,
   onOpenFind,
+  onPageCount,
 }: {
   id: string;
   version: number;
   selection?: SelectionGeom;
+  zoom: number;
   onState: (s: SessionState) => void;
   onError: (msg: string) => void;
   onOpenFind: (mode: "find" | "replace") => void;
+  onPageCount: (n: number) => void;
 }) {
   const [info, setInfo] = useState<PageInfo | null>(null);
+  const [pageWidthPt, setPageWidthPt] = useState<number | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The freshest version, updated from every response so queued commands don't
   // lose the optimistic-concurrency race against each other.
@@ -724,7 +1071,10 @@ function CanvasEditor({
     api
       .pageInfo(id)
       .then((i) => {
-        if (!cancelled) setInfo(i);
+        if (!cancelled) {
+          setInfo(i);
+          onPageCount(i.count);
+        }
       })
       .catch((e) => {
         if (!cancelled) onError(e instanceof ApiError ? e.message : "Failed to render pages");
@@ -732,7 +1082,7 @@ function CanvasEditor({
     return () => {
       cancelled = true;
     };
-  }, [id, version, onError]);
+  }, [id, version, onError, onPageCount]);
 
   // Focus the canvas once its pages first render, so typing works immediately
   // without a click. Only once (a ref guard), so a later re-render — e.g. a
@@ -877,9 +1227,10 @@ function CanvasEditor({
     [pump],
   );
 
-  // Find the page under a client point and the point within it, in layout points
-  // (the page box is sized so 1 point = 1 CSS px). `elementFromPoint` keeps this
-  // correct during a captured drag, even when the cursor leaves the page.
+  // Find the page under a client point and the point within it, in layout points.
+  // The page box is displayed at `zoom` CSS px per point, so divide back out.
+  // `elementFromPoint` keeps this correct during a captured drag, even when the
+  // cursor leaves the page.
   function pointFromClient(clientX: number, clientY: number) {
     const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
     const paper = el?.closest<HTMLElement>(".paper");
@@ -887,8 +1238,8 @@ function CanvasEditor({
     const rect = paper.getBoundingClientRect();
     return {
       page: Number(paper.dataset.page),
-      x: Math.min(Math.max(clientX - rect.left, 0), rect.width),
-      y: Math.min(Math.max(clientY - rect.top, 0), rect.height),
+      x: Math.min(Math.max(clientX - rect.left, 0), rect.width) / zoom,
+      y: Math.min(Math.max(clientY - rect.top, 0), rect.height) / zoom,
     };
   }
 
@@ -929,6 +1280,18 @@ function CanvasEditor({
     } catch {
       /* ignore */
     }
+  }
+
+  function onContextMenu(e: React.MouseEvent) {
+    const pt = pointFromClient(e.clientX, e.clientY);
+    if (!pt) return; // let the browser menu show off-page
+    e.preventDefault();
+    // Keep an existing selection (so Cut/Copy act on it); otherwise place the
+    // caret where the user right-clicked (so Paste lands there).
+    if (selection?.collapsed !== false)
+      enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
+    setMenu({ x: e.clientX, y: e.clientY });
+    rootRef.current?.focus();
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -1038,7 +1401,9 @@ function CanvasEditor({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onContextMenu={onContextMenu}
     >
+      {pageWidthPt && <Ruler widthPt={pageWidthPt} zoom={zoom} />}
       {Array.from({ length: info.count }, (_, i) => (
         <PagePaper
           key={i}
@@ -1046,10 +1411,109 @@ function CanvasEditor({
           page={i}
           count={info.count}
           version={version}
+          zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
+          onMeasure={i === 0 ? setPageWidthPt : undefined}
         />
       ))}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          hasSelection={selection?.collapsed === false}
+          onClose={() => setMenu(null)}
+          onCut={() => clipboardCopy(true)}
+          onCopy={() => clipboardCopy(false)}
+          onPaste={() => clipboardPaste()}
+          onCommand={(cmd) => enqueue(cmd)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Right-click menu over the canvas: clipboard and the common formatting toggles.
+function ContextMenu({
+  x,
+  y,
+  hasSelection,
+  onClose,
+  onCut,
+  onCopy,
+  onPaste,
+  onCommand,
+}: {
+  x: number;
+  y: number;
+  hasSelection: boolean;
+  onClose: () => void;
+  onCut: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  onCommand: (cmd: string) => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const run = (fn: () => void) => () => {
+    fn();
+    onClose();
+  };
+
+  const item = (label: string, icon: string, fn: () => void, disabled = false) => (
+    <button className="ctx-item" disabled={disabled} onClick={run(fn)}>
+      <Icon name={icon} />
+      <span>{label}</span>
+    </button>
+  );
+
+  return (
+    <>
+      <div className="ctx-overlay" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
+      <div className="ctx-menu" style={{ left: x, top: y }} role="menu">
+        {item("Cut", "cut", onCut, !hasSelection)}
+        {item("Copy", "copy", onCopy, !hasSelection)}
+        {item("Paste", "paste", onPaste)}
+        <div className="ctx-sep" />
+        {item("Bold", "bold", () => onCommand("format.bold"))}
+        {item("Italic", "italic", () => onCommand("format.italic"))}
+        {item("Underline", "underline", () => onCommand("format.underline"))}
+        <div className="ctx-sep" />
+        {item("Select all", "selectAll", () => onCommand("select.all"))}
+      </div>
+    </>
+  );
+}
+
+// A horizontal ruler above the page, like WordCraft's. Inch marks across the
+// page width, with the (assumed 1-inch) margins shaded. Decorative for now —
+// dragging margins/indents is a later step; the engine's page.body rect would
+// give the exact margins.
+const RULER_MARGIN_PT = 72; // 1 inch
+function Ruler({ widthPt, zoom }: { widthPt: number; zoom: number }) {
+  const inches = Math.ceil(widthPt / 72);
+  const marks = [];
+  for (let i = 0; i <= inches; i++) {
+    const leftPt = RULER_MARGIN_PT + i * 72; // number origin at the left margin
+    if (leftPt > widthPt) break;
+    marks.push(
+      <span key={i} className="ruler-num" style={{ left: leftPt * zoom }}>
+        {i === 0 ? "" : i}
+      </span>,
+    );
+  }
+  return (
+    <div className="ruler" style={{ width: widthPt * zoom }} aria-hidden>
+      <div className="ruler-margin" style={{ left: 0, width: RULER_MARGIN_PT * zoom }} />
+      <div
+        className="ruler-margin"
+        style={{ left: (widthPt - RULER_MARGIN_PT) * zoom, width: RULER_MARGIN_PT * zoom }}
+      />
+      {marks}
     </div>
   );
 }
@@ -1064,51 +1528,55 @@ function PagePaper({
   page,
   count,
   version,
+  zoom,
   caret,
   rects,
+  onMeasure,
 }: {
   id: string;
   page: number;
   count: number;
   version: number;
+  zoom: number;
   caret: CaretRect | null;
   rects: SelRect[];
+  onMeasure?: (widthPt: number) => void;
 }) {
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  // Natural page size in layout points (image is rendered at RENDER_SCALE).
+  const [pts, setPts] = useState<{ w: number; h: number } | null>(null);
 
   return (
     <div
       className="paper"
       data-page={page}
-      style={size ? { width: size.w, height: size.h } : undefined}
+      style={pts ? { width: pts.w * zoom, height: pts.h * zoom } : undefined}
     >
       <img
         className="paper-img"
         src={api.pageUrl(id, page, version, RENDER_SCALE)}
         alt={`Page ${page + 1} of ${count}`}
         draggable={false}
-        onLoad={(e) =>
-          setSize({
-            w: e.currentTarget.naturalWidth / RENDER_SCALE,
-            h: e.currentTarget.naturalHeight / RENDER_SCALE,
-          })
-        }
+        onLoad={(e) => {
+          const w = e.currentTarget.naturalWidth / RENDER_SCALE;
+          setPts({ w, h: e.currentTarget.naturalHeight / RENDER_SCALE });
+          onMeasure?.(w);
+        }}
       />
       {rects.map((r, k) => (
         <div
           key={k}
           className="sel-rect"
-          style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
+          style={{ left: r.x * zoom, top: r.y * zoom, width: r.w * zoom, height: r.h * zoom }}
         />
       ))}
       {caret && (
         <div
           className="caret"
           style={{
-            left: caret.x,
-            top: caret.top,
-            width: Math.max(caret.width, 1.5),
-            height: caret.height,
+            left: caret.x * zoom,
+            top: caret.top * zoom,
+            width: Math.max(caret.width * zoom, 1.5),
+            height: caret.height * zoom,
           }}
         />
       )}
