@@ -350,6 +350,7 @@ function Editor({
           )}
         </div>
         <div className="account">
+          <ThemeToggle />
           <button
             className="pill"
             title="Find and replace (Ctrl/Cmd+F)"
@@ -526,6 +527,30 @@ function Editor({
         />
       )}
     </div>
+  );
+}
+
+// Light/dark theme toggle. The forkable tokens define a full dark palette under
+// [data-theme="dark"]; we set it on <html> and remember the choice.
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    try {
+      localStorage.setItem("word0-theme", dark ? "dark" : "light");
+    } catch {
+      /* ignore */
+    }
+  }, [dark]);
+  return (
+    <button
+      className="qat-btn"
+      title={dark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label="Toggle theme"
+      onClick={() => setDark((d) => !d)}
+    >
+      {dark ? "☀" : "☾"}
+    </button>
   );
 }
 
