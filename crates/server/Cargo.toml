@@ -1,0 +1,28 @@
+[package]
+name = "word0-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "word0 backend: WordCraft's document engine on the forkable platform (Axum + Postgres RLS)."
+
+[[bin]]
+name = "word0-server"
+path = "src/main.rs"
+
+[dependencies]
+zero-tenant.workspace = true
+zero-http.workspace = true
+wordcraft-doc.workspace = true
+wordcraft-docx.workspace = true
+axum.workspace = true
+tokio.workspace = true
+# Specified in full (not via workspace) so the `migrate` feature is on for the
+# embedded migrations; features union with other crates' sqlx to one 0.9 build.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
+uuid.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

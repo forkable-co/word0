@@ -1,50 +1,69 @@
-# word0 — Phase-0 spike
+# word0
 
-Proves the central claim behind forking WordCraft onto the forkable/plan0
-platform: **WordCraft's document engine runs server-side, per HTTP request, with
-no GUI and no local filesystem.**
+A multi-user, multi-tenant web word processor: **WordCraft's headless document
+engine driven server-side on the forkable platform** (Axum + Postgres with
+row-level-security tenant isolation). A fork-in-progress of the WordCraft desktop
+app — the egui GUI is not carried over; the editing surface is being rebuilt as a
+React SPA.
 
-## What it does
+## Status — Phase 1 backend skeleton
 
-An Axum server with one real route:
+- **Axum server** (`crates/server`, bin `word0-server`): config from env,
+  embedded migrations run on startup.
+- **Multi-tenancy via Postgres RLS** (`zero-tenant`): every tenant table carries
+  `tenant_id` + an RLS policy keyed on `app.tenant_id`; the server connects as a
+  NOSUPERUSER role so RLS is never bypassed. Proven by the mandatory tenant-
+  isolation integration test (`crates/server/tests/it/main.rs`).
+- **Documents resource** (`/v1/documents`): stores a document's original bytes
+  (round-tripped through the WordCraft engine) + engine-derived metadata, scoped
+  to the active tenant via `begin_tenant`.
+- **Authz schema** (`zero-authz`): the document/folder ReBAC policy with parent
+  inheritance (`src/authz.rs`), unit-tested with the in-memory store.
+- **Engine proof** (`/v1/convert`): raw `.docx` in → JSON summary + write/re-read
+  round-trip, carried over from the Phase-0 spike.
+- **Shared error contract** (`zero-http::AppError`).
 
-- `GET  /health` → `ok`
-- `POST /v1/convert` → body is raw `.docx` bytes. The handler calls
-  `wordcraft_docx::read(&bytes)` → walks the `wordcraft_doc` model for text and
-  paragraph counts → calls `wordcraft_docx::write()` and re-reads the output to
-  prove the write path. Returns JSON.
+## Routes
 
-Each request builds its own `Document` from the uploaded bytes — no shared
-mutable state between requests. That is the starting point for the
-de-globalising work multi-tenancy needs.
+| Method | Path | Notes |
+|--------|------|-------|
+| `GET`  | `/health` | liveness |
+| `POST` | `/v1/convert` | stateless engine proof; body = `.docx` bytes |
+| `POST` | `/v1/documents` | create; body = `.docx` bytes; tenant from `X-Tenant-Id` (interim) |
+| `GET`  | `/v1/documents` | list the tenant's documents |
 
-## Verified
-
-```
-$ curl -s -X POST --data-binary @control.docx localhost:8099/v1/convert
-{"parsed":true,"paragraphs":4,"words":19,"chars":115,
- "text_preview":"The quarterly report is final draft ready for review.\n…",
- "roundtrip_bytes":9503,"roundtrip_ok":true}
-```
-
-Garbage input returns a clean `400` JSON error, not a panic.
-
-## Run
+## Dev quickstart
 
 ```sh
-cargo run            # listens on http://127.0.0.1:8099 (override with PORT)
+docker compose up -d        # Postgres 18 on localhost:5432 (+ NOSUPERUSER role)
+cp .env.example .env
+cargo run -p word0-server   # migrations run on startup; serves on :8099
 ```
 
-## What this is NOT (deliberately out of scope for Phase 0)
+```sh
+# the mandatory RLS isolation test (needs the DB up)
+DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
+  cargo test -p word0-server -- --ignored
+```
 
-- No Postgres / RLS / multi-tenancy, no auth, no `zero-*` platform crates.
-- No React frontend (the egui UI is not carried over — it is rebuilt in Phase 2).
-- No real-time collaboration (greenfield; deferred).
+## Not yet wired (next slices)
 
-## Spike shortcut to unwind in Phase 1
+- `zero-auth` sessions + app signup/login (the `X-Tenant-Id` header is a scaffold,
+  **not** the auth model).
+- The Postgres-backed `zero-authz` tuple store + grant/revoke routes.
+- OpenAPI (utoipa) + generated TypeScript client.
+- The React + Vite editing surface (`web/`).
+- Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.
 
-`Cargo.toml` **path-deps** directly onto `../wordcraft/crates/{doc,docx}`. The
-platform requires git deps only from the `forkable-co` org (0-contrib
-`core.md §9`), so Phase 1 vendors/forks the needed engine crates into that org.
-Only the byte-oriented layer is used here (`doc`, `docx`); `engine`, `layout`,
-`render`, `pdf`, `formats` extend the same pattern.
+## Known spike debt (not conformant yet)
+
+0-libs and the WordCraft engine crates are consumed as local **path-deps**
+(`Cargo.toml`). The platform requires git deps only from `forkable-co` (0-contrib
+`core.md §9`), so before this leaves spike status: pin 0-libs to one git rev, and
+vendor/fork the needed engine crates (plus their storytold/craft-libs deps) into
+`forkable-co`. Only the byte-oriented engine layer is used today (`doc`, `docx`);
+`engine`, `layout`, `render`, `pdf`, `formats` extend the same pattern.
+
+## Licence
+
+MPL-2.0.

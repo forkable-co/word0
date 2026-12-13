@@ -1,19 +1,39 @@
-[package]
-name = "word0"
+[workspace]
+resolver = "2"
+members = ["crates/server"]
+
+[workspace.package]
 version = "0.0.0"
-edition = "2021"
-publish = false
-description = "Phase-0 spike: WordCraft's headless DOCX engine driven server-side behind an Axum HTTP route."
+edition = "2024"
+rust-version = "1.85"
+license = "MPL-2.0"
 
-[dependencies]
-axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+[workspace.dependencies]
+# --- Platform substrate (forkable-co 0-libs) ------------------------------------
+# CONFORMANCE TARGET: the platform requires these as git deps from forkable-co,
+# all pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9):
+#   zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "<rev>" }
+# This skeleton path-deps the local 0-libs checkout instead, because the repo is
+# private (no CI/network auth here yet) and it keeps one `sqlx 0.9` across the
+# graph. Swap to the git+rev form before this leaves spike status.
+zero-tenant = { path = "../0-libs/crates/zero-tenant" }
+zero-http = { path = "../0-libs/crates/zero-http" }
 
-# Spike shortcut: path-dep directly onto WordCraft's byte-oriented codec + model
-# crates. They anchor to the wordcraft workspace for their `workspace = true`
-# inheritance. Phase 1 would vendor these into the forkable-co org to satisfy
-# the platform's "git deps only from forkable-co" rule (0-contrib core.md §9).
+# --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
+# SPIKE SHORTCUT + CONFORMANCE DEBT: local path-deps. The engine crates pull
+# storytold/craft-libs git deps, so making word0 conformant means vendoring/forking
+# the needed engine crates (and their craft-libs deps) into forkable-co. Tracked,
+# not resolved in this PR.
 wordcraft-doc = { path = "../wordcraft/crates/doc" }
 wordcraft-docx = { path = "../wordcraft/crates/docx" }
+
+# --- Third-party (versions aligned with 0-libs) ---------------------------------
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
