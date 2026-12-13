@@ -843,6 +843,56 @@ button.link:hover {
   pointer-events: none;
   animation: caret-blink 1.06s steps(1) infinite;
 }
+
+/* Right-click context menu */
+.ctx-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.ctx-menu {
+  position: fixed;
+  z-index: 61;
+  min-width: 170px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-md);
+  padding: 0.3rem;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: none;
+  background: none;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.ctx-item:hover:not(:disabled) {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+.ctx-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ctx-item .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.ctx-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 0.3rem 0.2rem;
+}
 @keyframes caret-blink {
   50% {
     opacity: 0;

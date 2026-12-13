@@ -22,6 +22,7 @@ import {
   type SessionState,
 } from "./api";
 import { Ribbon } from "./Ribbon";
+import { Icon } from "./Icon";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -1052,6 +1053,7 @@ function CanvasEditor({
 }) {
   const [info, setInfo] = useState<PageInfo | null>(null);
   const [pageWidthPt, setPageWidthPt] = useState<number | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The freshest version, updated from every response so queued commands don't
   // lose the optimistic-concurrency race against each other.
@@ -1280,6 +1282,18 @@ function CanvasEditor({
     }
   }
 
+  function onContextMenu(e: React.MouseEvent) {
+    const pt = pointFromClient(e.clientX, e.clientY);
+    if (!pt) return; // let the browser menu show off-page
+    e.preventDefault();
+    // Keep an existing selection (so Cut/Copy act on it); otherwise place the
+    // caret where the user right-clicked (so Paste lands there).
+    if (selection?.collapsed !== false)
+      enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
+    setMenu({ x: e.clientX, y: e.clientY });
+    rootRef.current?.focus();
+  }
+
   function onKeyDown(e: React.KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     const extend = e.shiftKey;
@@ -1387,6 +1401,7 @@ function CanvasEditor({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onContextMenu={onContextMenu}
     >
       {pageWidthPt && <Ruler widthPt={pageWidthPt} zoom={zoom} />}
       {Array.from({ length: info.count }, (_, i) => (
@@ -1402,7 +1417,75 @@ function CanvasEditor({
           onMeasure={i === 0 ? setPageWidthPt : undefined}
         />
       ))}
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          hasSelection={selection?.collapsed === false}
+          onClose={() => setMenu(null)}
+          onCut={() => clipboardCopy(true)}
+          onCopy={() => clipboardCopy(false)}
+          onPaste={() => clipboardPaste()}
+          onCommand={(cmd) => enqueue(cmd)}
+        />
+      )}
     </div>
+  );
+}
+
+// Right-click menu over the canvas: clipboard and the common formatting toggles.
+function ContextMenu({
+  x,
+  y,
+  hasSelection,
+  onClose,
+  onCut,
+  onCopy,
+  onPaste,
+  onCommand,
+}: {
+  x: number;
+  y: number;
+  hasSelection: boolean;
+  onClose: () => void;
+  onCut: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  onCommand: (cmd: string) => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const run = (fn: () => void) => () => {
+    fn();
+    onClose();
+  };
+
+  const item = (label: string, icon: string, fn: () => void, disabled = false) => (
+    <button className="ctx-item" disabled={disabled} onClick={run(fn)}>
+      <Icon name={icon} />
+      <span>{label}</span>
+    </button>
+  );
+
+  return (
+    <>
+      <div className="ctx-overlay" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
+      <div className="ctx-menu" style={{ left: x, top: y }} role="menu">
+        {item("Cut", "cut", onCut, !hasSelection)}
+        {item("Copy", "copy", onCopy, !hasSelection)}
+        {item("Paste", "paste", onPaste)}
+        <div className="ctx-sep" />
+        {item("Bold", "bold", () => onCommand("format.bold"))}
+        {item("Italic", "italic", () => onCommand("format.italic"))}
+        {item("Underline", "underline", () => onCommand("format.underline"))}
+        <div className="ctx-sep" />
+        {item("Select all", "selectAll", () => onCommand("select.all"))}
+      </div>
+    </>
   );
 }
 
