@@ -12,6 +12,8 @@
 import { useMemo, useState } from "react";
 import type { EngineCommand, FormatState } from "./api";
 import { buildRibbon, type RibbonButton } from "./ribbon";
+import { Icon } from "./Icon";
+import { iconForCommand } from "./icons";
 
 export function Ribbon({
   commands,
@@ -70,19 +72,23 @@ export function Ribbon({
         {current.groups.map((g) => (
           <div className="ribbon-group" key={g.name}>
             <div className="ribbon-buttons">
-              {g.buttons.map((b) => (
-                <button
-                  key={b.cmd.id}
-                  className={`ribbon-btn${armed?.id === b.cmd.id ? " armed" : ""}`}
-                  title={ribbonTitle(b)}
-                  disabled={busy}
-                  onClick={() => click(b)}
-                >
-                  <span className="rb-label">{b.cmd.label}</span>
-                  {b.sub && <span className="rb-sub">{b.sub}</span>}
-                  {!b.parameterless && <span className="rb-dots" aria-hidden>…</span>}
-                </button>
-              ))}
+              {g.buttons.map((b) => {
+                const ic = iconForCommand(b.cmd.id);
+                return (
+                  <button
+                    key={b.cmd.id}
+                    className={`ribbon-btn${ic ? " has-icon" : ""}${armed?.id === b.cmd.id ? " armed" : ""}`}
+                    title={ribbonTitle(b)}
+                    disabled={busy}
+                    onClick={() => click(b)}
+                  >
+                    {ic && <Icon name={ic} className="rb-icon" />}
+                    <span className="rb-label">{b.cmd.label}</span>
+                    {b.sub && <span className="rb-sub">{b.sub}</span>}
+                    {!b.parameterless && <span className="rb-dots" aria-hidden>…</span>}
+                  </button>
+                );
+              })}
             </div>
             <div className="ribbon-group-name">{g.name}</div>
           </div>
@@ -134,6 +140,11 @@ function FormatBar({
   const font = typeof f.font === "string" ? f.font : "";
   const size = typeof f.size === "number" ? f.size : null;
 
+  const face = (id: string, glyph: string, style?: React.CSSProperties) => {
+    const ic = iconForCommand(id);
+    return ic ? <Icon name={ic} /> : <span style={style}>{glyph}</span>;
+  };
+
   const toggle = (on: boolean | undefined, id: string, label: string, glyph: string, style?: React.CSSProperties) => (
     <button
       className={`fb-btn fb-toggle${on ? " active" : ""}`}
@@ -141,10 +152,9 @@ function FormatBar({
       aria-label={label}
       aria-pressed={!!on}
       disabled={busy}
-      style={style}
       onClick={() => onCommand(id)}
     >
-      {glyph}
+      {face(id, glyph, style)}
     </button>
   );
 
@@ -156,7 +166,7 @@ function FormatBar({
       disabled={busy}
       onClick={() => onCommand(id)}
     >
-      {glyph}
+      {face(id, glyph)}
     </button>
   );
 
