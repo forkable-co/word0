@@ -579,6 +579,71 @@ button.link:hover {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+
+/* ─────────────────────── Ribbon dropdown menus ─────────────────────── */
+/* The menu panel is portalled to <body> with fixed positioning (see Ribbon.tsx),
+   so the ribbon's horizontal scroll container never clips it. */
+.rb-has-menu .rb-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.rb-caret {
+  font-size: 0.6rem;
+  line-height: 1;
+  color: var(--muted);
+}
+.rb-small .rb-caret,
+.fb-menu-btn .rb-caret {
+  margin-left: 0.1rem;
+}
+.fb-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+}
+.ribbon-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 160px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-md);
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+}
+.ribbon-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: none;
+  background: none;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.ribbon-menu-item:hover:not(:disabled) {
+  background: var(--accent-weak);
+  color: var(--accent-ink);
+}
+.ribbon-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ribbon-menu-item .rb-menu-icon,
+.ribbon-menu-item .rb-menu-icon svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
 .fb-styles {
   display: grid;
   grid-template-columns: repeat(2, auto);
