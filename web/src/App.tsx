@@ -248,6 +248,7 @@ function Editor({
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
   const [dialog, setDialog] = useState<"font" | "paragraph" | "link" | null>(null);
+  const [commentsOpen, setCommentsOpen] = useState(false);
   // The engine's command catalog (labels, shortcuts), keyed by id, read once per
   // document. Static metadata only — live enablement comes from each state's
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
@@ -455,6 +456,7 @@ function Editor({
           onOpenBackstage={() => setBackstage(true)}
           onOpenFind={setFindMode}
           onOpenDialog={setDialog}
+          onTogglePane={() => setCommentsOpen((o) => !o)}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
@@ -523,6 +525,16 @@ function Editor({
             </>
           )}
         </main>
+
+        {commentsOpen && id && doc && (
+          <CommentsPane
+            id={id}
+            version={doc.version}
+            onState={onCanvasState}
+            onError={setError}
+            onClose={() => setCommentsOpen(false)}
+          />
+        )}
       </div>
 
       {/* Status bar */}
@@ -654,6 +666,139 @@ function ThemeToggle() {
 // ---------------------------------------------------------------------------
 // Backstage — the File menu (Info / New / Export / Print / Open)
 // ---------------------------------------------------------------------------
+
+// One comment (or reply) from the engine's `review.comments`.
+type DocComment = {
+  id: number;
+  author: string;
+  date: string;
+  resolved: boolean;
+  parent: number | null;
+  text: string;
+};
+
+// The Comments pane (Review › Show Comments): lists the document's comments, and
+// lets the user add, resolve/reopen and delete them via the review.* commands.
+// A side panel beside the document — the Review-tab surface word0 was missing.
+function CommentsPane({
+  id,
+  version,
+  onState,
+  onError,
+  onClose,
+}: {
+  id: string;
+  version: number;
+  onState: (s: SessionState) => void;
+  onError: (msg: string) => void;
+  onClose: () => void;
+}) {
+  const [comments, setComments] = useState<DocComment[] | null>(null);
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState(false);
+  // The pane runs its own commands and threads the version itself (via
+  // api.runEngine), because reading comments goes through engine.execute, which
+  // bumps the version — chaining the shared `run` would race on a stale version,
+  // and watching the version would loop. It keeps the editor in sync via onState.
+  const ver = useRef(version);
+  useEffect(() => {
+    ver.current = version;
+  }, [version]);
+
+  const call = useCallback(
+    async (command: string, params: unknown): Promise<SessionState | null> => {
+      setPending(true);
+      try {
+        const st = await api.runEngine(id, command, params, ver.current);
+        ver.current = st.version;
+        onState(st);
+        return st;
+      } catch (err) {
+        onError(err instanceof ApiError ? err.message : "Comment action failed");
+        return null;
+      } finally {
+        setPending(false);
+      }
+    },
+    [id, onState, onError],
+  );
+
+  const refresh = useCallback(async () => {
+    const st = await call("review.comments", {});
+    if (st) setComments(Array.isArray(st.result) ? (st.result as DocComment[]) : []);
+  }, [call]);
+
+  // Fetch once when the pane opens. Not on version change: each read bumps the
+  // version, so that would loop. `call` reads the live version from a ref.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    void refreshRef.current();
+  }, []);
+
+  const add = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setDraft("");
+    if (await call("review.newComment", { text })) await refresh();
+  };
+  const toggleResolved = async (c: DocComment) => {
+    if (await call("review.resolveComment", { id: c.id, value: !c.resolved })) await refresh();
+  };
+  const remove = async (c: DocComment) => {
+    if (await call("review.deleteComment", { id: c.id })) await refresh();
+  };
+
+  const busy = pending;
+  const roots = (comments ?? []).filter((c) => c.parent === null || c.parent === undefined);
+
+  return (
+    <aside className="comments-pane" aria-label="Comments">
+      <div className="comments-head">
+        <span>Comments</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close comments">
+          ×
+        </button>
+      </div>
+      <div className="comments-new">
+        <textarea
+          placeholder="New comment…"
+          value={draft}
+          rows={2}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button className="btn primary" disabled={busy || !draft.trim()} onClick={add}>
+          Comment
+        </button>
+      </div>
+      <div className="comments-list">
+        {comments === null ? (
+          <p className="muted">Loading…</p>
+        ) : roots.length === 0 ? (
+          <p className="muted">No comments yet.</p>
+        ) : (
+          roots.map((c) => (
+            <div key={c.id} className={`comment${c.resolved ? " resolved" : ""}`}>
+              <div className="comment-meta">
+                <strong>{c.author || "Unknown"}</strong>
+                {c.resolved && <span className="comment-badge">Resolved</span>}
+              </div>
+              <div className="comment-text">{c.text}</div>
+              <div className="comment-actions">
+                <button className="link" disabled={busy} onClick={() => toggleResolved(c)}>
+                  {c.resolved ? "Reopen" : "Resolve"}
+                </button>
+                <button className="link" disabled={busy} onClick={() => remove(c)}>
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </aside>
+  );
+}
 
 function Backstage({
   id,

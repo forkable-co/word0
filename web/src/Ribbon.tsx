@@ -258,12 +258,14 @@ function SymbolGridButton({
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
 export type DialogName = "font" | "paragraph" | "link";
+export type PaneName = "comments";
 
 export function Ribbon({
   onCommand,
   onOpenBackstage,
   onOpenFind,
   onOpenDialog,
+  onTogglePane,
   format,
   cmdMeta,
   disabledCommands,
@@ -277,6 +279,8 @@ export function Ribbon({
   onOpenFind: (mode: "find" | "replace") => void;
   /** Open a modal dialog (Font, Paragraph, Link). */
   onOpenDialog: (name: DialogName) => void;
+  /** Toggle a side pane (Comments). */
+  onTogglePane: (name: PaneName) => void;
   /** Active formatting at the caret, for the Home toolbar's live state. */
   format?: FormatState;
   /** Engine command catalog (labels/shortcuts) keyed by id. */
@@ -331,6 +335,7 @@ export function Ribbon({
                     enrich={enrich}
                     onCommand={onCommand}
                     onOpenDialog={onOpenDialog}
+                    onTogglePane={onTogglePane}
                   />
                 ))}
               </div>
@@ -349,12 +354,14 @@ function RibbonButtonView({
   enrich,
   onCommand,
   onOpenDialog,
+  onTogglePane,
 }: {
   item: RibbonItemDef;
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
   onOpenDialog: (name: DialogName) => void;
+  onTogglePane: (name: PaneName) => void;
 }) {
   const unavailable = isUnavailable(item.command);
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
@@ -363,6 +370,22 @@ function RibbonButtonView({
   // Choice/menu buttons stay clickable even if the bare command is "disabled"
   // (the real action is a parametrized variant); plain buttons honour the engine.
   const tip = unavailable ? `${item.label} — not available yet` : title;
+
+  // A button may toggle a side pane (e.g. Comments) rather than run a command.
+  if (item.pane) {
+    const pane = item.pane;
+    return (
+      <button
+        className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+        title={item.label}
+        disabled={busy}
+        onClick={() => onTogglePane(pane)}
+      >
+        {ic && <Icon name={ic} className="rb-icon" />}
+        {item.big && <span className="rb-label">{item.label}</span>}
+      </button>
+    );
+  }
 
   // A button may open a modal dialog (e.g. Insert Link) rather than run directly.
   if (item.dialog) {
