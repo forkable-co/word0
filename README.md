@@ -6,7 +6,7 @@ row-level-security tenant isolation). A fork-in-progress of the WordCraft deskto
 app — the egui GUI is not carried over; the editing surface is being rebuilt as a
 React SPA.
 
-## Status — Phase 1 backend skeleton
+## Status — Phase 1 backend
 
 - **Axum server** (`crates/server`, bin `word0-server`): config from env,
   embedded migrations run on startup.
@@ -14,11 +14,14 @@ React SPA.
   `tenant_id` + an RLS policy keyed on `app.tenant_id`; the server connects as a
   NOSUPERUSER role so RLS is never bypassed. Proven by the mandatory tenant-
   isolation integration test (`crates/server/tests/it/main.rs`).
+- **Session auth** (`zero-auth` + tower-sessions): signup/login/logout/me with
+  argon2 hashing, a constant-time login verify (`verify_credential`), per-account
+  lockout (429 + `Retry-After`), and identical `401` for unknown-user vs
+  wrong-password. Login discovers the user's tenant via the membership-self RLS
+  policy (`begin_as_user`). The session carries `CurrentUser { user_id, tenant_id }`.
 - **Documents resource** (`/v1/documents`): stores a document's original bytes
   (round-tripped through the WordCraft engine) + engine-derived metadata, scoped
-  to the active tenant via `begin_tenant`.
-- **Authz schema** (`zero-authz`): the document/folder ReBAC policy with parent
-  inheritance (`src/authz.rs`), unit-tested with the in-memory store.
+  to the caller's session tenant via `begin_tenant`.
 - **Engine proof** (`/v1/convert`): raw `.docx` in → JSON summary + write/re-read
   round-trip, carried over from the Phase-0 spike.
 - **Shared error contract** (`zero-http::AppError`).
@@ -28,9 +31,13 @@ React SPA.
 | Method | Path | Notes |
 |--------|------|-------|
 | `GET`  | `/health` | liveness |
+| `POST` | `/v1/auth/signup` | create org + first user, log in (JSON) |
+| `POST` | `/v1/auth/login` | email + password → session cookie (JSON) |
+| `POST` | `/v1/auth/logout` | clear the session |
+| `GET`  | `/v1/auth/me` | current `{user_id, tenant_id}` or `401` |
 | `POST` | `/v1/convert` | stateless engine proof; body = `.docx` bytes |
-| `POST` | `/v1/documents` | create; body = `.docx` bytes; tenant from `X-Tenant-Id` (interim) |
-| `GET`  | `/v1/documents` | list the tenant's documents |
+| `POST` | `/v1/documents` | create; body = `.docx` bytes; tenant from the session |
+| `GET`  | `/v1/documents` | list the caller's tenant's documents |
 
 ## Dev quickstart
 
@@ -48,12 +55,22 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
 
 ## Not yet wired (next slices)
 
-- `zero-auth` sessions + app signup/login (the `X-Tenant-Id` header is a scaffold,
-  **not** the auth model).
-- The Postgres-backed `zero-authz` tuple store + grant/revoke routes.
+- Per-document sharing: the `zero-authz` document/folder policy + Postgres tuple
+  store + grant/revoke routes.
 - OpenAPI (utoipa) + generated TypeScript client.
 - The React + Vite editing surface (`web/`).
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.
+
+## Platform findings (0-libs, worth an upstream fix)
+
+- **Session store vs sqlx 0.9:** 0-libs pins sqlx 0.9, but the tower-sessions
+  Postgres store is built against sqlx 0.8, so word0 uses the **in-memory session
+  store** for now (sessions are per-process, lost on restart). A sqlx-0.9 session
+  store — ideally one provided by 0-libs — is needed before horizontal scaling.
+- **`zero-auth` `session` feature vs Axum 0.8:** that feature pins tower-sessions
+  0.13 (axum-core 0.4 / Axum 0.7), whose `Session` can't be an Axum-0.8 extractor,
+  though the platform mandates Axum 0.8. word0 keeps zero-auth's hash/verify/lockout
+  and inlines the ~6-line session read/write against tower-sessions 0.14.
 
 ## Known spike debt (not conformant yet)
 

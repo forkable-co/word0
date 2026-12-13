@@ -1,15 +1,14 @@
 //! word0 backend — WordCraft's document engine on the forkable platform.
 //!
-//! Phase-1 skeleton: Axum + Postgres with row-level-security tenant isolation
-//! (`zero-tenant`), the shared error contract (`zero-http`), a documents resource,
-//! and the engine `/v1/convert` proof carried over from the Phase-0 spike.
+//! Phase-1 backend: Axum + Postgres with row-level-security tenant isolation
+//! (`zero-tenant`), session auth (`zero-auth`), the shared error contract
+//! (`zero-http`), a documents resource, and the engine `/v1/convert` proof.
 //!
-//! Not yet wired (next slices): `zero-auth` sessions/signup/login (the document
-//! routes take the tenant from a header as an explicit interim), the
-//! Postgres-backed `zero-authz` tuple store + grant routes, OpenAPI, and the
-//! React surface.
+//! Not yet wired (next slices): the Postgres-backed `zero-authz` tuple store +
+//! grant routes (per-document sharing), OpenAPI, and the React surface.
 #![forbid(unsafe_code)]
 
+mod auth;
 mod config;
 mod error;
 mod routes;
@@ -39,7 +38,8 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("running migrations")?;
 
-    let app = routes::router(pool);
+    let sessions = routes::session_layer(cfg.secure_cookies);
+    let app = routes::router(pool, sessions);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
         .await

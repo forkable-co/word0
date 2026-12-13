@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 zero-tenant.workspace = true
 zero-http.workspace = true
+zero-auth = { workspace = true, features = ["pg"] }
+tower-sessions.workspace = true
 wordcraft-doc.workspace = true
 wordcraft-docx.workspace = true
 axum.workspace = true

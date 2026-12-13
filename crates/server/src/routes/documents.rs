@@ -1,7 +1,8 @@
-//! `/v1/documents` — a tenant-scoped resource. The document is stored as its
-//! original bytes (round-tripped through the WordCraft engine) plus engine-derived
-//! metadata. Every statement runs inside a `begin_tenant` transaction, so RLS —
-//! not a WHERE clause — enforces tenant isolation.
+//! `/v1/documents` — a tenant-scoped resource. The active tenant comes from the
+//! caller's authenticated session; the document is stored as its original bytes
+//! (round-tripped through the WordCraft engine) plus engine-derived metadata.
+//! Every statement runs inside a `begin_tenant` transaction, so RLS — not a WHERE
+//! clause — enforces tenant isolation.
 
 use axum::Json;
 use axum::body::Bytes;
@@ -9,11 +10,13 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use serde::Serialize;
 use sqlx::Row;
+use tower_sessions::Session;
 use uuid::Uuid;
 use wordcraft_doc::StoryRef;
 
+use crate::auth::require_user;
 use crate::error::{AppError, Result};
-use crate::routes::{AppState, tenant_from_headers};
+use crate::routes::AppState;
 
 #[derive(Serialize)]
 pub struct CreatedDocument {
@@ -24,13 +27,14 @@ pub struct CreatedDocument {
 }
 
 /// `POST /v1/documents` — body is raw .docx bytes. Validates and parses with the
-/// engine, derives a title/word count, and stores it under the active tenant.
+/// engine, derives a title/word count, and stores it under the caller's tenant.
 pub async fn create(
     State(st): State<AppState>,
+    session: Session,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<CreatedDocument>> {
-    let tenant = tenant_from_headers(&headers)?;
+    let tenant = require_user(&session).await?.tenant_id;
 
     let doc =
         wordcraft_docx::read(&body).map_err(|_| AppError::BadRequest("could not parse .docx"))?;
@@ -71,13 +75,13 @@ pub struct DocumentSummary {
     created_at: String,
 }
 
-/// `GET /v1/documents` — the active tenant's documents (RLS scopes the rows; the
+/// `GET /v1/documents` — the caller's tenant's documents (RLS scopes the rows; the
 /// query carries no tenant filter of its own, by design).
 pub async fn list(
     State(st): State<AppState>,
-    headers: HeaderMap,
+    session: Session,
 ) -> Result<Json<Vec<DocumentSummary>>> {
-    let tenant = tenant_from_headers(&headers)?;
+    let tenant = require_user(&session).await?.tenant_id;
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, tenant).await?;
     let rows = sqlx::query(
