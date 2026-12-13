@@ -5,9 +5,9 @@
 //! the active tenant comes from the caller's session, and every DB access goes
 //! through `zero_tenant::begin_tenant` so row-level security scopes it.
 
-mod commands;
-mod convert;
-mod documents;
+pub(crate) mod commands;
+pub(crate) mod convert;
+pub(crate) mod documents;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -41,6 +41,7 @@ pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>) -> Route
         .route("/v1/auth/logout", post(crate::auth::logout))
         .route("/v1/auth/me", get(crate::auth::me))
         .route("/v1/convert", post(convert::convert))
+        .route("/v1/openapi.json", get(crate::openapi::openapi_json))
         .route(
             "/v1/documents",
             post(documents::create).get(documents::list),

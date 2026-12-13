@@ -47,6 +47,10 @@ React SPA.
   editor wrote in between), the write is rejected with `409 Conflict` rather than
   silently overwriting that edit. A successful write bumps the version and returns
   it. Omitting `expected_version` is an unconditional write (If-Match absent).
+- **OpenAPI 3.1 contract** (`utoipa`): the spec is derived from the handler/type
+  annotations — one source of truth, served live at `GET /v1/openapi.json` and
+  snapshotted to `openapi.json` at the repo root. `word0-server openapi` prints it
+  (no database needed), so CI and the TypeScript client generator can consume it.
 - **Shared error contract** (`zero-http::AppError`).
 
 ## Routes
@@ -59,6 +63,7 @@ React SPA.
 | `POST` | `/v1/auth/logout` | clear the session |
 | `GET`  | `/v1/auth/me` | current `{user_id, tenant_id}` or `401` |
 | `POST` | `/v1/convert` | stateless engine proof; body = `.docx` bytes |
+| `GET`  | `/v1/openapi.json` | the OpenAPI 3.1 contract (derived from the handlers) |
 | `POST` | `/v1/documents` | create; body = `.docx` bytes; caller becomes `owner` |
 | `GET`  | `/v1/documents` | list documents the caller may `view` |
 | `GET`  | `/v1/documents/{id}` | one document's metadata if viewable (else `404`) |
@@ -97,8 +102,10 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
   sticky routing and eviction) and is exactly the state a CRDT layer will own, so
   building it before then would be throwaway. (The *write-safety* half of this —
   the optimistic-concurrency guard — is already wired; see capabilities.)
-- OpenAPI (utoipa) + generated TypeScript client.
-- The React + Vite editing surface (`web/`).
+- The React + Vite editing surface (`web/`) and the generated TypeScript client.
+  The contract is ready (`openapi.json` / `GET /v1/openapi.json`); the client is a
+  mechanical artifact of it, generated into `web/` when that project is scaffolded,
+  e.g. `cargo run -p word0-server -- openapi | npx openapi-typescript -o web/src/api/schema.ts`.
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.
 
 ## Platform findings (0-libs, worth an upstream fix)

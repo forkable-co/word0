@@ -31,21 +31,57 @@ use crate::commands::{DocCtx, registry};
 use crate::error::{AppError, Result};
 use crate::routes::AppState;
 
+/// OpenAPI mirror of `zero_command::CommandMeta` (an external type that cannot
+/// derive `ToSchema` here), so the catalog's shape is in the published contract.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+pub struct CommandMetaDoc {
+    /// Command id, e.g. `document.get_text` or `engine.execute`.
+    id: String,
+    summary: String,
+    /// Human-readable parameter shape.
+    params: String,
+    /// Whether the command mutates the document (needs `edit`).
+    writes: bool,
+}
+
 /// `GET /v1/commands` — the command catalog (id, summary, params, writes).
+#[utoipa::path(
+    get, path = "/v1/commands", tag = "commands",
+    responses(
+        (status = 200, description = "The editing-command catalog", body = Vec<CommandMetaDoc>),
+        (status = 401, description = "No active session"),
+    ),
+)]
 pub async fn list_commands(session: Session) -> Result<Json<Vec<CommandMeta>>> {
     require_user(&session).await?;
     Ok(Json(registry().metas()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct RunReq {
+    /// Command id to run (see `GET /v1/commands`).
     command: String,
+    /// Command parameters; shape depends on the command.
     #[serde(default)]
+    #[schema(value_type = Object)]
     params: Value,
     /// Optimistic-concurrency guard for a writing command: the `version` the
     /// client last read. Absent = unconditional write.
     #[serde(default)]
     expected_version: Option<i64>,
+}
+
+/// Response of a command run: the document's (possibly bumped) version and the
+/// command's own result payload.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+pub struct CommandResult {
+    /// Document version after the call (bumped if the command wrote).
+    version: i64,
+    /// The command's result; shape depends on the command.
+    #[schema(value_type = Object)]
+    result: Value,
 }
 
 /// Decide an optimistic-concurrency write against the stored version.
@@ -60,6 +96,18 @@ fn version_ok(expected: Option<i64>, current: i64) -> bool {
 }
 
 /// `POST /v1/documents/{id}/commands` — run one command against the document.
+#[utoipa::path(
+    post, path = "/v1/documents/{id}/commands", tag = "commands",
+    params(("id" = Uuid, Path, description = "Document id")),
+    request_body = RunReq,
+    responses(
+        (status = 200, description = "Command ran; current/bumped version + result", body = CommandResult),
+        (status = 400, description = "Unknown command or invalid parameters"),
+        (status = 403, description = "A writing command but caller lacks edit"),
+        (status = 404, description = "Document not found or not viewable"),
+        (status = 409, description = "Stale expected_version (concurrent write)"),
+    ),
+)]
 pub async fn run_command(
     State(st): State<AppState>,
     session: Session,
