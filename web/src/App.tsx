@@ -332,6 +332,24 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         <div className="counts muted">
           {doc.paragraphs} paragraphs · {doc.words} words · <strong>v{doc.version}</strong>
         </div>
+        <div className="doc-actions">
+          <button
+            className="tool-btn"
+            title="Undo (Ctrl/Cmd+Z)"
+            disabled={busy}
+            onClick={() => run("edit.undo", {})}
+          >
+            ↶ Undo
+          </button>
+          <button
+            className="tool-btn"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+            disabled={busy}
+            onClick={() => run("edit.redo", {})}
+          >
+            ↷ Redo
+          </button>
+        </div>
         <div className="view-toggle">
           <button className={view === "pages" ? "on" : ""} onClick={() => setView("pages")}>
             Pages
@@ -402,7 +420,13 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
 
 const RENDER_SCALE = 2;
 
-type QueuedCmd = { command: string; params: Record<string, unknown> };
+type QueuedCmd = {
+  command: string;
+  params: Record<string, unknown>;
+  /** Called with the response after it is applied (used to bridge a copy/cut's
+   *  returned text to the OS clipboard). */
+  after?: (s: SessionState) => void;
+};
 
 function CanvasEditor({
   id,
@@ -457,6 +481,7 @@ function CanvasEditor({
       .then((state) => {
         versionRef.current = state.version;
         onState(state);
+        next.after?.(state);
       })
       .catch(async (err) => {
         if (err instanceof ApiError && err.isConflict) {
@@ -480,12 +505,45 @@ function CanvasEditor({
   }, [id, onState, onError]);
 
   const enqueue = useCallback(
-    (command: string, params: Record<string, unknown> = {}) => {
-      queue.current.push({ command, params });
+    (command: string, params: Record<string, unknown> = {}, after?: (s: SessionState) => void) => {
+      queue.current.push({ command, params, after });
       pump();
     },
     [pump],
   );
+
+  // Copy/cut: the engine returns the selected text; bridge it to the OS
+  // clipboard. Guarded on a real selection (edit.copy/cut are disabled without
+  // one). Cut also deletes the selection server-side (bumps the version).
+  const clipboardCopy = useCallback(
+    (cut: boolean) => {
+      if (!selection || selection.collapsed) return;
+      enqueue(cut ? "edit.cut" : "edit.copy", {}, (state) => {
+        const text = (state.result as { text?: string } | undefined)?.text;
+        if (text && navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(text)
+            .catch(() => onError("Couldn't write to the system clipboard."));
+        }
+      });
+    },
+    [selection, enqueue, onError],
+  );
+
+  // Paste: read the OS clipboard (the keydown is the user gesture) and insert it
+  // as text, letting the engine turn newlines into paragraphs.
+  const clipboardPaste = useCallback(() => {
+    if (!navigator.clipboard?.readText) {
+      onError("Pasting from the clipboard isn't available in this browser.");
+      return;
+    }
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text) enqueue("edit.pasteText", { text });
+      })
+      .catch(() => onError("Clipboard access was blocked — allow it to paste."));
+  }, [enqueue, onError]);
 
   // Typed text: merge into a pending `text.insert` at the tail if there is one.
   const typeText = useCallback(
@@ -614,20 +672,38 @@ function CanvasEditor({
       return;
     }
     if (mod && !e.altKey) {
+      const key = e.key.toLowerCase();
+      // Clipboard, undo/redo, formatting, select-all. Clipboard bridges to the
+      // OS clipboard (our selection is an overlay, not a DOM selection, so the
+      // browser's native copy/paste would act on nothing).
       const fmt: Record<string, string> = {
         b: "format.bold",
         i: "format.italic",
         u: "format.underline",
       };
-      const key = e.key.toLowerCase();
-      if (fmt[key]) {
+      if (key === "c") {
+        e.preventDefault();
+        clipboardCopy(false);
+      } else if (key === "x") {
+        e.preventDefault();
+        clipboardCopy(true);
+      } else if (key === "v") {
+        e.preventDefault();
+        clipboardPaste();
+      } else if (key === "z") {
+        e.preventDefault();
+        enqueue(e.shiftKey ? "edit.redo" : "edit.undo");
+      } else if (key === "y") {
+        e.preventDefault();
+        enqueue("edit.redo");
+      } else if (fmt[key]) {
         e.preventDefault();
         enqueue(fmt[key]);
       } else if (key === "a") {
         e.preventDefault();
         enqueue("select.all");
       }
-      // Other mod combos (copy/paste, devtools) pass through to the browser.
+      // Any other mod combo (devtools, reload…) passes through to the browser.
       return;
     }
     // A printable character — coalesced into a pending insert when typing fast.
