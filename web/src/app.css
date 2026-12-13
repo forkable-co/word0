@@ -463,6 +463,11 @@ button.link:hover {
 .ribbon-btn.has-icon .rb-label {
   font-size: 0.7rem;
 }
+.ribbon-btn.rb-small {
+  padding: 0.35rem;
+  min-width: 30px;
+  justify-content: center;
+}
 .ribbon-btn .rb-icon {
   color: var(--accent-ink);
 }

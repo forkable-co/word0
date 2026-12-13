@@ -1,55 +1,34 @@
-// The WordCraft-style command ribbon, built from the engine's live catalog.
-//
-// Tabs run across the top (Home, Insert, Layout…); the active tab shows its
-// groups as labelled boxes of command buttons. A parameterless command runs on
-// a single click. A command that takes parameters arms a small editor strip
-// below the ribbon (prefilled with the engine's own parameter hint) so the edit
-// is honest about what it needs rather than guessing values.
-//
-// Every run goes through the caller's `onRun`, which drives the live session —
-// so a format applies to whatever the session's current selection/caret is.
+// The WordCraft-style command ribbon. A fixed tab strip (File + the WordCraft
+// tabs); the Home tab is a live formatting toolbar (FormatBar) and the other tabs
+// render their curated group/button layout (ribbonLayout.ts, translated from
+// WordCraft's ribbon source). Buttons run engine commands; dialog/window commands
+// that aren't on the HTTP surface yet render disabled.
 
-import { useMemo, useState } from "react";
-import type { EngineCommand, FormatState } from "./api";
-import { buildRibbon, type RibbonButton } from "./ribbon";
+import { useState } from "react";
+import type { FormatState } from "./api";
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
+import { RIBBON_LAYOUT, isUnavailable, type RibbonItemDef } from "./ribbonLayout";
+
+const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
 export function Ribbon({
-  commands,
-  onRun,
   onCommand,
   onOpenBackstage,
   format,
   busy,
 }: {
-  commands: EngineCommand[];
-  onRun: (cmd: EngineCommand, params: unknown) => void | Promise<void>;
-  /** Run an engine command by id (used by the Home formatting toolbar). */
+  /** Run an engine command by id. */
   onCommand: (id: string, params?: unknown) => void;
   /** Open the File backstage (the File tab is not a ribbon panel). */
   onOpenBackstage: () => void;
-  /** Active formatting at the caret, for the toolbar's live state. */
+  /** Active formatting at the caret, for the Home toolbar's live state. */
   format?: FormatState;
   busy: boolean;
 }) {
-  // The File tab opens the backstage, not a ribbon panel, and its file.* commands
-  // aren't available over HTTP — so drop it from the generated tabs.
-  const tabs = useMemo(() => buildRibbon(commands).filter((t) => t.name !== "File"), [commands]);
-  const [activeTab, setActiveTab] = useState<string | null>(null);
-  const [armed, setArmed] = useState<EngineCommand | null>(null);
-
-  if (tabs.length === 0) return null;
-  const current = tabs.find((t) => t.name === activeTab) ?? tabs[0];
-
-  function click(b: RibbonButton) {
-    if (b.parameterless) {
-      void onRun(b.cmd, {});
-    } else {
-      // Toggle the param editor for this command.
-      setArmed((a) => (a?.id === b.cmd.id ? null : b.cmd));
-    }
-  }
+  const [activeTab, setActiveTab] = useState("Home");
+  const current = TAB_NAMES.includes(activeTab) ? activeTab : "Home";
+  const curated = RIBBON_LAYOUT.find((t) => t.name === current);
 
   return (
     <div className="ribbon">
@@ -57,66 +36,60 @@ export function Ribbon({
         <button className="ribbon-file" onClick={onOpenBackstage} title="File">
           File
         </button>
-        {tabs.map((t) => (
+        {TAB_NAMES.map((name) => (
           <button
-            key={t.name}
+            key={name}
             role="tab"
-            aria-selected={t.name === current.name}
-            className={t.name === current.name ? "on" : ""}
-            onClick={() => {
-              setActiveTab(t.name);
-              setArmed(null);
-            }}
+            aria-selected={name === current}
+            className={name === current ? "on" : ""}
+            onClick={() => setActiveTab(name)}
           >
-            {t.name}
+            {name}
           </button>
         ))}
       </nav>
 
-      {current.name === "Home" ? (
+      {current === "Home" ? (
         <FormatBar format={format} busy={busy} onCommand={onCommand} />
-      ) : (
-      <div className="ribbon-groups" role="tabpanel" aria-label={`${current.name} commands`}>
-        {current.groups.map((g) => (
-          <div className="ribbon-group" key={g.name}>
-            <div className="ribbon-buttons">
-              {g.buttons.map((b) => {
-                const ic = iconForCommand(b.cmd.id);
-                return (
-                  <button
-                    key={b.cmd.id}
-                    className={`ribbon-btn${ic ? " has-icon" : ""}${armed?.id === b.cmd.id ? " armed" : ""}`}
-                    title={ribbonTitle(b)}
-                    disabled={busy}
-                    onClick={() => click(b)}
-                  >
-                    {ic && <Icon name={ic} className="rb-icon" />}
-                    <span className="rb-label">{b.cmd.label}</span>
-                    {b.sub && <span className="rb-sub">{b.sub}</span>}
-                    {!b.parameterless && <span className="rb-dots" aria-hidden>…</span>}
-                  </button>
-                );
-              })}
+      ) : curated ? (
+        <div className="ribbon-groups" role="tabpanel" aria-label={`${current} commands`}>
+          {curated.groups.map((g) => (
+            <div className="ribbon-group" key={g.name}>
+              <div className="ribbon-buttons">
+                {g.items.map((item) => (
+                  <RibbonButtonView key={item.command + item.label} item={item} busy={busy} onCommand={onCommand} />
+                ))}
+              </div>
+              <div className="ribbon-group-name">{g.name}</div>
             </div>
-            <div className="ribbon-group-name">{g.name}</div>
-          </div>
-        ))}
-      </div>
-      )}
-
-      {armed && (
-        <ParamEditor
-          key={armed.id}
-          cmd={armed}
-          busy={busy}
-          onCancel={() => setArmed(null)}
-          onRun={async (params) => {
-            await onRun(armed, params);
-            setArmed(null);
-          }}
-        />
-      )}
+          ))}
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+function RibbonButtonView({
+  item,
+  busy,
+  onCommand,
+}: {
+  item: RibbonItemDef;
+  busy: boolean;
+  onCommand: (id: string, params?: unknown) => void;
+}) {
+  const unavailable = isUnavailable(item.command);
+  const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
+  return (
+    <button
+      className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+      title={unavailable ? `${item.label} — not available yet` : item.label}
+      disabled={busy || unavailable}
+      onClick={() => onCommand(item.command)}
+    >
+      {ic && <Icon name={ic} className="rb-icon" />}
+      {item.big && <span className="rb-label">{item.label}</span>}
+    </button>
   );
 }
 
@@ -249,87 +222,4 @@ function FormatBar({
       </div>
     </div>
   );
-}
-
-function ribbonTitle(b: RibbonButton): string {
-  const bits = [b.cmd.id];
-  if (b.cmd.shortcut) bits.push(b.cmd.shortcut);
-  if (!b.parameterless) bits.push(`params: ${b.cmd.params}`);
-  return bits.join("  ·  ");
-}
-
-/** A parameter strip for a command that needs arguments: a JSON textarea
- *  prefilled with the engine's own parameter hint, parsed on Run. */
-function ParamEditor({
-  cmd,
-  busy,
-  onRun,
-  onCancel,
-}: {
-  cmd: EngineCommand;
-  busy: boolean;
-  onRun: (params: unknown) => void | Promise<void>;
-  onCancel: () => void;
-}) {
-  const [text, setText] = useState(() => paramTemplate(cmd.params));
-  const [error, setError] = useState<string | null>(null);
-
-  function run() {
-    let params: unknown;
-    try {
-      params = text.trim() ? JSON.parse(text) : {};
-    } catch {
-      setError("Not valid JSON — edit the values and try again.");
-      return;
-    }
-    if (params === null || typeof params !== "object" || Array.isArray(params)) {
-      setError("Parameters must be a JSON object, e.g. { \"size\": 14 }.");
-      return;
-    }
-    setError(null);
-    void onRun(params);
-  }
-
-  return (
-    <div className="ribbon-params">
-      <div className="rp-head">
-        <code>{cmd.id}</code>
-        <span className="muted rp-hint">{cmd.params}</span>
-      </div>
-      <textarea
-        className="rp-input"
-        rows={2}
-        value={text}
-        spellCheck={false}
-        onChange={(e) => setText(e.target.value)}
-        aria-label={`Parameters for ${cmd.label}`}
-      />
-      {error && <p className="error rp-error">{error}</p>}
-      <div className="rp-actions">
-        <button className="primary" disabled={busy} onClick={run}>
-          Run {cmd.label}
-        </button>
-        <button className="link" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Best-effort starting JSON for the param editor. The engine's `params` hints
- *  look like `{"size": number}` or carry trailing prose; if the leading `{…}`
- *  parses as JSON we use it, otherwise start from an empty object so the user
- *  fills it in against the hint shown above the box. */
-function paramTemplate(hint: string): string {
-  const brace = hint.indexOf("{");
-  if (brace === -1) return "{}";
-  // Take up to the matching-ish closing brace (hints are single-level).
-  const end = hint.indexOf("}", brace);
-  const slice = end === -1 ? hint.slice(brace) : hint.slice(brace, end + 1);
-  try {
-    return JSON.stringify(JSON.parse(slice), null, 2);
-  } catch {
-    return "{}";
-  }
 }
