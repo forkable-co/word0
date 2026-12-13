@@ -41,6 +41,24 @@ export type SelectionGeom = {
 /** State of a live editing session, as returned by `session/open` and
  *  `session/run`. These endpoints return an untyped JSON body on the server
  *  (`Json<Value>`), so the shape is declared here rather than generated. */
+/** Active character formatting at the caret/selection (the engine's
+ *  `format.state`), for the formatting toolbar. A boolean is `true` only when the
+ *  whole selection has that mark; `font`/`size`/`color` are the common value or
+ *  null when mixed. Other engine fields are passed through untyped. */
+export type FormatState = {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  superscript?: boolean;
+  subscript?: boolean;
+  font?: string | null;
+  size?: number | null;
+  color?: string | null;
+  styleName?: string | null;
+  [k: string]: unknown;
+};
+
 export type SessionState = {
   version: number;
   text: string;
@@ -48,6 +66,8 @@ export type SessionState = {
   words: number;
   /** Caret/selection geometry for the canvas overlay. */
   selection?: SelectionGeom;
+  /** Active character formatting at the caret, for the toolbar. */
+  format?: FormatState;
   /** The command's own return value, present on `run`. */
   result?: unknown;
 };

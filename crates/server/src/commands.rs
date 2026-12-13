@@ -97,6 +97,17 @@ impl DocCtx {
         }))
     }
 
+    /// The active character formatting at the caret/selection (bold, italic,
+    /// underline, strike, font, size, colour, style…), so the formatting toolbar
+    /// can show which marks are on. This is the engine's own `format.state` (a
+    /// pure, non-document-mutating command), run against the live session.
+    pub fn format_state(&self) -> Result<Value, CommandError> {
+        let mut session = self.lock()?;
+        session
+            .run("format.state", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>, CommandError> {
         self.session
             .lock()
@@ -233,6 +244,30 @@ impl Command<DocCtx> for EngineExecute {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn format_state_reflects_active_marks() {
+        // The toolbar highlights B/I/U from this; it must track the engine's
+        // actual formatting state, which a reader can't verify by inspection.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        let before = ctx.format_state().expect("format_state");
+        assert_eq!(before["bold"], json!(false));
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "format.bold" }),
+            true,
+        )
+        .await
+        .expect("bold");
+        let after = ctx.format_state().expect("format_state");
+        assert_eq!(
+            after["bold"],
+            json!(true),
+            "toggling bold turns the state on"
+        );
+    }
 
     #[tokio::test]
     async fn geometry_reports_caret_and_selection() {
