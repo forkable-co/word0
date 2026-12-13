@@ -644,6 +644,42 @@ button.link:hover {
   height: 16px;
   color: var(--muted);
 }
+
+/* Insert Table size grid (Word-style hover picker). */
+.table-grid-menu {
+  position: fixed;
+  z-index: 80;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-md);
+  padding: 0.5rem;
+}
+.table-grid-caption {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+.table-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 16px);
+  grid-auto-rows: 16px;
+  gap: 2px;
+}
+.table-grid-cell {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  border-radius: 1px;
+  cursor: pointer;
+}
+.table-grid-cell.on {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+}
 .fb-styles {
   display: grid;
   grid-template-columns: repeat(2, auto);

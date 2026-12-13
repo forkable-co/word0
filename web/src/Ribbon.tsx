@@ -39,9 +39,32 @@ function useMenu() {
   return { open, setOpen, btnRef, menuRef };
 }
 
-// The menu panel for a ribbon dropdown. Rendered in a portal with fixed
-// positioning anchored under the trigger button, so the ribbon's horizontal
-// scroll container (overflow) never clips it.
+// A panel portalled to <body> with fixed positioning anchored under the trigger
+// button, so the ribbon's horizontal scroll container (overflow) never clips it.
+function MenuPortal({
+  anchor,
+  menuRef,
+  className,
+  children,
+}: {
+  anchor: HTMLButtonElement | null;
+  menuRef: React.RefObject<HTMLDivElement | null>;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const r = anchor?.getBoundingClientRect();
+  const style: React.CSSProperties = r
+    ? { position: "fixed", top: r.bottom + 2, left: r.left }
+    : { position: "fixed", visibility: "hidden" };
+  return createPortal(
+    <div className={className} role="menu" ref={menuRef} style={style}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+// The menu panel for a ribbon dropdown: one item per choice.
 function RibbonMenu({
   anchor,
   menuRef,
@@ -55,12 +78,8 @@ function RibbonMenu({
   busy: boolean;
   onPick: (params: unknown) => void;
 }) {
-  const r = anchor?.getBoundingClientRect();
-  const style: React.CSSProperties = r
-    ? { position: "fixed", top: r.bottom + 2, left: r.left }
-    : { position: "fixed", visibility: "hidden" };
-  return createPortal(
-    <div className="ribbon-menu" role="menu" ref={menuRef} style={style}>
+  return (
+    <MenuPortal anchor={anchor} menuRef={menuRef} className="ribbon-menu">
       {choices.map((c) => (
         <button
           key={c.label}
@@ -73,8 +92,81 @@ function RibbonMenu({
           <span>{c.label}</span>
         </button>
       ))}
-    </div>,
-    document.body,
+    </MenuPortal>
+  );
+}
+
+// Word-style "Insert Table" grid: hover to size, click to insert an R×C table
+// (engine `insert.table {rows, cols}`).
+const TABLE_GRID_COLS = 10;
+const TABLE_GRID_ROWS = 8;
+
+function TableGridButton({
+  item,
+  busy,
+  onCommand,
+}: {
+  item: RibbonItemDef;
+  busy: boolean;
+  onCommand: (id: string, params?: unknown) => void;
+}) {
+  const menu = useMenu();
+  const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
+  const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
+
+  const open = (next: boolean) => {
+    menu.setOpen(next);
+    if (!next) setHover(null);
+  };
+
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="ribbon-btn rb-has-menu has-icon rb-big"
+        title={item.label}
+        disabled={busy}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onClick={() => open(!menu.open)}
+      >
+        {ic && <Icon name={ic} className="rb-icon" />}
+        <span className="rb-label">{item.label}</span>
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="table-grid-menu">
+          <div className="table-grid-caption">
+            {hover ? `${hover.c} × ${hover.r} Table` : "Insert Table"}
+          </div>
+          <div className="table-grid" onMouseLeave={() => setHover(null)}>
+            {Array.from({ length: TABLE_GRID_ROWS }, (_, ri) =>
+              Array.from({ length: TABLE_GRID_COLS }, (_, ci) => {
+                const r = ri + 1;
+                const c = ci + 1;
+                const on = hover !== null && r <= hover.r && c <= hover.c;
+                return (
+                  <button
+                    key={`${r}-${c}`}
+                    className={`table-grid-cell${on ? " on" : ""}`}
+                    aria-label={`${c} by ${r} table`}
+                    disabled={busy}
+                    onMouseEnter={() => setHover({ r, c })}
+                    onFocus={() => setHover({ r, c })}
+                    onClick={() => {
+                      open(false);
+                      onCommand(item.command, { rows: r, cols: c });
+                    }}
+                  />
+                );
+              }),
+            )}
+          </div>
+        </MenuPortal>
+      )}
+    </>
   );
 }
 
@@ -152,6 +244,11 @@ function RibbonButtonView({
   const unavailable = isUnavailable(item.command);
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
   const menu = useMenu();
+
+  // A button may open a special picker (e.g. the Insert Table size grid).
+  if (item.picker === "tableGrid") {
+    return <TableGridButton item={item} busy={busy} onCommand={onCommand} />;
+  }
 
   // A button with choices opens a menu (each choice runs the command with its
   // own params); without choices it runs the command directly.
