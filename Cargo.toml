@@ -29,6 +29,7 @@ zero-command = { path = "../0-libs/crates/zero-command" }
 # not resolved in this PR.
 wordcraft-doc = { path = "../wordcraft/crates/doc" }
 wordcraft-docx = { path = "../wordcraft/crates/docx" }
+wordcraft-engine = { path = "../wordcraft/crates/engine" }
 
 # --- Third-party (versions aligned with 0-libs) ---------------------------------
 axum = "0.8"
@@ -48,3 +49,12 @@ async-trait = "0.1"
 tower-sessions = "0.14"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# The engine's PDF stack (wordcraft-pdf → craft-pdf) is written against
+# storytold's fork of krilla, not the crates.io release (which has since broken
+# the API). Mirror wordcraft's `[patch]` for it so a fresh resolution here picks
+# the same source, pinned to the one craft-libs rev the engine crates use. (UI
+# patches — egui/winit — and hayro/linesweeper aren't needed: nothing below
+# ui-egui, and no PDF-reading path, is pulled in.)
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "823197fcff9ec689f6e09abca9d6976f64f06f84" }
