@@ -13,9 +13,12 @@ import {
   api,
   ApiError,
   type AuthResponse,
+  type CaretRect,
   type DocumentSummary,
   type EngineCommand,
   type PageInfo,
+  type SelRect,
+  type SelectionGeom,
   type SessionState,
 } from "./api";
 import { Ribbon } from "./Ribbon";
@@ -271,9 +274,11 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
   }, [id]);
 
   // Run one engine command against the live session, folding the returned state
-  // back in. A lost optimistic-concurrency race (409) reopens the session.
+  // back in. A lost optimistic-concurrency race (409) reopens the session. Used
+  // by the ribbon and composer; the canvas has its own serialized queue for
+  // rapid keystrokes (see CanvasEditor).
   const run = useCallback(
-    async (command: string, params: unknown, label: string) => {
+    async (command: string, params: unknown, label?: string) => {
       if (!doc) return;
       setBusy(true);
       setNotice(null);
@@ -281,7 +286,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
       try {
         const state = await api.runEngine(id, command, params, doc.version);
         setDoc(state);
-        setNotice(`${label} — v${state.version}.`);
+        if (label) setNotice(`${label} — v${state.version}.`);
         onChanged();
       } catch (err) {
         if (err instanceof ApiError && err.isConflict) {
@@ -300,6 +305,10 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
     },
     [doc, id, onChanged],
   );
+
+  // The canvas edits rapidly; it updates doc directly and surfaces its own
+  // errors, bypassing the per-command notice.
+  const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
 
   async function insertText(e: React.FormEvent) {
     e.preventDefault();
@@ -336,7 +345,13 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         </div>
       </header>
       {view === "pages" ? (
-        <PageCanvas id={id} version={doc.version} />
+        <CanvasEditor
+          id={id}
+          version={doc.version}
+          selection={doc.selection}
+          onState={onCanvasState}
+          onError={setError}
+        />
       ) : view === "text" ? (
         <pre className="doc-text">{doc.text || "(empty document)"}</pre>
       ) : (
@@ -363,48 +378,260 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
 }
 
 // ---------------------------------------------------------------------------
-// Rendered page canvas — WordCraft's layout + renderer, one PNG per page
+// Canvas editor — WordCraft's rendered pages, editable in place
 // ---------------------------------------------------------------------------
 //
-// Re-fetches the page count whenever the version changes (an edit may add or
-// remove pages), and renders each page as an image cache-busted by the version
-// so a format shows up immediately. Rendered at 2× for crisp text on HiDPI
-// displays; CSS scales each page down to the column width.
+// Each page is a PNG from `/documents/{id}/pages/{n}` (WordCraft's own layout +
+// renderer), shown at 1 layout point = 1 CSS px (rendered at 2× for HiDPI, then
+// displayed at half), so the caret/selection geometry the session returns — in
+// layout points — overlays directly.
+//
+// Editing is server-authoritative: a click sends `caret.set {page,x,y}` (the
+// engine hit-tests), a keystroke sends `text.insert` / a caret command, and the
+// returned state (new version + caret/selection geometry) re-renders the page
+// and moves the overlay. Commands run through one serialized queue so rapid
+// keystrokes stay ordered and each uses the latest version. A laid-out page does
+// not reflow, so page width is fixed (the canvas scrolls), as in a word processor.
 
-function PageCanvas({ id, version }: { id: string; version: number }) {
+const RENDER_SCALE = 2;
+
+function CanvasEditor({
+  id,
+  version,
+  selection,
+  onState,
+  onError,
+}: {
+  id: string;
+  version: number;
+  selection?: SelectionGeom;
+  onState: (s: SessionState) => void;
+  onError: (msg: string) => void;
+}) {
   const [info, setInfo] = useState<PageInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The freshest version, updated from every response so queued commands don't
+  // lose the optimistic-concurrency race against each other.
+  const versionRef = useRef(version);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    versionRef.current = version;
+  }, [version]);
 
   useEffect(() => {
     let cancelled = false;
-    setError(null);
     api
       .pageInfo(id)
       .then((i) => {
         if (!cancelled) setInfo(i);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : "Failed to render pages");
+        if (!cancelled) onError(e instanceof ApiError ? e.message : "Failed to render pages");
       });
     return () => {
       cancelled = true;
     };
-  }, [id, version]);
+  }, [id, version, onError]);
 
-  if (error) return <div className="center error">{error}</div>;
+  // Append a command to the serialized queue; always use the latest version.
+  const send = useCallback(
+    (command: string, params: unknown) => {
+      queueRef.current = queueRef.current.then(async () => {
+        try {
+          const state = await api.runEngine(id, command, params, versionRef.current);
+          versionRef.current = state.version;
+          onState(state);
+        } catch (err) {
+          if (err instanceof ApiError && err.isConflict) {
+            const state = await api.openSession(id);
+            versionRef.current = state.version;
+            onState(state);
+            onError("Reloaded after a concurrent edit — try again.");
+          } else {
+            onError(err instanceof ApiError ? err.message : "Edit failed");
+          }
+        }
+      });
+    },
+    [id, onState, onError],
+  );
+
+  // A click maps 1:1 to layout points (the page box is sized in points).
+  function pointAt(e: React.MouseEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function onPagePointerDown(page: number, e: React.MouseEvent) {
+    const { x, y } = pointAt(e);
+    if (e.detail === 3) {
+      send("caret.set", { page, x, y });
+      send("select.paragraph", {});
+    } else if (e.detail === 2) {
+      send("caret.set", { page, x, y });
+      send("select.word", {});
+    } else {
+      send("caret.set", { page, x, y, extend: e.shiftKey });
+    }
+    rootRef.current?.focus();
+  }
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey;
+    const extend = e.shiftKey;
+    const nav: Record<string, string> = {
+      ArrowLeft: "caret.left",
+      ArrowRight: "caret.right",
+      ArrowUp: "caret.up",
+      ArrowDown: "caret.down",
+      Home: "caret.home",
+      End: "caret.end",
+    };
+
+    if (!mod && nav[e.key]) {
+      e.preventDefault();
+      send(nav[e.key], { extend });
+      return;
+    }
+    if (mod && (e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      send(e.key === "Home" ? "caret.docStart" : "caret.docEnd", { extend });
+      return;
+    }
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      send("text.backspace", {});
+      return;
+    }
+    if (e.key === "Delete") {
+      e.preventDefault();
+      send("text.delete", {});
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      send("text.newParagraph", {});
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      send("text.insertTab", {});
+      return;
+    }
+    if (mod && !e.altKey) {
+      const fmt: Record<string, string> = {
+        b: "format.bold",
+        i: "format.italic",
+        u: "format.underline",
+      };
+      const key = e.key.toLowerCase();
+      if (fmt[key]) {
+        e.preventDefault();
+        send(fmt[key], {});
+      } else if (key === "a") {
+        e.preventDefault();
+        send("select.all", {});
+      }
+      // Other mod combos (copy/paste, devtools) pass through to the browser.
+      return;
+    }
+    // A printable character.
+    if (e.key.length === 1 && !mod) {
+      e.preventDefault();
+      send("text.insert", { text: e.key });
+    }
+  }
+
   if (!info) return <div className="center muted">Rendering…</div>;
 
+  const caret = selection?.caret ?? null;
+  const rects = selection?.rects ?? [];
+
   return (
-    <div className="pages">
+    <div
+      className="canvas"
+      ref={rootRef}
+      tabIndex={0}
+      role="textbox"
+      aria-multiline="true"
+      aria-label="Document canvas"
+      onKeyDown={onKeyDown}
+    >
       {Array.from({ length: info.count }, (_, i) => (
-        <img
+        <PagePaper
           key={i}
-          className="page-img"
-          src={api.pageUrl(id, i, version, 2)}
-          alt={`Page ${i + 1} of ${info.count}`}
-          loading="lazy"
+          id={id}
+          page={i}
+          count={info.count}
+          version={version}
+          caret={caret && caret.page === i ? caret : null}
+          rects={rects.filter((r) => r.page === i)}
+          onPointerDown={(e) => onPagePointerDown(i, e)}
         />
       ))}
+    </div>
+  );
+}
+
+// One rendered page plus its caret/selection overlay. The page box is sized to
+// the image's natural size ÷ render scale, so it measures in layout points and
+// the overlay (also in points) lines up without further conversion.
+function PagePaper({
+  id,
+  page,
+  count,
+  version,
+  caret,
+  rects,
+  onPointerDown,
+}: {
+  id: string;
+  page: number;
+  count: number;
+  version: number;
+  caret: CaretRect | null;
+  rects: SelRect[];
+  onPointerDown: (e: React.MouseEvent) => void;
+}) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+
+  return (
+    <div
+      className="paper"
+      style={size ? { width: size.w, height: size.h } : undefined}
+      onMouseDown={onPointerDown}
+    >
+      <img
+        className="paper-img"
+        src={api.pageUrl(id, page, version, RENDER_SCALE)}
+        alt={`Page ${page + 1} of ${count}`}
+        draggable={false}
+        onLoad={(e) =>
+          setSize({
+            w: e.currentTarget.naturalWidth / RENDER_SCALE,
+            h: e.currentTarget.naturalHeight / RENDER_SCALE,
+          })
+        }
+      />
+      {rects.map((r, k) => (
+        <div
+          key={k}
+          className="sel-rect"
+          style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
+        />
+      ))}
+      {caret && (
+        <div
+          className="caret"
+          style={{
+            left: caret.x,
+            top: caret.top,
+            width: Math.max(caret.width, 1.5),
+            height: caret.height,
+          }}
+        />
+      )}
     </div>
   );
 }

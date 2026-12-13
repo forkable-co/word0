@@ -57,11 +57,16 @@ async fn ensure_handle(
 /// The document state returned by open/run, as JSON.
 fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
     let (text, paragraphs, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
+    // Caret/selection geometry so the canvas can draw its overlay: the caret
+    // moves (caret.set, arrows) are pure commands against this live session, so
+    // its selection — and hence this geometry — persists across requests.
+    let selection = handle.ctx.geometry().map_err(map_cmd_err)?;
     let mut body = json!({
         "version": handle.version.load(Ordering::SeqCst),
         "text": text,
         "paragraphs": paragraphs,
         "words": words,
+        "selection": selection,
     });
     if let Some(r) = result {
         body["result"] = r;

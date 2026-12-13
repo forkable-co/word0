@@ -18,6 +18,26 @@ export type CommandMeta = components["schemas"]["CommandMetaDoc"];
 export type CommandResult = components["schemas"]["CommandResult"];
 export type PageInfo = components["schemas"]["PageInfo"];
 
+/** A document position: story, paragraph path, and character offset. Opaque to
+ *  the client — read from the server and passed straight back. */
+export type Pos = { story: unknown; path: number[]; off: number };
+
+/** The caret rectangle in layout points (the same space as the `/pages`
+ *  rasters, before the client's render scale is applied). */
+export type CaretRect = { page: number; x: number; top: number; height: number; width: number };
+
+/** One selection-highlight rectangle, tagged with its page, in layout points. */
+export type SelRect = { page: number; x: number; y: number; w: number; h: number };
+
+/** Caret/selection geometry for the live session, driving the canvas overlay. */
+export type SelectionGeom = {
+  anchor: Pos;
+  focus: Pos;
+  collapsed: boolean;
+  caret: CaretRect | null;
+  rects: SelRect[];
+};
+
 /** State of a live editing session, as returned by `session/open` and
  *  `session/run`. These endpoints return an untyped JSON body on the server
  *  (`Json<Value>`), so the shape is declared here rather than generated. */
@@ -26,6 +46,8 @@ export type SessionState = {
   text: string;
   paragraphs: number;
   words: number;
+  /** Caret/selection geometry for the canvas overlay. */
+  selection?: SelectionGeom;
   /** The command's own return value, present on `run`. */
   result?: unknown;
 };
