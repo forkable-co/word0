@@ -443,6 +443,50 @@
           }
         }
       }
+    },
+    "/v1/documents/{id}/pdf": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/pdf` — the document laid out and rendered to PDF, if\nthe caller may view it. This is the first \"rendered\" view of a document (the\nSPA otherwise shows plain text); it is read-only. 404 both when it does not\nexist and when the caller may not view it, matching `get_one`.",
+        "operationId": "get_pdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document rendered to PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not viewable by the caller"
+          },
+          "500": {
+            "description": "The document could not be rendered"
+          }
+        }
+      }
     }
   },
   "components": {

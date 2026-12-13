@@ -30,6 +30,7 @@ zero-command = { path = "../0-libs/crates/zero-command" }
 wordcraft-doc = { path = "../wordcraft/crates/doc" }
 wordcraft-docx = { path = "../wordcraft/crates/docx" }
 wordcraft-engine = { path = "../wordcraft/crates/engine" }
+wordcraft-pdf = { path = "../wordcraft/crates/pdf" }
 
 # --- Third-party (versions aligned with 0-libs) ---------------------------------
 axum = "0.8"

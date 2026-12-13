@@ -72,6 +72,7 @@ pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>, web_dist
             post(documents::create).get(documents::list),
         )
         .route("/v1/documents/{id}", get(documents::get_one))
+        .route("/v1/documents/{id}/pdf", get(documents::get_pdf))
         .route(
             "/v1/documents/{id}/grants",
             post(documents::add_grant).delete(documents::remove_grant),

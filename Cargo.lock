@@ -4583,6 +4583,7 @@ dependencies = [
  "wordcraft-doc",
  "wordcraft-docx",
  "wordcraft-engine",
+ "wordcraft-pdf",
  "zero-auth",
  "zero-authz",
  "zero-command",
