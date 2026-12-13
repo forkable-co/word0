@@ -15,6 +15,7 @@ mod authz;
 mod commands;
 mod config;
 mod error;
+mod live;
 mod openapi;
 mod routes;
 
@@ -53,8 +54,26 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("running migrations")?;
 
+    // Live editing sessions, with a sweeper that evicts idle ones (writes already
+    // persist, so eviction is lossless).
+    let live = live::LiveStore::new();
+    {
+        let live = live.clone();
+        tokio::spawn(async move {
+            let ttl = std::time::Duration::from_secs(900);
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                tick.tick().await;
+                let n = live.sweep(ttl);
+                if n > 0 {
+                    tracing::debug!("swept {n} idle editing session(s)");
+                }
+            }
+        });
+    }
+
     let sessions = routes::session_layer(cfg.secure_cookies);
-    let app = routes::router(pool, sessions, &cfg.web_dist);
+    let app = routes::router(pool, live, sessions, &cfg.web_dist);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
         .await

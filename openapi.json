@@ -487,6 +487,99 @@
           }
         }
       }
+    },
+    "/v1/documents/{id}/session/close": {
+      "post": {
+        "tags": [
+          "editing"
+        ],
+        "summary": "`POST /v1/documents/{id}/session/close` — drop the live session (its last\nwrite is already persisted). Idempotent.",
+        "operationId": "close",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session closed (or was not open)"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/session/open": {
+      "post": {
+        "tags": [
+          "editing"
+        ],
+        "summary": "`POST /v1/documents/{id}/session/open` — start or rejoin a live editing session.",
+        "operationId": "open",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live session state: version, text, counts"
+          },
+          "404": {
+            "description": "Not found or not viewable"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/session/run": {
+      "post": {
+        "tags": [
+          "editing"
+        ],
+        "summary": "`POST /v1/documents/{id}/session/run` — run a command against the live session.",
+        "operationId": "run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated state: version, result, text, counts"
+          },
+          "400": {
+            "description": "Unknown command or invalid parameters"
+          },
+          "403": {
+            "description": "A writing command but caller lacks edit"
+          },
+          "404": {
+            "description": "Document not found or not viewable"
+          },
+          "409": {
+            "description": "Concurrent write; session dropped, reopen"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -759,6 +852,10 @@
     {
       "name": "commands",
       "description": "Document-editing command catalog and execution"
+    },
+    {
+      "name": "editing",
+      "description": "Live per-document editing sessions (caret/selection persist)"
     },
     {
       "name": "engine",

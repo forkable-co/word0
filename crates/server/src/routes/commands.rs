@@ -182,7 +182,7 @@ pub async fn run_command(
     Ok(Json(json!({ "version": version, "result": result })))
 }
 
-fn map_cmd_err(e: CommandError) -> AppError {
+pub(crate) fn map_cmd_err(e: CommandError) -> AppError {
     match e {
         CommandError::Unknown(_) => AppError::BadRequest("unknown command"),
         CommandError::BadParams(_) => AppError::BadRequest("invalid command parameters"),
