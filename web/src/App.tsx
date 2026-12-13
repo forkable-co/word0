@@ -389,11 +389,20 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
 // Editing is server-authoritative: a click sends `caret.set {page,x,y}` (the
 // engine hit-tests), a keystroke sends `text.insert` / a caret command, and the
 // returned state (new version + caret/selection geometry) re-renders the page
-// and moves the overlay. Commands run through one serialized queue so rapid
-// keystrokes stay ordered and each uses the latest version. A laid-out page does
-// not reflow, so page width is fixed (the canvas scrolls), as in a word processor.
+// and moves the overlay. A laid-out page does not reflow, so page width is fixed
+// (the canvas scrolls), as in a word processor.
+//
+// Commands run through one serialized queue (`queue`/`pump`) so they stay ordered
+// and each uses the latest version. The queue also *coalesces* to cut round-trips
+// on the per-keystroke, server-authoritative path: consecutive typed characters
+// merge into one pending `text.insert`, and a drag's stream of extend points
+// collapses to the latest — so fast typing or a quick drag becomes a couple of
+// requests, not dozens, while order is always preserved (merges touch only the
+// pending tail; everything else is appended).
 
 const RENDER_SCALE = 2;
+
+type QueuedCmd = { command: string; params: Record<string, unknown> };
 
 function CanvasEditor({
   id,
@@ -413,7 +422,9 @@ function CanvasEditor({
   // The freshest version, updated from every response so queued commands don't
   // lose the optimistic-concurrency race against each other.
   const versionRef = useRef(version);
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const queue = useRef<QueuedCmd[]>([]);
+  const running = useRef(false);
+  const dragging = useRef(false);
 
   useEffect(() => {
     versionRef.current = version;
@@ -434,47 +445,130 @@ function CanvasEditor({
     };
   }, [id, version, onError]);
 
-  // Append a command to the serialized queue; always use the latest version.
-  const send = useCallback(
-    (command: string, params: unknown) => {
-      queueRef.current = queueRef.current.then(async () => {
-        try {
-          const state = await api.runEngine(id, command, params, versionRef.current);
-          versionRef.current = state.version;
-          onState(state);
-        } catch (err) {
-          if (err instanceof ApiError && err.isConflict) {
-            const state = await api.openSession(id);
-            versionRef.current = state.version;
-            onState(state);
-            onError("Reloaded after a concurrent edit — try again.");
-          } else {
-            onError(err instanceof ApiError ? err.message : "Edit failed");
+  // Drain the queue one command at a time; the running command is shifted off, so
+  // everything left in `queue` is pending and safe to coalesce into.
+  const pump = useCallback(() => {
+    if (running.current) return;
+    const next = queue.current.shift();
+    if (!next) return;
+    running.current = true;
+    api
+      .runEngine(id, next.command, next.params, versionRef.current)
+      .then((state) => {
+        versionRef.current = state.version;
+        onState(state);
+      })
+      .catch(async (err) => {
+        if (err instanceof ApiError && err.isConflict) {
+          queue.current = []; // queued commands assumed a version that's gone
+          try {
+            const s = await api.openSession(id);
+            versionRef.current = s.version;
+            onState(s);
+          } catch {
+            /* surfaced below */
           }
+          onError("Reloaded after a concurrent edit — try again.");
+        } else {
+          onError(err instanceof ApiError ? err.message : "Edit failed");
         }
+      })
+      .finally(() => {
+        running.current = false;
+        pump();
       });
+  }, [id, onState, onError]);
+
+  const enqueue = useCallback(
+    (command: string, params: Record<string, unknown> = {}) => {
+      queue.current.push({ command, params });
+      pump();
     },
-    [id, onState, onError],
+    [pump],
   );
 
-  // A click maps 1:1 to layout points (the page box is sized in points).
-  function pointAt(e: React.MouseEvent) {
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  // Typed text: merge into a pending `text.insert` at the tail if there is one.
+  const typeText = useCallback(
+    (ch: string) => {
+      const q = queue.current;
+      const tail = q[q.length - 1];
+      if (tail && tail.command === "text.insert") {
+        tail.params = { text: String(tail.params.text ?? "") + ch };
+      } else {
+        q.push({ command: "text.insert", params: { text: ch } });
+      }
+      pump();
+    },
+    [pump],
+  );
+
+  // Drag extend: replace a pending extend's target with the latest point.
+  const extendTo = useCallback(
+    (page: number, x: number, y: number) => {
+      const q = queue.current;
+      const tail = q[q.length - 1];
+      if (tail && tail.command === "caret.set" && tail.params.extend === true) {
+        tail.params = { page, x, y, extend: true };
+      } else {
+        q.push({ command: "caret.set", params: { page, x, y, extend: true } });
+      }
+      pump();
+    },
+    [pump],
+  );
+
+  // Find the page under a client point and the point within it, in layout points
+  // (the page box is sized so 1 point = 1 CSS px). `elementFromPoint` keeps this
+  // correct during a captured drag, even when the cursor leaves the page.
+  function pointFromClient(clientX: number, clientY: number) {
+    const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+    const paper = el?.closest<HTMLElement>(".paper");
+    if (!paper || paper.dataset.page === undefined) return null;
+    const rect = paper.getBoundingClientRect();
+    return {
+      page: Number(paper.dataset.page),
+      x: Math.min(Math.max(clientX - rect.left, 0), rect.width),
+      y: Math.min(Math.max(clientY - rect.top, 0), rect.height),
+    };
   }
 
-  function onPagePointerDown(page: number, e: React.MouseEvent) {
-    const { x, y } = pointAt(e);
-    if (e.detail === 3) {
-      send("caret.set", { page, x, y });
-      send("select.paragraph", {});
-    } else if (e.detail === 2) {
-      send("caret.set", { page, x, y });
-      send("select.word", {});
-    } else {
-      send("caret.set", { page, x, y, extend: e.shiftKey });
-    }
+  function onPointerDown(e: React.PointerEvent) {
+    const pt = pointFromClient(e.clientX, e.clientY);
+    if (!pt) return;
     rootRef.current?.focus();
+    if (e.detail >= 3) {
+      enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
+      enqueue("select.paragraph", {});
+      return;
+    }
+    if (e.detail === 2) {
+      enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
+      enqueue("select.word", {});
+      return;
+    }
+    enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y, extend: e.shiftKey });
+    dragging.current = true;
+    try {
+      rootRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is best-effort */
+    }
+  }
+
+  function onPointerMove(e: React.PointerEvent) {
+    if (!dragging.current) return;
+    const pt = pointFromClient(e.clientX, e.clientY);
+    if (pt) extendTo(pt.page, pt.x, pt.y);
+  }
+
+  function onPointerUp(e: React.PointerEvent) {
+    if (!dragging.current) return;
+    dragging.current = false;
+    try {
+      rootRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -491,32 +585,32 @@ function CanvasEditor({
 
     if (!mod && nav[e.key]) {
       e.preventDefault();
-      send(nav[e.key], { extend });
+      enqueue(nav[e.key], { extend });
       return;
     }
     if (mod && (e.key === "Home" || e.key === "End")) {
       e.preventDefault();
-      send(e.key === "Home" ? "caret.docStart" : "caret.docEnd", { extend });
+      enqueue(e.key === "Home" ? "caret.docStart" : "caret.docEnd", { extend });
       return;
     }
     if (e.key === "Backspace") {
       e.preventDefault();
-      send("text.backspace", {});
+      enqueue("text.backspace");
       return;
     }
     if (e.key === "Delete") {
       e.preventDefault();
-      send("text.delete", {});
+      enqueue("text.delete");
       return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      send("text.newParagraph", {});
+      enqueue("text.newParagraph");
       return;
     }
     if (e.key === "Tab") {
       e.preventDefault();
-      send("text.insertTab", {});
+      enqueue("text.insertTab");
       return;
     }
     if (mod && !e.altKey) {
@@ -528,18 +622,18 @@ function CanvasEditor({
       const key = e.key.toLowerCase();
       if (fmt[key]) {
         e.preventDefault();
-        send(fmt[key], {});
+        enqueue(fmt[key]);
       } else if (key === "a") {
         e.preventDefault();
-        send("select.all", {});
+        enqueue("select.all");
       }
       // Other mod combos (copy/paste, devtools) pass through to the browser.
       return;
     }
-    // A printable character.
+    // A printable character — coalesced into a pending insert when typing fast.
     if (e.key.length === 1 && !mod) {
       e.preventDefault();
-      send("text.insert", { text: e.key });
+      typeText(e.key);
     }
   }
 
@@ -557,6 +651,9 @@ function CanvasEditor({
       aria-multiline="true"
       aria-label="Document canvas"
       onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
     >
       {Array.from({ length: info.count }, (_, i) => (
         <PagePaper
@@ -567,7 +664,6 @@ function CanvasEditor({
           version={version}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
-          onPointerDown={(e) => onPagePointerDown(i, e)}
         />
       ))}
     </div>
@@ -576,7 +672,9 @@ function CanvasEditor({
 
 // One rendered page plus its caret/selection overlay. The page box is sized to
 // the image's natural size ÷ render scale, so it measures in layout points and
-// the overlay (also in points) lines up without further conversion.
+// the overlay (also in points) lines up without further conversion. Pointer
+// handling lives on the parent canvas; `data-page` lets it map a cursor to this
+// page via `elementFromPoint`.
 function PagePaper({
   id,
   page,
@@ -584,7 +682,6 @@ function PagePaper({
   version,
   caret,
   rects,
-  onPointerDown,
 }: {
   id: string;
   page: number;
@@ -592,15 +689,14 @@ function PagePaper({
   version: number;
   caret: CaretRect | null;
   rects: SelRect[];
-  onPointerDown: (e: React.MouseEvent) => void;
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
   return (
     <div
       className="paper"
+      data-page={page}
       style={size ? { width: size.w, height: size.h } : undefined}
-      onMouseDown={onPointerDown}
     >
       <img
         className="paper-img"
