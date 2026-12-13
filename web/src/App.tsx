@@ -124,13 +124,13 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
 function Workspace({ user, onLogout }: { user: AuthResponse; onLogout: () => void }) {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       setDocs(await api.listDocuments());
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load documents");
+      setListError(err instanceof ApiError ? err.message : "Failed to load documents");
     }
   }, []);
 
@@ -144,47 +144,19 @@ function Workspace({ user, onLogout }: { user: AuthResponse; onLogout: () => voi
   }
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <header className="side-head">
-          <strong>Documents</strong>
-          <button className="link" onClick={logout}>
-            Log out
-          </button>
-        </header>
-        <Uploader
-          onCreated={async (id) => {
-            await refresh();
-            setSelected(id);
-          }}
-          onError={setError}
-        />
-        {error && <p className="error">{error}</p>}
-        <ul className="doc-list">
-          {docs.map((d) => (
-            <li
-              key={d.id}
-              className={d.id === selected ? "on" : ""}
-              onClick={() => setSelected(d.id)}
-            >
-              <span className="title">{d.title || "Untitled"}</span>
-              <span className="meta">
-                {d.word_count} words · v{d.version}
-              </span>
-            </li>
-          ))}
-          {docs.length === 0 && <li className="muted empty">No documents yet — upload a .docx.</li>}
-        </ul>
-        <footer className="tenant muted">tenant {user.tenant_id.slice(0, 8)}…</footer>
-      </aside>
-      <main className="main">
-        {selected ? (
-          <DocumentView key={selected} id={selected} onChanged={refresh} />
-        ) : (
-          <div className="center muted">Select or upload a document.</div>
-        )}
-      </main>
-    </div>
+    <Editor
+      user={user}
+      docs={docs}
+      selectedId={selected}
+      onSelect={setSelected}
+      onUpload={async (id) => {
+        await refresh();
+        setSelected(id);
+      }}
+      onLogout={logout}
+      refresh={refresh}
+      listError={listError}
+    />
   );
 }
 
@@ -237,7 +209,30 @@ function Uploader({
 // edit bumps the version, which re-fetches the page images, so formatting shows
 // on the page. Text and PDF views remain as alternates.
 
-function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) {
+// The whole editor window, laid out like WordCraft: a title bar (quick-access
+// undo/redo, the document title, the account), the ribbon (tabs + groups), the
+// body split into a left navigation pane (the tenant's documents) and the
+// document area, and a status bar. Styled with the forkable design tokens.
+function Editor({
+  user,
+  docs,
+  selectedId,
+  onSelect,
+  onUpload,
+  onLogout,
+  refresh,
+  listError,
+}: {
+  user: AuthResponse;
+  docs: DocumentSummary[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onUpload: (id: string) => void;
+  onLogout: () => void;
+  refresh: () => void;
+  listError: string | null;
+}) {
+  const id = selectedId;
   const [doc, setDoc] = useState<SessionState | null>(null);
   const [commands, setCommands] = useState<EngineCommand[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -246,13 +241,17 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"pages" | "text" | "pdf">("pages");
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
-  // Guards against a stale async open landing after the user switched docs.
-  const liveId = useRef(id);
 
+  // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
-    liveId.current = id;
+    if (!id) {
+      setDoc(null);
+      return;
+    }
     let cancelled = false;
     setError(null);
+    setNotice(null);
+    setFindMode(null);
     setDoc(null);
     (async () => {
       try {
@@ -262,25 +261,22 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         const cmds = await api.engineCommands(id);
         if (!cancelled) setCommands(cmds);
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof ApiError ? err.message : "Failed to open document");
-        }
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to open document");
       }
     })();
     return () => {
       cancelled = true;
-      // Best-effort: release the server-side session (last write already saved).
       void api.closeSession(id).catch(() => {});
     };
   }, [id]);
 
   // Run one engine command against the live session, folding the returned state
   // back in. A lost optimistic-concurrency race (409) reopens the session. Used
-  // by the ribbon and composer; the canvas has its own serialized queue for
-  // rapid keystrokes (see CanvasEditor).
+  // by the ribbon, title-bar actions and composer; the canvas has its own
+  // serialized queue for rapid keystrokes (see CanvasEditor).
   const run = useCallback(
     async (command: string, params: unknown, label?: string): Promise<SessionState | null> => {
-      if (!doc) return null;
+      if (!id || !doc) return null;
       setBusy(true);
       setNotice(null);
       setError(null);
@@ -288,7 +284,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         const state = await api.runEngine(id, command, params, doc.version);
         setDoc(state);
         if (label) setNotice(`${label} — v${state.version}.`);
-        onChanged();
+        refresh();
         return state;
       } catch (err) {
         if (err instanceof ApiError && err.isConflict) {
@@ -306,11 +302,10 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         setBusy(false);
       }
     },
-    [doc, id, onChanged],
+    [doc, id, refresh],
   );
 
-  // The canvas edits rapidly; it updates doc directly and surfaces its own
-  // errors, bypassing the per-command notice.
+  // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
   const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
 
   async function insertText(e: React.FormEvent) {
@@ -321,60 +316,68 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
     await run("text.insert", { text }, "Inserted at cursor");
   }
 
-  if (error && !doc) return <div className="center error">{error}</div>;
-  if (!doc) return <div className="center muted">Opening…</div>;
+  const title = docs.find((d) => d.id === id)?.title || (id ? "Untitled" : "No document open");
 
   return (
-    <div className="doc">
-      <Ribbon
-        commands={commands}
-        busy={busy}
-        onRun={(cmd, params) => {
-          void run(cmd.id, params, cmd.label);
-        }}
-      />
-      <header className="doc-head">
-        <div className="counts muted">
-          {doc.paragraphs} paragraphs · {doc.words} words · <strong>v{doc.version}</strong>
-        </div>
-        <div className="doc-actions">
+    <div className="win">
+      {/* Title bar: quick-access actions · document title · account */}
+      <div className="titlebar">
+        <div className="qat">
           <button
-            className="tool-btn"
+            className="qat-btn"
             title="Undo (Ctrl/Cmd+Z)"
-            disabled={busy}
+            disabled={!doc || busy}
             onClick={() => run("edit.undo", {})}
           >
-            ↶ Undo
+            ↶
           </button>
           <button
-            className="tool-btn"
+            className="qat-btn"
             title="Redo (Ctrl/Cmd+Shift+Z)"
-            disabled={busy}
+            disabled={!doc || busy}
             onClick={() => run("edit.redo", {})}
           >
-            ↷ Redo
+            ↷
           </button>
+        </div>
+        <div className="doc-title">
+          <span className="doc-title-name">{title}</span>
+          {doc && (
+            <span className="doc-title-state">{busy ? "· Saving…" : `· Saved · v${doc.version}`}</span>
+          )}
+        </div>
+        <div className="account">
           <button
-            className="tool-btn"
+            className="pill"
             title="Find and replace (Ctrl/Cmd+F)"
+            disabled={!doc}
             onClick={() => setFindMode((m) => (m ? null : "find"))}
           >
-            🔍 Find
+            Find
+          </button>
+          <span className="tenant-chip" title={`tenant ${user.tenant_id}`}>
+            {user.tenant_id.slice(0, 2).toUpperCase()}
+          </span>
+          <button className="link" onClick={onLogout}>
+            Log out
           </button>
         </div>
-        <div className="view-toggle">
-          <button className={view === "pages" ? "on" : ""} onClick={() => setView("pages")}>
-            Pages
-          </button>
-          <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>
-            Text
-          </button>
-          <button className={view === "pdf" ? "on" : ""} onClick={() => setView("pdf")}>
-            PDF
-          </button>
-        </div>
-      </header>
-      {findMode && (
+      </div>
+
+      {/* Ribbon: tabs + groups (or a placeholder before a document is open) */}
+      {id && commands.length > 0 ? (
+        <Ribbon
+          commands={commands}
+          busy={busy}
+          onRun={(cmd, params) => {
+            void run(cmd.id, params, cmd.label);
+          }}
+        />
+      ) : (
+        <div className="ribbon ribbon-placeholder" aria-hidden />
+      )}
+
+      {findMode && doc && (
         <FindReplace
           mode={findMode}
           setMode={setFindMode}
@@ -382,36 +385,95 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
           onClose={() => setFindMode(null)}
         />
       )}
-      {view === "pages" ? (
-        <CanvasEditor
-          id={id}
-          version={doc.version}
-          selection={doc.selection}
-          onState={onCanvasState}
-          onError={setError}
-          onOpenFind={setFindMode}
-        />
-      ) : view === "text" ? (
-        <pre className="doc-text">{doc.text || "(empty document)"}</pre>
-      ) : (
-        <iframe
-          className="doc-pdf"
-          title="Rendered document"
-          src={api.pdfUrl(id, doc.version)}
-        />
-      )}
-      <form className="composer" onSubmit={insertText}>
-        <input
-          placeholder="Type to insert at the cursor…"
-          value={insert}
-          onChange={(e) => setInsert(e.target.value)}
-        />
-        <button type="submit" className="primary" disabled={busy || !insert.trim()}>
-          {busy ? "…" : "Insert"}
-        </button>
-      </form>
-      {notice && <p className="notice">{notice}</p>}
-      {error && <p className="error">{error}</p>}
+
+      {/* Body: navigation pane | document area */}
+      <div className="win-body">
+        <aside className="navpane">
+          <div className="navpane-head">
+            <strong>Documents</strong>
+            <Uploader onCreated={onUpload} onError={setError} />
+          </div>
+          {listError && <p className="error">{listError}</p>}
+          <ul className="doc-list">
+            {docs.map((d) => (
+              <li
+                key={d.id}
+                className={d.id === id ? "on" : ""}
+                onClick={() => onSelect(d.id)}
+              >
+                <span className="title">{d.title || "Untitled"}</span>
+                <span className="meta">
+                  {d.word_count} words · v{d.version}
+                </span>
+              </li>
+            ))}
+            {docs.length === 0 && (
+              <li className="muted empty">No documents yet — upload a .docx.</li>
+            )}
+          </ul>
+        </aside>
+
+        <main className="doc-area">
+          {!id ? (
+            <div className="center muted">Select a document, or upload a .docx to begin.</div>
+          ) : error && !doc ? (
+            <div className="center error">{error}</div>
+          ) : !doc ? (
+            <div className="center muted">Opening…</div>
+          ) : (
+            <>
+              {view === "pages" ? (
+                <CanvasEditor
+                  id={id}
+                  version={doc.version}
+                  selection={doc.selection}
+                  onState={onCanvasState}
+                  onError={setError}
+                  onOpenFind={setFindMode}
+                />
+              ) : view === "text" ? (
+                <pre className="doc-text">{doc.text || "(empty document)"}</pre>
+              ) : (
+                <iframe className="doc-pdf" title="Rendered document" src={api.pdfUrl(id, doc.version)} />
+              )}
+              <form className="composer" onSubmit={insertText}>
+                <input
+                  placeholder="Type to insert at the cursor…"
+                  value={insert}
+                  onChange={(e) => setInsert(e.target.value)}
+                />
+                <button type="submit" className="primary" disabled={busy || !insert.trim()}>
+                  {busy ? "…" : "Insert"}
+                </button>
+              </form>
+              {notice && <p className="notice">{notice}</p>}
+              {error && <p className="error">{error}</p>}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Status bar */}
+      <div className="statusbar">
+        <div className="status-left">
+          {doc
+            ? `${doc.paragraphs} paragraph${doc.paragraphs === 1 ? "" : "s"} · ${doc.words} word${doc.words === 1 ? "" : "s"} · v${doc.version}`
+            : "Ready"}
+        </div>
+        <div className="status-right">
+          <div className="view-toggle" title="Document view">
+            <button className={view === "pages" ? "on" : ""} onClick={() => setView("pages")}>
+              Pages
+            </button>
+            <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>
+              Text
+            </button>
+            <button className={view === "pdf" ? "on" : ""} onClick={() => setView("pdf")}>
+              PDF
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

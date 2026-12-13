@@ -1,0 +1,150 @@
+/* Vendored from forkable-co/0-ui packages/tokens/tokens.css (the @0/tokens
+ * design-token contract). The private @0/tokens npm package can't be installed
+ * in this environment, so the token layer is copied here verbatim; keep in sync
+ * with 0-ui upstream. Source: ~/projects/0-ui/packages/tokens/tokens.css */
+
+/*! @0/tokens — the 0 suite design-token contract.
+ *
+ * One file of CSS custom properties, with light defaults and dark applied two
+ * ways: automatically with the OS setting, and manually via a `data-theme`
+ * attribute (for apps with a theme switcher). Import it once, high in your
+ * cascade, then reskin by overriding the BRAND group in your own `:root`
+ * afterwards.
+ *
+ * Theme control:
+ *   (default)                → light; dark when the OS prefers dark
+ *   <html data-theme="dark">  → dark, regardless of OS
+ *   <html data-theme="light"> → light, regardless of OS
+ *
+ * Framework-agnostic: works in a React app, a server-rendered page, or plain
+ * HTML. Values are the 0 suite's default green skin; see README.
+ */
+
+:root {
+  /* ── Brand — override these per app ──────────────────────────────────────
+     Most apps only need to touch this group to feel like their own product. */
+  --accent: #1f6f54;          /* primary brand colour / fills */
+  --accent-hover: #1a5f48;    /* hovered/pressed accent */
+  --accent-weak: #e8f1ec;     /* tinted accent background (pills, highlights) */
+  --accent-ink: #14543f;      /* accent-coloured text on a plain surface */
+  --on-accent: #ffffff;       /* text & icons sitting ON an --accent fill */
+  --ring: rgba(31, 111, 84, 0.28); /* focus ring (derive from --accent) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* ── Surfaces & text (substrate — usually leave as-is) ─────────────────── */
+  --bg: #f5f6f4;              /* app background, behind surfaces */
+  --surface: #ffffff;         /* cards, panels, menus */
+  --surface-2: #fbfbf9;       /* subtle raised/alt surface */
+  --surface-3: #f1f2ef;       /* hover/selected row fill */
+  --ink: #16211c;             /* primary text */
+  --muted: #5f6b63;           /* secondary text */
+  --faint: #8b948c;           /* tertiary text, placeholders */
+  --line: #e7e9e4;            /* hairline borders */
+  --line-strong: #d7dad3;     /* input/control borders */
+
+  /* ── Semantic feedback ──────────────────────────────────────────────────── */
+  --danger: #b4392b;
+  --danger-weak: #fbecea;
+  --warn: #9a6b12;
+  --success: #15803d;         /* positive/healthy state (pairs with --danger) */
+  --success-weak: #e9f7ef;    /* tinted success background (ok pills, banners) */
+
+  /* ── Status & priority — meaning-fixed; re-tune only with care ───────────
+     neutral = not started, active = in progress, done = complete.
+     low → urgent for priority. Kept legible as small dots in both themes. */
+  --status-neutral: #64748b;
+  --status-active: #2b86d6;
+  --status-done: #1f9d6b;
+  --prio-low: #64748b;
+  --prio-medium: #2b86d6;
+  --prio-high: #cf8a1a;
+  --prio-urgent: #d6456f;
+
+  /* ── Elevation ──────────────────────────────────────────────────────────── */
+  --shadow-xs: 0 1px 1px rgba(20, 30, 25, 0.04);
+  --shadow-sm: 0 1px 2px rgba(20, 30, 25, 0.05), 0 2px 6px rgba(20, 30, 25, 0.04);
+  --shadow-md: 0 6px 20px rgba(20, 30, 25, 0.09), 0 1px 3px rgba(20, 30, 25, 0.05);
+  --shadow-lg: 0 16px 40px rgba(20, 30, 25, 0.14), 0 2px 8px rgba(20, 30, 25, 0.06);
+
+  /* ── Radius (theme-independent) ─────────────────────────────────────────── */
+  --r-sm: 7px;
+  --r: 10px;
+  --r-lg: 14px;
+}
+
+/* ── Dark theme ──────────────────────────────────────────────────────────────
+ * The block appears twice on purpose: once gated by the OS preference (with a
+ * data-theme="light" opt-out), once by an explicit data-theme="dark". Plain CSS
+ * cannot share one declaration block across an at-rule boundary; the two are
+ * kept byte-for-byte identical by scripts/check-tokens.mjs. Edit BOTH. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --accent: #5ac79e;
+    --accent-hover: #6fd1ab;
+    --accent-weak: #17271f;
+    --accent-ink: #9fe6c9;
+    --on-accent: #0e1310;
+    --ring: rgba(90, 199, 158, 0.3);
+    --bg: #0e1310;
+    --surface: #161c18;
+    --surface-2: #131815;
+    --surface-3: #1d241f;
+    --ink: #e9ede9;
+    --muted: #9ba69d;
+    --faint: #717b73;
+    --line: #262d27;
+    --line-strong: #323a33;
+    --danger: #e0695b;
+    --danger-weak: #2a1a18;
+    --warn: #d8a43e;
+    --success: #56d98a;
+    --success-weak: #12271a;
+    --status-neutral: #8794a6;
+    --status-active: #4f9fe6;
+    --status-done: #3fc492;
+    --prio-low: #8794a6;
+    --prio-medium: #4f9fe6;
+    --prio-high: #e0a63e;
+    --prio-urgent: #e9728f;
+    --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.25);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 6px 22px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 16px 42px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  }
+}
+[data-theme="dark"] {
+  --accent: #5ac79e;
+  --accent-hover: #6fd1ab;
+  --accent-weak: #17271f;
+  --accent-ink: #9fe6c9;
+  --on-accent: #0e1310;
+  --ring: rgba(90, 199, 158, 0.3);
+  --bg: #0e1310;
+  --surface: #161c18;
+  --surface-2: #131815;
+  --surface-3: #1d241f;
+  --ink: #e9ede9;
+  --muted: #9ba69d;
+  --faint: #717b73;
+  --line: #262d27;
+  --line-strong: #323a33;
+  --danger: #e0695b;
+  --danger-weak: #2a1a18;
+  --warn: #d8a43e;
+  --success: #56d98a;
+  --success-weak: #12271a;
+  --status-neutral: #8794a6;
+  --status-active: #4f9fe6;
+  --status-done: #3fc492;
+  --prio-low: #8794a6;
+  --prio-medium: #4f9fe6;
+  --prio-high: #e0a63e;
+  --prio-urgent: #e9728f;
+  --shadow-xs: 0 1px 1px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 6px 22px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 16px 42px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
