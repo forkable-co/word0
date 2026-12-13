@@ -6,10 +6,32 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FormatState } from "./api";
+import type { EngineCommand, FormatState } from "./api";
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
+
+// Registry-sourced enrichment for the (curated) ribbon buttons: labels/shortcuts
+// from the engine catalog and the live disabled set. The layout stays curated;
+// only this volatile truth comes from the engine so it can't drift.
+export type RibbonEnrich = {
+  cmdMeta: Map<string, EngineCommand>;
+  disabledCommands: Set<string>;
+};
+
+// A button's tooltip (label + the engine's shortcut, if any) and whether the
+// engine currently disables it.
+function enrichButton(
+  enrich: RibbonEnrich,
+  id: string,
+  label: string,
+): { title: string; disabledByEngine: boolean } {
+  const shortcut = enrich.cmdMeta.get(id)?.shortcut;
+  return {
+    title: shortcut ? `${label} (${shortcut})` : label,
+    disabledByEngine: enrich.disabledCommands.has(id),
+  };
+}
 
 // A small dropdown-menu controller: open state, refs for the trigger button and
 // the menu panel, and close-on-outside-click / close-on-Escape. The menu panel
@@ -85,6 +107,8 @@ export function Ribbon({
   onOpenBackstage,
   onOpenFind,
   format,
+  cmdMeta,
+  disabledCommands,
   busy,
 }: {
   /** Run an engine command by id. */
@@ -95,8 +119,13 @@ export function Ribbon({
   onOpenFind: (mode: "find" | "replace") => void;
   /** Active formatting at the caret, for the Home toolbar's live state. */
   format?: FormatState;
+  /** Engine command catalog (labels/shortcuts) keyed by id. */
+  cmdMeta: Map<string, EngineCommand>;
+  /** Ids the engine reports disabled right now, for live grey-out. */
+  disabledCommands: Set<string>;
   busy: boolean;
 }) {
+  const enrich: RibbonEnrich = { cmdMeta, disabledCommands };
   const [activeTab, setActiveTab] = useState("Home");
   const current = TAB_NAMES.includes(activeTab) ? activeTab : "Home";
   const curated = RIBBON_LAYOUT.find((t) => t.name === current);
@@ -121,14 +150,20 @@ export function Ribbon({
       </nav>
 
       {current === "Home" ? (
-        <FormatBar format={format} busy={busy} onCommand={onCommand} onOpenFind={onOpenFind} />
+        <FormatBar format={format} busy={busy} enrich={enrich} onCommand={onCommand} onOpenFind={onOpenFind} />
       ) : curated ? (
         <div className="ribbon-groups" role="tabpanel" aria-label={`${current} commands`}>
           {curated.groups.map((g) => (
             <div className="ribbon-group" key={g.name}>
               <div className="ribbon-buttons">
                 {g.items.map((item) => (
-                  <RibbonButtonView key={item.command + item.label} item={item} busy={busy} onCommand={onCommand} />
+                  <RibbonButtonView
+                    key={item.command + item.label}
+                    item={item}
+                    busy={busy}
+                    enrich={enrich}
+                    onCommand={onCommand}
+                  />
                 ))}
               </div>
               <div className="ribbon-group-name">{g.name}</div>
@@ -143,15 +178,21 @@ export function Ribbon({
 function RibbonButtonView({
   item,
   busy,
+  enrich,
   onCommand,
 }: {
   item: RibbonItemDef;
   busy: boolean;
+  enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
 }) {
   const unavailable = isUnavailable(item.command);
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
   const menu = useMenu();
+  const { title, disabledByEngine } = enrichButton(enrich, item.command, item.label);
+  // Choice/menu buttons stay clickable even if the bare command is "disabled"
+  // (the real action is a parametrized variant); plain buttons honour the engine.
+  const tip = unavailable ? `${item.label} — not available yet` : title;
 
   // A button with choices opens a menu (each choice runs the command with its
   // own params); without choices it runs the command directly.
@@ -161,7 +202,7 @@ function RibbonButtonView({
         <button
           ref={menu.btnRef}
           className={`ribbon-btn rb-has-menu${item.big ? " has-icon rb-big" : " rb-small"}`}
-          title={unavailable ? `${item.label} — not available yet` : item.label}
+          title={tip}
           disabled={busy || unavailable}
           aria-haspopup="menu"
           aria-expanded={menu.open}
@@ -192,8 +233,8 @@ function RibbonButtonView({
   return (
     <button
       className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
-      title={unavailable ? `${item.label} — not available yet` : item.label}
-      disabled={busy || unavailable}
+      title={tip}
+      disabled={busy || unavailable || disabledByEngine}
       onClick={() => onCommand(item.command)}
     >
       {ic && <Icon name={ic} className="rb-icon" />}
@@ -291,11 +332,13 @@ function FbMenu({
 function FormatBar({
   format,
   busy,
+  enrich,
   onCommand,
   onOpenFind,
 }: {
   format?: FormatState;
   busy: boolean;
+  enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
   onOpenFind: (mode: "find" | "replace") => void;
 }) {
@@ -309,42 +352,51 @@ function FormatBar({
     return ic ? <Icon name={ic} /> : <span style={style}>{glyph}</span>;
   };
 
-  const toggle = (on: boolean | undefined, id: string, label: string, glyph: string, style?: React.CSSProperties) => (
-    <button
-      className={`fb-btn fb-toggle${on ? " active" : ""}`}
-      title={label}
-      aria-label={label}
-      aria-pressed={!!on}
-      disabled={busy}
-      onClick={() => onCommand(id)}
-    >
-      {face(id, glyph, style)}
-    </button>
-  );
+  const toggle = (on: boolean | undefined, id: string, label: string, glyph: string, style?: React.CSSProperties) => {
+    const { title, disabledByEngine } = enrichButton(enrich, id, label);
+    return (
+      <button
+        className={`fb-btn fb-toggle${on ? " active" : ""}`}
+        title={title}
+        aria-label={label}
+        aria-pressed={!!on}
+        disabled={busy || disabledByEngine}
+        onClick={() => onCommand(id)}
+      >
+        {face(id, glyph, style)}
+      </button>
+    );
+  };
 
-  const action = (id: string, label: string, glyph: string) => (
-    <button
-      className="fb-btn"
-      title={label}
-      aria-label={label}
-      disabled={busy}
-      onClick={() => onCommand(id)}
-    >
-      {face(id, glyph)}
-    </button>
-  );
+  const action = (id: string, label: string, glyph: string) => {
+    const { title, disabledByEngine } = enrichButton(enrich, id, label);
+    return (
+      <button
+        className="fb-btn"
+        title={title}
+        aria-label={label}
+        disabled={busy || disabledByEngine}
+        onClick={() => onCommand(id)}
+      >
+        {face(id, glyph)}
+      </button>
+    );
+  };
 
-  const big = (id: string, label: string) => (
-    <button
-      className="ribbon-btn has-icon"
-      title={label}
-      disabled={busy}
-      onClick={() => onCommand(id)}
-    >
-      <Icon name={iconForCommand(id) ?? "paste"} className="rb-icon" />
-      <span className="rb-label">{label}</span>
-    </button>
-  );
+  const big = (id: string, label: string) => {
+    const { title, disabledByEngine } = enrichButton(enrich, id, label);
+    return (
+      <button
+        className="ribbon-btn has-icon"
+        title={title}
+        disabled={busy || disabledByEngine}
+        onClick={() => onCommand(id)}
+      >
+        <Icon name={iconForCommand(id) ?? "paste"} className="rb-icon" />
+        <span className="rb-label">{label}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="ribbon-groups formatbar" role="tabpanel" aria-label="Home commands">

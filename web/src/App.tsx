@@ -15,6 +15,7 @@ import {
   type AuthResponse,
   type CaretRect,
   type DocumentSummary,
+  type EngineCommand,
   type PageInfo,
   type SelRect,
   type SelectionGeom,
@@ -243,6 +244,10 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
+  // The engine's command catalog (labels, shortcuts), keyed by id, read once per
+  // document. Static metadata only — live enablement comes from each state's
+  // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
+  const [cmdMeta, setCmdMeta] = useState<Map<string, EngineCommand>>(new Map());
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -255,11 +260,20 @@ function Editor({
     setNotice(null);
     setFindMode(null);
     setDoc(null);
+    setCmdMeta(new Map());
     (async () => {
       try {
         const state = await api.openSession(id);
         if (cancelled) return;
         setDoc(state);
+        // Load the registry's labels/shortcuts for the ribbon (non-fatal: the
+        // curated labels stand in if this fails).
+        try {
+          const cmds = await api.engineCommands(id);
+          if (!cancelled) setCmdMeta(new Map(cmds.map((c) => [c.id, c])));
+        } catch {
+          /* keep curated labels; no shortcuts */
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to open document");
       }
@@ -269,6 +283,10 @@ function Editor({
       void api.closeSession(id).catch(() => {});
     };
   }, [id]);
+
+  // Commands the engine reports disabled right now (from the latest state), so
+  // the ribbon greys out the matching buttons.
+  const disabledCommands = new Set(doc?.commandsDisabled ?? []);
 
   // Run one engine command against the live session, folding the returned state
   // back in. A lost optimistic-concurrency race (409) reopens the session. Used
@@ -382,6 +400,8 @@ function Editor({
         <Ribbon
           busy={busy}
           format={doc?.format}
+          cmdMeta={cmdMeta}
+          disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {
             void run(cmdId, params ?? {});
           }}
