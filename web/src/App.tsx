@@ -369,8 +369,12 @@ function Editor({
         <Ribbon
           commands={commands}
           busy={busy}
+          format={doc?.format}
           onRun={(cmd, params) => {
             void run(cmd.id, params, cmd.label);
+          }}
+          onCommand={(cmdId, params) => {
+            void run(cmdId, params ?? {});
           }}
         />
       ) : (

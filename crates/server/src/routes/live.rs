@@ -61,12 +61,15 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
     // moves (caret.set, arrows) are pure commands against this live session, so
     // its selection — and hence this geometry — persists across requests.
     let selection = handle.ctx.geometry().map_err(map_cmd_err)?;
+    // Active character formatting at the caret, so the toolbar can reflect it.
+    let format = handle.ctx.format_state().map_err(map_cmd_err)?;
     let mut body = json!({
         "version": handle.version.load(Ordering::SeqCst),
         "text": text,
         "paragraphs": paragraphs,
         "words": words,
         "selection": selection,
+        "format": format,
     });
     if let Some(r) = result {
         body["result"] = r;

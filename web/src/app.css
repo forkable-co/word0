@@ -327,6 +327,63 @@ button.link:hover {
   font-size: 0.66rem;
   color: var(--accent-ink);
 }
+
+/* Home formatting toolbar (Font / Paragraph) */
+.formatbar .ribbon-group {
+  justify-content: space-between;
+}
+.fb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.fb-row {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+.fb-select {
+  height: 28px;
+  padding: 0 0.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+}
+.fb-font {
+  width: 130px;
+}
+.fb-size {
+  width: 58px;
+}
+.fb-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 0.4rem;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.fb-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.fb-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fb-toggle.active {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
 .ribbon-params {
   border-top: 1px solid var(--line);
   padding: 0.6rem;

@@ -10,16 +10,22 @@
 // so a format applies to whatever the session's current selection/caret is.
 
 import { useMemo, useState } from "react";
-import type { EngineCommand } from "./api";
+import type { EngineCommand, FormatState } from "./api";
 import { buildRibbon, type RibbonButton } from "./ribbon";
 
 export function Ribbon({
   commands,
   onRun,
+  onCommand,
+  format,
   busy,
 }: {
   commands: EngineCommand[];
   onRun: (cmd: EngineCommand, params: unknown) => void | Promise<void>;
+  /** Run an engine command by id (used by the Home formatting toolbar). */
+  onCommand: (id: string, params?: unknown) => void;
+  /** Active formatting at the caret, for the toolbar's live state. */
+  format?: FormatState;
   busy: boolean;
 }) {
   const tabs = useMemo(() => buildRibbon(commands), [commands]);
@@ -57,6 +63,9 @@ export function Ribbon({
         ))}
       </nav>
 
+      {current.name === "Home" ? (
+        <FormatBar format={format} busy={busy} onCommand={onCommand} />
+      ) : (
       <div className="ribbon-groups" role="tabpanel" aria-label={`${current.name} commands`}>
         {current.groups.map((g) => (
           <div className="ribbon-group" key={g.name}>
@@ -79,6 +88,7 @@ export function Ribbon({
           </div>
         ))}
       </div>
+      )}
 
       {armed && (
         <ParamEditor
@@ -92,6 +102,133 @@ export function Ribbon({
           }}
         />
       )}
+    </div>
+  );
+}
+
+// A Word-style Home tab: real Font and Paragraph controls with live active state
+// (bold/italic/underline/strike reflect the caret's formatting) instead of the
+// generic catalog buttons. Everything still runs engine commands.
+const FB_FONTS = [
+  "Aptos",
+  "Calibri",
+  "Arial",
+  "Times New Roman",
+  "Georgia",
+  "Cambria",
+  "Verdana",
+  "Courier New",
+];
+const FB_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
+
+function FormatBar({
+  format,
+  busy,
+  onCommand,
+}: {
+  format?: FormatState;
+  busy: boolean;
+  onCommand: (id: string, params?: unknown) => void;
+}) {
+  const f = format ?? {};
+  const font = typeof f.font === "string" ? f.font : "";
+  const size = typeof f.size === "number" ? f.size : null;
+
+  const toggle = (on: boolean | undefined, id: string, label: string, glyph: string, style?: React.CSSProperties) => (
+    <button
+      className={`fb-btn fb-toggle${on ? " active" : ""}`}
+      title={label}
+      aria-label={label}
+      aria-pressed={!!on}
+      disabled={busy}
+      style={style}
+      onClick={() => onCommand(id)}
+    >
+      {glyph}
+    </button>
+  );
+
+  const action = (id: string, label: string, glyph: string) => (
+    <button
+      className="fb-btn"
+      title={label}
+      aria-label={label}
+      disabled={busy}
+      onClick={() => onCommand(id)}
+    >
+      {glyph}
+    </button>
+  );
+
+  return (
+    <div className="ribbon-groups formatbar" role="tabpanel" aria-label="Home commands">
+      <div className="ribbon-group">
+        <div className="fb-rows">
+          <div className="fb-row">
+            <select
+              className="fb-select fb-font"
+              title="Font"
+              value={FB_FONTS.includes(font) ? font : ""}
+              disabled={busy}
+              onChange={(e) => e.target.value && onCommand("format.font", { name: e.target.value })}
+            >
+              <option value="" disabled>
+                {font || "Font"}
+              </option>
+              {FB_FONTS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <select
+              className="fb-select fb-size"
+              title="Font size"
+              value={size !== null && FB_SIZES.includes(size) ? String(size) : ""}
+              disabled={busy}
+              onChange={(e) => e.target.value && onCommand("format.size", { size: Number(e.target.value) })}
+            >
+              <option value="" disabled>
+                {size ?? "—"}
+              </option>
+              {FB_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            {action("format.growFont", "Grow font", "A▴")}
+            {action("format.shrinkFont", "Shrink font", "A▾")}
+          </div>
+          <div className="fb-row">
+            {toggle(f.bold, "format.bold", "Bold (Ctrl/Cmd+B)", "B", { fontWeight: 700 })}
+            {toggle(f.italic, "format.italic", "Italic (Ctrl/Cmd+I)", "I", { fontStyle: "italic" })}
+            {toggle(f.underline, "format.underline", "Underline (Ctrl/Cmd+U)", "U", {
+              textDecoration: "underline",
+            })}
+            {toggle(f.strike, "format.strikethrough", "Strikethrough", "S", {
+              textDecoration: "line-through",
+            })}
+          </div>
+        </div>
+        <div className="ribbon-group-name">Font</div>
+      </div>
+
+      <div className="ribbon-group">
+        <div className="fb-rows">
+          <div className="fb-row">
+            {action("para.bullets", "Bullets", "•")}
+            {action("para.numbering", "Numbering", "1.")}
+          </div>
+          <div className="fb-row">
+            {action("para.alignLeft", "Align left", "⬅")}
+            {action("para.alignCenter", "Center", "⬌")}
+            {action("para.alignRight", "Align right", "➡")}
+            {action("para.justify", "Justify", "☰")}
+          </div>
+        </div>
+        <div className="ribbon-group-name">Paragraph</div>
+      </div>
     </div>
   );
 }
