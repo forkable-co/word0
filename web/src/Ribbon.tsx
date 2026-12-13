@@ -19,6 +19,7 @@ export function Ribbon({
   commands,
   onRun,
   onCommand,
+  onOpenBackstage,
   format,
   busy,
 }: {
@@ -26,11 +27,15 @@ export function Ribbon({
   onRun: (cmd: EngineCommand, params: unknown) => void | Promise<void>;
   /** Run an engine command by id (used by the Home formatting toolbar). */
   onCommand: (id: string, params?: unknown) => void;
+  /** Open the File backstage (the File tab is not a ribbon panel). */
+  onOpenBackstage: () => void;
   /** Active formatting at the caret, for the toolbar's live state. */
   format?: FormatState;
   busy: boolean;
 }) {
-  const tabs = useMemo(() => buildRibbon(commands), [commands]);
+  // The File tab opens the backstage, not a ribbon panel, and its file.* commands
+  // aren't available over HTTP — so drop it from the generated tabs.
+  const tabs = useMemo(() => buildRibbon(commands).filter((t) => t.name !== "File"), [commands]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [armed, setArmed] = useState<EngineCommand | null>(null);
 
@@ -49,6 +54,9 @@ export function Ribbon({
   return (
     <div className="ribbon">
       <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
+        <button className="ribbon-file" onClick={onOpenBackstage} title="File">
+          File
+        </button>
         {tabs.map((t) => (
           <button
             key={t.name}

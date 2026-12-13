@@ -261,6 +261,118 @@ button.link:hover {
   font-weight: 600;
   border-bottom-color: var(--accent);
 }
+.ribbon-file {
+  background: var(--accent) !important;
+  color: var(--on-accent) !important;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  font-weight: 600;
+  margin-right: 0.25rem;
+}
+.ribbon-file:hover {
+  background: var(--accent-hover) !important;
+}
+
+/* Backstage (File menu) */
+.backstage {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  background: var(--bg);
+}
+.backstage-nav {
+  width: 230px;
+  flex: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 0.75rem;
+  gap: 0.15rem;
+}
+.backstage-nav button,
+.backstage-link {
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--on-accent);
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+.backstage-nav button:hover,
+.backstage-link:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.backstage-nav button.on {
+  background: rgba(255, 255, 255, 0.22);
+  font-weight: 600;
+}
+.backstage-back {
+  margin-bottom: 1rem;
+  opacity: 0.9;
+}
+.backstage-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 2.5rem 3rem;
+}
+.backstage-pane h1 {
+  margin: 0 0 1.25rem;
+  font-size: 1.6rem;
+  color: var(--ink);
+}
+.info-grid {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 0.5rem 1rem;
+  max-width: 540px;
+  margin: 0;
+}
+.info-grid dt {
+  color: var(--muted);
+}
+.info-grid dd {
+  margin: 0;
+  color: var(--ink);
+}
+.info-grid dd.mono {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.backstage-docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 540px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.backstage-docs li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+.backstage-docs li:hover {
+  border-color: var(--accent);
+}
+.backstage-docs li.on {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+}
+.backstage-docs .meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
 .ribbon-groups {
   display: flex;
   padding: 0.4rem 0.3rem 0.2rem;

@@ -243,6 +243,7 @@ function Editor({
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
+  const [backstage, setBackstage] = useState(false);
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -378,6 +379,7 @@ function Editor({
           onCommand={(cmdId, params) => {
             void run(cmdId, params ?? {});
           }}
+          onOpenBackstage={() => setBackstage(true)}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
@@ -502,6 +504,139 @@ function Editor({
             </div>
           )}
         </div>
+      </div>
+
+      {backstage && (
+        <Backstage
+          id={id}
+          doc={doc}
+          title={title}
+          user={user}
+          docs={docs}
+          onSelect={(d) => {
+            onSelect(d);
+            setBackstage(false);
+          }}
+          onUpload={(d) => {
+            onUpload(d);
+            setBackstage(false);
+          }}
+          onError={setError}
+          onClose={() => setBackstage(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Backstage — the File menu (Info / New / Export / Print / Open)
+// ---------------------------------------------------------------------------
+
+function Backstage({
+  id,
+  doc,
+  title,
+  user,
+  docs,
+  onSelect,
+  onUpload,
+  onError,
+  onClose,
+}: {
+  id: string | null;
+  doc: SessionState | null;
+  title: string;
+  user: AuthResponse;
+  docs: DocumentSummary[];
+  onSelect: (id: string) => void;
+  onUpload: (id: string) => void;
+  onError: (msg: string) => void;
+  onClose: () => void;
+}) {
+  const [pane, setPane] = useState<"info" | "new" | "open">("info");
+
+  // Close on Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const pdfHref = id && doc ? api.pdfUrl(id, doc.version) : null;
+
+  return (
+    <div className="backstage">
+      <nav className="backstage-nav">
+        <button className="backstage-back" onClick={onClose} title="Close (Esc)">
+          ← Back
+        </button>
+        <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
+          Info
+        </button>
+        <button className={pane === "new" ? "on" : ""} onClick={() => setPane("new")}>
+          New
+        </button>
+        <button className={pane === "open" ? "on" : ""} onClick={() => setPane("open")}>
+          Open
+        </button>
+        {pdfHref && (
+          <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
+            Export PDF
+          </a>
+        )}
+        {pdfHref && (
+          <a className="backstage-link" href={pdfHref} target="_blank" rel="noreferrer">
+            Print / Open PDF
+          </a>
+        )}
+      </nav>
+
+      <div className="backstage-body">
+        {pane === "info" && (
+          <div className="backstage-pane">
+            <h1>{title}</h1>
+            {doc ? (
+              <dl className="info-grid">
+                <dt>Words</dt>
+                <dd>{doc.words}</dd>
+                <dt>Paragraphs</dt>
+                <dd>{doc.paragraphs}</dd>
+                <dt>Version</dt>
+                <dd>{doc.version}</dd>
+                <dt>Tenant</dt>
+                <dd className="mono">{user.tenant_id}</dd>
+              </dl>
+            ) : (
+              <p className="muted">No document open.</p>
+            )}
+          </div>
+        )}
+        {pane === "new" && (
+          <div className="backstage-pane">
+            <h1>New document</h1>
+            <p className="muted">Upload a Word document (.docx) to start editing.</p>
+            <Uploader onCreated={onUpload} onError={onError} />
+          </div>
+        )}
+        {pane === "open" && (
+          <div className="backstage-pane">
+            <h1>Open</h1>
+            <ul className="backstage-docs">
+              {docs.map((d) => (
+                <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
+                  <span className="title">{d.title || "Untitled"}</span>
+                  <span className="meta">
+                    {d.word_count} words · v{d.version}
+                  </span>
+                </li>
+              ))}
+              {docs.length === 0 && <li className="muted empty">No documents yet.</li>}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );
