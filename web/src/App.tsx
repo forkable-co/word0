@@ -25,6 +25,7 @@ import {
 } from "./api";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
+import { FontDialog, ParagraphDialog, LinkDialog } from "./dialogs";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -246,6 +247,7 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
+  const [dialog, setDialog] = useState<"font" | "paragraph" | "link" | null>(null);
   // The engine's command catalog (labels, shortcuts), keyed by id, read once per
   // document. Static metadata only — live enablement comes from each state's
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
@@ -332,6 +334,19 @@ function Editor({
     [doc, id, refresh],
   );
 
+  // Run several commands in order for a dialog's "OK": each awaits the previous,
+  // so each uses the version the last one produced (no same-version write race,
+  // unlike firing them all at once). Stops if one fails.
+  const runSeq = useCallback(
+    async (cmds: { command: string; params: unknown }[]) => {
+      for (const c of cmds) {
+        const s = await run(c.command, c.params);
+        if (!s) break;
+      }
+    },
+    [run],
+  );
+
   // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
   const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
 
@@ -416,6 +431,7 @@ function Editor({
           }}
           onOpenBackstage={() => setBackstage(true)}
           onOpenFind={setFindMode}
+          onOpenDialog={setDialog}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
@@ -569,6 +585,19 @@ function Editor({
           }}
           onError={setError}
           onClose={() => setBackstage(false)}
+        />
+      )}
+
+      {dialog === "font" && doc && (
+        <FontDialog format={doc.format} runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "paragraph" && doc && (
+        <ParagraphDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "link" && doc && (
+        <LinkDialog
+          onInsert={(url, text) => run("insert.link", text ? { url, text } : { url })}
+          onClose={() => setDialog(null)}
         />
       )}
     </div>

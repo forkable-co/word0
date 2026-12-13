@@ -26,6 +26,8 @@ export type RibbonItemDef = {
    *  `{ rows, cols }`. `symbolGrid` = a grid of glyphs that runs `command` with
    *  `{ char }`. */
   picker?: "tableGrid" | "symbolGrid";
+  /** When set, the button opens a modal dialog instead of running its command. */
+  dialog?: "link";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -58,7 +60,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
       {
         name: "Links",
         items: [
-          { label: "Link", command: "ui.dialog", icon: "link" },
+          { label: "Link", command: "insert.link", icon: "link", dialog: "link" },
           { label: "Bookmark", command: "ui.dialog", icon: "bookmark" },
           { label: "Cross-reference", command: "insert.crossReference", icon: "crossRef" },
         ],
