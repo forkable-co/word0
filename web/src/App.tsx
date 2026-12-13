@@ -245,6 +245,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
   const [insert, setInsert] = useState("");
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"pages" | "text" | "pdf">("pages");
+  const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
   // Guards against a stale async open landing after the user switched docs.
   const liveId = useRef(id);
 
@@ -278,8 +279,8 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
   // by the ribbon and composer; the canvas has its own serialized queue for
   // rapid keystrokes (see CanvasEditor).
   const run = useCallback(
-    async (command: string, params: unknown, label?: string) => {
-      if (!doc) return;
+    async (command: string, params: unknown, label?: string): Promise<SessionState | null> => {
+      if (!doc) return null;
       setBusy(true);
       setNotice(null);
       setError(null);
@@ -288,6 +289,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         setDoc(state);
         if (label) setNotice(`${label} — v${state.version}.`);
         onChanged();
+        return state;
       } catch (err) {
         if (err instanceof ApiError && err.isConflict) {
           setError("Another edit landed first. Reopening at the latest version — try again.");
@@ -299,6 +301,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
         } else {
           setError(err instanceof ApiError ? err.message : "Command failed");
         }
+        return null;
       } finally {
         setBusy(false);
       }
@@ -326,7 +329,9 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
       <Ribbon
         commands={commands}
         busy={busy}
-        onRun={(cmd, params) => run(cmd.id, params, cmd.label)}
+        onRun={(cmd, params) => {
+          void run(cmd.id, params, cmd.label);
+        }}
       />
       <header className="doc-head">
         <div className="counts muted">
@@ -349,6 +354,13 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
           >
             ↷ Redo
           </button>
+          <button
+            className="tool-btn"
+            title="Find and replace (Ctrl/Cmd+F)"
+            onClick={() => setFindMode((m) => (m ? null : "find"))}
+          >
+            🔍 Find
+          </button>
         </div>
         <div className="view-toggle">
           <button className={view === "pages" ? "on" : ""} onClick={() => setView("pages")}>
@@ -362,6 +374,14 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
           </button>
         </div>
       </header>
+      {findMode && (
+        <FindReplace
+          mode={findMode}
+          setMode={setFindMode}
+          run={run}
+          onClose={() => setFindMode(null)}
+        />
+      )}
       {view === "pages" ? (
         <CanvasEditor
           id={id}
@@ -369,6 +389,7 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
           selection={doc.selection}
           onState={onCanvasState}
           onError={setError}
+          onOpenFind={setFindMode}
         />
       ) : view === "text" ? (
         <pre className="doc-text">{doc.text || "(empty document)"}</pre>
@@ -391,6 +412,182 @@ function DocumentView({ id, onChanged }: { id: string; onChanged: () => void }) 
       </form>
       {notice && <p className="notice">{notice}</p>}
       {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Find & replace bar
+// ---------------------------------------------------------------------------
+//
+// Runs the engine's find/replace commands against the live session through the
+// shared `run`, so a match it selects shows as a highlight on the rendered canvas
+// (same selection overlay as everything else). Searching is debounced as you
+// type; Enter / the arrows step matches; Replace / Replace All act on them.
+
+type FindOpts = { matchCase: boolean; wholeWord: boolean; regex: boolean };
+
+function FindReplace({
+  mode,
+  setMode,
+  run,
+  onClose,
+}: {
+  mode: "find" | "replace";
+  setMode: (m: "find" | "replace") => void;
+  run: (command: string, params: unknown, label?: string) => Promise<SessionState | null>;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [replaceWith, setReplaceWith] = useState("");
+  const [opts, setOpts] = useState<FindOpts>({ matchCase: false, wholeWord: false, regex: false });
+  const [status, setStatus] = useState<string>("");
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const debounce = useRef<number | undefined>(undefined);
+
+  // The options object the engine commands take.
+  const params = (extra?: Record<string, unknown>) => ({
+    text: query,
+    matchCase: opts.matchCase,
+    wholeWord: opts.wholeWord,
+    regex: opts.regex,
+    ...extra,
+  });
+
+  // Focus the search box when the bar opens.
+  useEffect(() => {
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }, []);
+
+  // Debounced live search as the query or options change.
+  useEffect(() => {
+    window.clearTimeout(debounce.current);
+    if (!query) {
+      setStatus("");
+      return;
+    }
+    debounce.current = window.setTimeout(async () => {
+      const st = await run("edit.find", params());
+      const r = st?.result as { count?: number } | undefined;
+      const count = r?.count ?? 0;
+      setStatus(count === 0 ? "No matches" : `${count} match${count === 1 ? "" : "es"}`);
+    }, 250);
+    return () => window.clearTimeout(debounce.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, opts.matchCase, opts.wholeWord, opts.regex]);
+
+  async function step(dir: 1 | -1) {
+    if (!query) return;
+    const st = await run(dir > 0 ? "edit.findNext" : "edit.findPrevious", params());
+    const r = st?.result as { index?: number; count?: number } | undefined;
+    if (r?.count) setStatus(`${(r.index ?? 0) + 1} of ${r.count}`);
+    else setStatus("No matches");
+  }
+
+  async function replaceOne() {
+    if (!query) return;
+    const st = await run("edit.replace", params({ with: replaceWith }));
+    const r = st?.result as { replaced?: number; remaining?: number } | undefined;
+    setStatus(
+      r ? `Replaced ${r.replaced ?? 0}; ${r.remaining ?? 0} left` : "No matches",
+    );
+  }
+
+  async function replaceAll() {
+    if (!query) return;
+    const st = await run("edit.replaceAll", params({ with: replaceWith }));
+    const r = st?.result as { replaced?: number } | undefined;
+    setStatus(`Replaced ${r?.replaced ?? 0}`);
+  }
+
+  function onFindKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void step(e.shiftKey ? -1 : 1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+    }
+  }
+
+  return (
+    <div className="findbar" role="search">
+      <div className="findbar-row">
+        <input
+          ref={findInputRef}
+          className="findbar-input"
+          placeholder="Find"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onFindKeyDown}
+          aria-label="Find"
+        />
+        <span className="findbar-status muted">{status}</span>
+        <button className="tool-btn" title="Previous (Shift+Enter)" onClick={() => step(-1)}>
+          ↑
+        </button>
+        <button className="tool-btn" title="Next (Enter)" onClick={() => step(1)}>
+          ↓
+        </button>
+        <label className="findbar-opt" title="Match case">
+          <input
+            type="checkbox"
+            checked={opts.matchCase}
+            onChange={(e) => setOpts({ ...opts, matchCase: e.target.checked })}
+          />
+          Aa
+        </label>
+        <label className="findbar-opt" title="Whole word">
+          <input
+            type="checkbox"
+            checked={opts.wholeWord}
+            onChange={(e) => setOpts({ ...opts, wholeWord: e.target.checked })}
+          />
+          W
+        </label>
+        <label className="findbar-opt" title="Regular expression">
+          <input
+            type="checkbox"
+            checked={opts.regex}
+            onChange={(e) => setOpts({ ...opts, regex: e.target.checked })}
+          />
+          .*
+        </label>
+        <button
+          className="tool-btn"
+          title={mode === "replace" ? "Hide replace" : "Show replace"}
+          onClick={() => setMode(mode === "replace" ? "find" : "replace")}
+        >
+          {mode === "replace" ? "▾" : "▸"} Replace
+        </button>
+        <button className="tool-btn" title="Close (Esc)" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      {mode === "replace" && (
+        <div className="findbar-row">
+          <input
+            className="findbar-input"
+            placeholder="Replace with"
+            value={replaceWith}
+            onChange={(e) => setReplaceWith(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+              }
+            }}
+            aria-label="Replace with"
+          />
+          <button className="tool-btn" onClick={replaceOne}>
+            Replace
+          </button>
+          <button className="tool-btn" onClick={replaceAll}>
+            Replace all
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -434,12 +631,14 @@ function CanvasEditor({
   selection,
   onState,
   onError,
+  onOpenFind,
 }: {
   id: string;
   version: number;
   selection?: SelectionGeom;
   onState: (s: SessionState) => void;
   onError: (msg: string) => void;
+  onOpenFind: (mode: "find" | "replace") => void;
 }) {
   const [info, setInfo] = useState<PageInfo | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -733,6 +932,12 @@ function CanvasEditor({
       } else if (key === "y") {
         e.preventDefault();
         enqueue("edit.redo");
+      } else if (key === "f") {
+        e.preventDefault();
+        onOpenFind("find");
+      } else if (key === "h") {
+        e.preventDefault();
+        onOpenFind("replace");
       } else if (fmt[key]) {
         e.preventDefault();
         enqueue(fmt[key]);

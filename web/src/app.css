@@ -374,6 +374,47 @@ button.link {
   opacity: 0.5;
   cursor: default;
 }
+
+/* --- Find & replace bar --- */
+.findbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.findbar-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.findbar-input {
+  flex: 1;
+  min-width: 140px;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+.findbar-status {
+  font-size: 0.78rem;
+  min-width: 5.5rem;
+  text-align: right;
+}
+.findbar-opt {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
 .view-toggle {
   display: flex;
   gap: 0.25rem;
