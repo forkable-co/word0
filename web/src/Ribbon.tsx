@@ -4,11 +4,79 @@
 // WordCraft's ribbon source). Buttons run engine commands; dialog/window commands
 // that aren't on the HTTP surface yet render disabled.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { FormatState } from "./api";
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
-import { RIBBON_LAYOUT, isUnavailable, type RibbonItemDef } from "./ribbonLayout";
+import { RIBBON_LAYOUT, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
+
+// A small dropdown-menu controller: open state, refs for the trigger button and
+// the menu panel, and close-on-outside-click / close-on-Escape. The menu panel
+// is portalled to <body> (below), so it must be checked separately from the
+// button when deciding whether a click landed outside.
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return { open, setOpen, btnRef, menuRef };
+}
+
+// The menu panel for a ribbon dropdown. Rendered in a portal with fixed
+// positioning anchored under the trigger button, so the ribbon's horizontal
+// scroll container (overflow) never clips it.
+function RibbonMenu({
+  anchor,
+  menuRef,
+  choices,
+  busy,
+  onPick,
+}: {
+  anchor: HTMLButtonElement | null;
+  menuRef: React.RefObject<HTMLDivElement | null>;
+  choices: RibbonChoice[];
+  busy: boolean;
+  onPick: (params: unknown) => void;
+}) {
+  const r = anchor?.getBoundingClientRect();
+  const style: React.CSSProperties = r
+    ? { position: "fixed", top: r.bottom + 2, left: r.left }
+    : { position: "fixed", visibility: "hidden" };
+  return createPortal(
+    <div className="ribbon-menu" role="menu" ref={menuRef} style={style}>
+      {choices.map((c) => (
+        <button
+          key={c.label}
+          role="menuitem"
+          className="ribbon-menu-item"
+          disabled={busy}
+          onClick={() => onPick(c.params)}
+        >
+          {c.icon && <Icon name={c.icon} className="rb-menu-icon" />}
+          <span>{c.label}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
 
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
@@ -83,6 +151,44 @@ function RibbonButtonView({
 }) {
   const unavailable = isUnavailable(item.command);
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
+  const menu = useMenu();
+
+  // A button with choices opens a menu (each choice runs the command with its
+  // own params); without choices it runs the command directly.
+  if (item.choices) {
+    return (
+      <>
+        <button
+          ref={menu.btnRef}
+          className={`ribbon-btn rb-has-menu${item.big ? " has-icon rb-big" : " rb-small"}`}
+          title={unavailable ? `${item.label} — not available yet` : item.label}
+          disabled={busy || unavailable}
+          aria-haspopup="menu"
+          aria-expanded={menu.open}
+          onClick={() => menu.setOpen(!menu.open)}
+        >
+          {ic && <Icon name={ic} className="rb-icon" />}
+          {item.big && <span className="rb-label">{item.label}</span>}
+          <span className="rb-caret" aria-hidden>
+            ▾
+          </span>
+        </button>
+        {menu.open && (
+          <RibbonMenu
+            anchor={menu.btnRef.current}
+            menuRef={menu.menuRef}
+            choices={item.choices}
+            busy={busy}
+            onPick={(params) => {
+              menu.setOpen(false);
+              onCommand(item.command, params);
+            }}
+          />
+        )}
+      </>
+    );
+  }
+
   return (
     <button
       className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
@@ -112,6 +218,75 @@ const FB_FONTS = [
 const FB_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 
 const FB_STYLES = ["Normal", "Heading 1", "Heading 2", "Title"];
+
+// Home › Font › Change Case (engine `format.changeCase {mode}`).
+const FB_CASE: RibbonChoice[] = [
+  { label: "Sentence case.", params: { mode: "sentence" } },
+  { label: "lowercase", params: { mode: "lower" } },
+  { label: "UPPERCASE", params: { mode: "upper" } },
+  { label: "Capitalize Each Word", params: { mode: "title" } },
+  { label: "tOGGLE cASE", params: { mode: "toggle" } },
+];
+
+// Home › Paragraph › Line Spacing (engine `para.lineSpacing {value}`).
+const FB_LINE_SPACING: RibbonChoice[] = [
+  { label: "1.0", params: { value: 1 } },
+  { label: "1.15", params: { value: 1.15 } },
+  { label: "1.5", params: { value: 1.5 } },
+  { label: "2.0", params: { value: 2 } },
+  { label: "2.5", params: { value: 2.5 } },
+  { label: "3.0", params: { value: 3 } },
+];
+
+// A small icon dropdown button for the Home toolbar's choice commands.
+function FbMenu({
+  title,
+  icon,
+  glyph,
+  choices,
+  busy,
+  onPick,
+}: {
+  title: string;
+  icon?: string;
+  glyph?: string;
+  choices: RibbonChoice[];
+  busy: boolean;
+  onPick: (params: unknown) => void;
+}) {
+  const menu = useMenu();
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="fb-btn fb-menu-btn"
+        title={title}
+        aria-label={title}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        disabled={busy}
+        onClick={() => menu.setOpen(!menu.open)}
+      >
+        {icon ? <Icon name={icon} /> : <span>{glyph}</span>}
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <RibbonMenu
+          anchor={menu.btnRef.current}
+          menuRef={menu.menuRef}
+          choices={choices}
+          busy={busy}
+          onPick={(params) => {
+            menu.setOpen(false);
+            onPick(params);
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 function FormatBar({
   format,
@@ -224,6 +399,14 @@ function FormatBar({
             </select>
             {action("format.growFont", "Grow font", "A▴")}
             {action("format.shrinkFont", "Shrink font", "A▾")}
+            <FbMenu
+              title="Change Case"
+              icon={iconForCommand("format.changeCase") ?? undefined}
+              glyph="Aa"
+              choices={FB_CASE}
+              busy={busy}
+              onPick={(params) => onCommand("format.changeCase", params)}
+            />
           </div>
           <div className="fb-row">
             {toggle(f.bold, "format.bold", "Bold (Ctrl/Cmd+B)", "B", { fontWeight: 700 })}
@@ -250,6 +433,14 @@ function FormatBar({
             {action("para.alignCenter", "Center", "⬌")}
             {action("para.alignRight", "Align right", "➡")}
             {action("para.justify", "Justify", "☰")}
+            <FbMenu
+              title="Line and Paragraph Spacing"
+              icon={iconForCommand("para.lineSpacing") ?? undefined}
+              glyph="↕"
+              choices={FB_LINE_SPACING}
+              busy={busy}
+              onPick={(params) => onCommand("para.lineSpacing", params)}
+            />
           </div>
         </div>
         <div className="ribbon-group-name">Paragraph</div>

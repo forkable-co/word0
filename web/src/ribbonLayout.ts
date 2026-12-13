@@ -8,12 +8,19 @@
 // a real window (`ui.*`, `file.*`) aren't available over the HTTP command surface
 // yet, so the renderer shows them disabled. `icon` defaults to the command's icon.
 
+/** One entry in a button's dropdown menu: a label and the params to run the
+ *  item's command with (e.g. Orientation → Portrait = `{ value: "portrait" }`). */
+export type RibbonChoice = { label: string; params: unknown; icon?: string };
+
 export type RibbonItemDef = {
   label: string;
   command: string;
   icon?: string;
   /** Big (icon-over-label) button; else a small icon button. */
   big?: boolean;
+  /** When set, the button opens a menu of these choices instead of running the
+   *  command with no params; each choice runs `command` with its own params. */
+  choices?: RibbonChoice[];
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -136,9 +143,40 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
       {
         name: "Page Setup",
         items: [
-          { label: "Margins", command: "layout.margins", icon: "margins", big: true },
-          { label: "Orientation", command: "layout.orientation", icon: "orientation", big: true },
-          { label: "Columns", command: "layout.columns", icon: "columns", big: true },
+          {
+            label: "Margins",
+            command: "layout.margins",
+            icon: "margins",
+            big: true,
+            choices: [
+              { label: "Normal", params: { preset: "normal" } },
+              { label: "Narrow", params: { preset: "narrow" } },
+              { label: "Moderate", params: { preset: "moderate" } },
+              { label: "Wide", params: { preset: "wide" } },
+              { label: "Mirrored", params: { preset: "mirrored" } },
+            ],
+          },
+          {
+            label: "Orientation",
+            command: "layout.orientation",
+            icon: "orientation",
+            big: true,
+            choices: [
+              { label: "Portrait", params: { value: "portrait" } },
+              { label: "Landscape", params: { value: "landscape" } },
+            ],
+          },
+          {
+            label: "Columns",
+            command: "layout.columns",
+            icon: "columns",
+            big: true,
+            choices: [
+              { label: "One", params: { count: 1 } },
+              { label: "Two", params: { count: 2 } },
+              { label: "Three", params: { count: 3 } },
+            ],
+          },
           { label: "Breaks", command: "layout.break", icon: "breaks" },
           { label: "Line Numbers", command: "layout.lineNumbers", icon: "lineNumbers" },
           { label: "Hyphenation", command: "layout.hyphenation", icon: "hyphenation" },
