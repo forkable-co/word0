@@ -68,6 +68,9 @@ export type SessionState = {
   selection?: SelectionGeom;
   /** Active character formatting at the caret, for the toolbar. */
   format?: FormatState;
+  /** Ids of commands the engine reports disabled in the current state (the
+   *  disabled subset), so the ribbon can grey them out live. */
+  commandsDisabled?: string[];
   /** The command's own return value, present on `run`. */
   result?: unknown;
 };
@@ -82,6 +85,10 @@ export type EngineCommand = {
   shortcut: string;
   params: string;
   mutates: boolean;
+  /** Whether the command is runnable in the catalog's snapshot state. For live
+   *  enablement the ribbon uses SessionState.commandsDisabled (tracks the
+   *  current selection/caret); this reflects the state when the catalog was read. */
+  enabled: boolean;
 };
 
 /** An API call that failed with a known HTTP status and the server's message. */

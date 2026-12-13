@@ -63,6 +63,9 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
     let selection = handle.ctx.geometry().map_err(map_cmd_err)?;
     // Active character formatting at the caret, so the toolbar can reflect it.
     let format = handle.ctx.format_state().map_err(map_cmd_err)?;
+    // Commands the engine reports disabled in the current state, so the ribbon
+    // can grey them out live (the disabled subset — usually small).
+    let commands_disabled = handle.ctx.commands_disabled().map_err(map_cmd_err)?;
     let mut body = json!({
         "version": handle.version.load(Ordering::SeqCst),
         "text": text,
@@ -70,6 +73,7 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
         "words": words,
         "selection": selection,
         "format": format,
+        "commandsDisabled": commands_disabled,
     });
     if let Some(r) = result {
         body["result"] = r;

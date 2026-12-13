@@ -108,6 +108,24 @@ impl DocCtx {
             .map_err(|e| CommandError::Failed(e.to_string()))
     }
 
+    /// The ids of commands the engine reports as disabled in the current session
+    /// state (selection, caret, document), so the UI can grey out the matching
+    /// ribbon buttons live. Computed by the engine itself — each command's own
+    /// `enabled` predicate (`CommandSpec.enabled(&Session)`), the same one the
+    /// desktop ribbon uses — not reimplemented here. The list is the disabled
+    /// subset (usually small) rather than a flag per command.
+    pub fn commands_disabled(&self) -> Result<Vec<String>, CommandError> {
+        let session = self.lock()?;
+        let sess: &Session = &session;
+        Ok(sess
+            .registry
+            .all()
+            .iter()
+            .filter(|c| (c.enabled)(sess).is_some())
+            .map(|c| c.id.to_string())
+            .collect())
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>, CommandError> {
         self.session
             .lock()
@@ -198,7 +216,11 @@ impl Command<DocCtx> for AppendParagraph {
     }
 }
 
-/// `engine.commands` — list the WordCraft engine's full command catalog.
+/// `engine.commands` — list the WordCraft engine's full command catalog, with
+/// each command's current enabled-state (the engine's own `CommandSpec.enabled`
+/// predicate against the live session, as the desktop ribbon uses). The React
+/// ribbon uses this for labels, shortcut hints and enablement rather than
+/// duplicating them. Shape mirrors the engine's control-protocol `engine.commands`.
 struct EngineCommands;
 
 #[async_trait]
@@ -206,7 +228,7 @@ impl Command<DocCtx> for EngineCommands {
     fn meta(&self) -> CommandMeta {
         doc_meta(
             "engine.commands",
-            "List the WordCraft engine's command catalog (ids, labels, params).",
+            "List the WordCraft engine's command catalog (id, label, location, shortcut, params, enabled).",
             "{}",
             false,
         )
@@ -214,7 +236,24 @@ impl Command<DocCtx> for EngineCommands {
 
     async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
         let session = ctx.lock()?;
-        Ok(session.registry.describe())
+        let sess: &Session = &session;
+        let list: Vec<Value> = sess
+            .registry
+            .all()
+            .iter()
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "label": c.label,
+                    "location": c.location,
+                    "shortcut": c.shortcut,
+                    "params": c.params,
+                    "mutates": c.mutates,
+                    "enabled": (c.enabled)(sess).is_none(),
+                })
+            })
+            .collect();
+        Ok(Value::Array(list))
     }
 }
 
@@ -416,15 +455,45 @@ mod tests {
             .dispatch(&ctx, "engine.commands", json!({}), false)
             .await
             .expect("catalog");
-        // describe() returns the engine's command set; it must not be empty.
-        let n = out
+        // The catalog is the engine's command set; it must not be empty.
+        let items = out.as_array().expect("catalog is an array");
+        assert!(
+            items.len() > 10,
+            "the engine exposes a substantial command catalog (got {})",
+            items.len()
+        );
+        // Each entry carries the engine's own metadata, including the live
+        // enabled-state the ribbon greys out from (not just an id/label).
+        let first = &items[0];
+        assert!(
+            first.get("id").and_then(|v| v.as_str()).is_some(),
+            "entry has an id"
+        );
+        assert!(
+            first.get("enabled").and_then(|v| v.as_bool()).is_some(),
+            "entry carries the engine's enabled-state"
+        );
+    }
+
+    #[tokio::test]
+    async fn commands_disabled_lists_engine_disabled_ids() {
+        // On an empty, fresh document some commands the engine gates on a
+        // selection/history (e.g. undo, copy) are disabled — the list reflects
+        // the engine's own predicates, so it is a strict subset of the catalog.
+        let ctx = DocCtx::new(Document::new());
+        let disabled = ctx.commands_disabled().expect("disabled list");
+        let total = registry()
+            .dispatch(&ctx, "engine.commands", json!({}), false)
+            .await
+            .expect("catalog")
             .as_array()
             .map(|a| a.len())
-            .or_else(|| out.as_object().map(|o| o.len()))
             .unwrap_or(0);
         assert!(
-            n > 10,
-            "the engine exposes a substantial command catalog (got {n})"
+            disabled.len() < total,
+            "disabled is a subset of the catalog ({} of {})",
+            disabled.len(),
+            total
         );
     }
 
