@@ -38,6 +38,24 @@ impl DocCtx {
         session.doc
     }
 
+    /// Serialize the current document to `.docx` bytes without consuming the ctx,
+    /// so a long-lived (cached) session can be persisted after each write.
+    pub fn serialize_docx(&self) -> Result<Vec<u8>, CommandError> {
+        let session = self.lock()?;
+        wordcraft_docx::write(&session.doc)
+            .map_err(|e| CommandError::Failed(format!("docx write failed: {e:?}")))
+    }
+
+    /// A plain-text snapshot of the body (text, paragraph count, word count), for
+    /// the editing UI to show without a separate command round-trip.
+    pub fn snapshot(&self) -> Result<(String, usize, usize), CommandError> {
+        let session = self.lock()?;
+        let text = session.doc.plain_text(StoryRef::Body);
+        let paragraphs = session.doc.para_paths(StoryRef::Body).len();
+        let words = text.split_whitespace().count();
+        Ok((text, paragraphs, words))
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>, CommandError> {
         self.session
             .lock()
@@ -174,6 +192,35 @@ impl Command<DocCtx> for EngineExecute {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn caret_persists_when_a_ctx_is_reused() {
+        // The live-session store (crate::live) reuses one DocCtx across requests.
+        // Two `text.insert`s against one ctx must compound in order, because the
+        // caret advances after the first. The stateless path makes a fresh ctx per
+        // call (caret at 0), which would put the second insert before the first.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        for word in ["Hello ", "world"] {
+            reg.dispatch(
+                &ctx,
+                "engine.execute",
+                json!({ "command": "text.insert", "params": { "text": word } }),
+                true,
+            )
+            .await
+            .expect("insert");
+        }
+        let out = reg
+            .dispatch(&ctx, "document.get_text", json!({}), false)
+            .await
+            .expect("get_text");
+        let text = out["text"].as_str().unwrap();
+        assert!(
+            text.contains("Hello world"),
+            "inserts should compound in caret order, got {text:?}"
+        );
+    }
 
     #[tokio::test]
     async fn append_then_read_round_trips() {

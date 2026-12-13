@@ -9,7 +9,7 @@
 
 use utoipa::OpenApi;
 
-use crate::{auth, routes::commands, routes::convert, routes::documents};
+use crate::{auth, routes::commands, routes::convert, routes::documents, routes::live};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -22,6 +22,7 @@ use crate::{auth, routes::commands, routes::convert, routes::documents};
         (name = "auth", description = "Session authentication"),
         (name = "documents", description = "Tenant-scoped documents with per-document sharing"),
         (name = "commands", description = "Document-editing command catalog and execution"),
+        (name = "editing", description = "Live per-document editing sessions (caret/selection persist)"),
         (name = "engine", description = "Stateless engine proof"),
     ),
     paths(
@@ -38,6 +39,9 @@ use crate::{auth, routes::commands, routes::convert, routes::documents};
         documents::remove_grant,
         commands::list_commands,
         commands::run_command,
+        live::open,
+        live::run,
+        live::close,
     ),
     components(schemas(
         auth::AuthResponse,
@@ -84,6 +88,9 @@ mod tests {
             "/v1/documents/{id}/grants",
             "/v1/commands",
             "/v1/documents/{id}/commands",
+            "/v1/documents/{id}/session/open",
+            "/v1/documents/{id}/session/run",
+            "/v1/documents/{id}/session/close",
         ] {
             assert!(paths.contains_key(expected), "missing path {expected}");
         }

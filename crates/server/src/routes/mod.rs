@@ -8,6 +8,7 @@
 pub(crate) mod commands;
 pub(crate) mod convert;
 pub(crate) mod documents;
+pub(crate) mod live;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -23,6 +24,8 @@ const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// Live, per-document editing sessions (caret/selection persist across calls).
+    pub live: crate::live::LiveStore,
 }
 
 /// Build the session-manager layer.
@@ -35,8 +38,13 @@ pub fn session_layer(secure_cookies: bool) -> SessionManagerLayer<MemoryStore> {
     SessionManagerLayer::new(MemoryStore::default()).with_secure(secure_cookies)
 }
 
-pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>, web_dist: &str) -> Router {
-    let state = AppState { pool };
+pub fn router(
+    pool: PgPool,
+    live: crate::live::LiveStore,
+    sessions: SessionManagerLayer<MemoryStore>,
+    web_dist: &str,
+) -> Router {
+    let state = AppState { pool, live };
 
     // The built SPA under /app: real files in /app/assets/* are served from disk;
     // any other /app path (the SPA's own client-side routes) serves index.html
@@ -79,6 +87,9 @@ pub fn router(pool: PgPool, sessions: SessionManagerLayer<MemoryStore>, web_dist
         )
         .route("/v1/commands", get(commands::list_commands))
         .route("/v1/documents/{id}/commands", post(commands::run_command))
+        .route("/v1/documents/{id}/session/open", post(live::open))
+        .route("/v1/documents/{id}/session/run", post(live::run))
+        .route("/v1/documents/{id}/session/close", post(live::close))
         .fallback(spa_fallback)
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(sessions)
