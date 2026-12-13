@@ -16,7 +16,7 @@
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
-use zero_tenant::begin_tenant;
+use zero_tenant::{begin_as_user, begin_tenant};
 
 async fn setup() -> PgPool {
     let url = std::env::var("TEST_DATABASE_URL")
@@ -129,4 +129,64 @@ async fn cannot_write_another_tenants_id() {
     .execute(&mut *tx)
     .await;
     assert!(res.is_err(), "RLS must reject writing another tenant's id");
+}
+
+async fn new_user(pool: &PgPool, email: &str) -> Uuid {
+    sqlx::query_scalar(
+        "insert into users (email, display_name, password_hash) values ($1, $1, 'x') returning id",
+    )
+    .bind(format!("{email}-{}@t.test", Uuid::new_v4()))
+    .fetch_one(pool)
+    .await
+    .expect("insert user")
+}
+
+// Login must resolve a user to their tenant BEFORE any tenant context exists.
+// Migration 0003 lets a user read their own membership rows via app.user_id
+// (set by begin_as_user), while still hiding other users' memberships. This is
+// the exact lookup the login handler does.
+#[tokio::test]
+#[ignore = "needs Postgres as the NOSUPERUSER app role"]
+async fn user_discovers_own_tenant_but_not_others() {
+    let pool = setup().await;
+    let tenant = new_tenant(&pool, "ms").await;
+    let alice = new_user(&pool, "alice").await;
+    let bob = new_user(&pool, "bob").await;
+
+    // Alice is a member of the tenant (written under tenant scope); Bob is not.
+    let mut tx = begin_tenant(&pool, tenant).await.expect("begin_tenant");
+    sqlx::query("insert into memberships (tenant_id, user_id, role) values ($1, $2, 'admin')")
+        .bind(tenant)
+        .bind(alice)
+        .execute(&mut *tx)
+        .await
+        .expect("insert membership");
+    tx.commit().await.expect("commit");
+
+    // The login lookup, as Alice: finds her tenant.
+    let mut tx = begin_as_user(&pool, alice).await.expect("begin_as_user");
+    let found: Option<Uuid> =
+        sqlx::query_scalar("select tenant_id from memberships where user_id = $1")
+            .bind(alice)
+            .fetch_optional(&mut *tx)
+            .await
+            .expect("select");
+    tx.commit().await.expect("commit");
+    assert_eq!(
+        found,
+        Some(tenant),
+        "a user discovers their own tenant at login"
+    );
+
+    // As Bob: Alice's membership is invisible, and Bob has none → no tenant.
+    let mut tx = begin_as_user(&pool, bob).await.expect("begin_as_user");
+    let bob_sees: Vec<Uuid> = sqlx::query_scalar("select tenant_id from memberships")
+        .fetch_all(&mut *tx)
+        .await
+        .expect("select");
+    tx.commit().await.expect("commit");
+    assert!(
+        bob_sees.is_empty(),
+        "a user cannot see other users' memberships"
+    );
 }

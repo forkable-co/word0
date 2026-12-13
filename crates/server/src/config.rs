@@ -9,6 +9,8 @@ pub struct Config {
     pub bind_addr: String,
     /// Postgres connection-pool size.
     pub max_connections: u32,
+    /// Mark the session cookie `Secure` (set in production behind HTTPS).
+    pub secure_cookies: bool,
 }
 
 impl Config {
@@ -21,6 +23,9 @@ impl Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(5),
+            secure_cookies: std::env::var("SECURE_COOKIES")
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false),
         })
     }
 }
