@@ -86,6 +86,26 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
   cargo test -p word0-server -- --ignored
 ```
 
+## Web UI (`web/`)
+
+A React 19 + Vite + TypeScript SPA — a minimal **editing shell** over the API:
+session signup/login, the tenant's document list, `.docx` upload, a plain-text
+view (via the `document.get_text` command), and command-driven edits (append
+paragraph) carrying the optimistic-concurrency `version` with 409-conflict
+handling. The API client (`src/api/schema.ts`) is **generated from `openapi.json`**,
+so the types are checked against the Rust handlers, not hand-restated.
+
+It is deliberately **not** a WYSIWYG canvas: WordCraft's layout/render isn't
+exposed over HTTP yet, so a rendered editing surface is a later slice.
+
+```sh
+cargo run -p word0-server          # backend on :8099 (DB up, as above)
+cd web && pnpm install
+pnpm dev                           # SPA on :5173, proxies /v1 → :8099
+# regenerate the client after a contract change:
+pnpm gen-api                       # ../openapi.json → src/api/schema.ts
+```
+
 ## Not yet wired (next slices)
 
 - Membership & invites: adding a second user to an existing tenant and switching
@@ -102,11 +122,12 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
   sticky routing and eviction) and is exactly the state a CRDT layer will own, so
   building it before then would be throwaway. (The *write-safety* half of this —
   the optimistic-concurrency guard — is already wired; see capabilities.)
-- The React + Vite editing surface (`web/`) and the generated TypeScript client.
-  The contract is ready (`openapi.json` / `GET /v1/openapi.json`); the client is a
-  mechanical artifact of it, generated into `web/` when that project is scaffolded,
-  e.g. `cargo run -p word0-server -- openapi | npx openapi-typescript -o web/src/api/schema.ts`.
-- Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.
+- A **rendered** editing surface (WYSIWYG): the SPA (`web/`) is a plain-text
+  shell today; a laid-out, rendered document view needs the engine's layout/render
+  exposed over HTTP first. Serving the built SPA (`web/dist`) from `word0-server`
+  (so there's one origin in production) is a small follow-up too.
+- Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred. This
+  slice also absorbs the deferred persistent per-document `Session`.
 
 ## Platform findings (0-libs, worth an upstream fix)
 
