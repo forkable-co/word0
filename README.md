@@ -29,12 +29,16 @@ React SPA.
   evaluates the `document`/`folder` policy (parent inheritance) in memory. The
   policy is unit-tested; the tuple table's isolation is integration-tested.
 - **Editing via commands** (`zero-command`): every document edit goes through a
-  registered, named, documented command run against the WordCraft engine's model
-  — the platform's moat, so one code path serves the (future) UI, CLI and
-  MCP/agent surfaces, with one place to gate writes. `GET /v1/commands` lists the
+  registered, named command run against a headless WordCraft engine `Session` —
+  the platform's moat, so one code path serves the (future) UI, CLI and MCP/agent
+  surfaces, with one place to gate writes. `GET /v1/commands` lists the word0
   catalog; `POST /v1/documents/{id}/commands` runs one (reads need `view`, writes
-  need `edit`) and persists the re-serialized document. Starter commands:
-  `document.get_text` (read) and `document.append_paragraph` (write).
+  need `edit`) and persists the re-serialized document.
+  - `document.get_text` (read), `document.append_paragraph` (write) — convenience.
+  - **`engine.execute` (write)** bridges the engine's **entire** command catalog
+    via `Session::run` — one door to ~685 commands rather than hand-wrapping each;
+    `engine.commands` (read) lists them. `file.*`/`ui.*` are refused (no
+    filesystem/window in this path).
 - **Engine proof** (`/v1/convert`): raw `.docx` in → JSON summary + write/re-read
   round-trip, carried over from the Phase-0 spike.
 - **Shared error contract** (`zero-http::AppError`).
@@ -78,9 +82,11 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
   is a member acting within the granting tenant, so end-to-end two-user sharing
   can't be driven over HTTP yet (the authz decision itself is unit- and
   integration-tested). Group (`userset`) grants and folders also land here.
-- More editing commands, and bridging WordCraft's full `CommandSpec` catalog
-  (the engine's ~40 command modules) into the registry via a headless engine
-  `Session` — the "headless reach" work — so the whole feature set is drivable.
+- Stateful editing: `engine.execute` runs each call against a fresh `Session`
+  (caret starts at the document start), so multi-step interactions that depend on
+  a persistent caret/selection aren't expressible yet; and layout/render commands
+  aren't exposed. A per-document session (and optimistic-concurrency guard on the
+  read-modify-write) is the follow-up.
 - OpenAPI (utoipa) + generated TypeScript client.
 - The React + Vite editing surface (`web/`).
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.

@@ -1,34 +1,47 @@
 //! Document-editing commands as a `zero-command` registry — the platform's moat.
 //!
-//! Every edit to a document goes through a registered, named, documented command
-//! run against the WordCraft engine's document model. The same registry can be
-//! driven by HTTP (today), and later by a CLI and an MCP/agent surface, so all
-//! three share one code path and one place to gate writes. The HTTP layer
-//! (`routes/commands.rs`) loads the document, authorizes, dispatches here, and
-//! persists the result; this module is transport- and storage-agnostic.
+//! Every edit goes through a registered, named command run against a headless
+//! WordCraft engine `Session`. The same registry is drivable by HTTP today and by
+//! a CLI or MCP/agent surface later, so all share one code path and one place to
+//! gate writes. The HTTP layer (`routes/commands.rs`) loads the document,
+//! authorizes, dispatches here, and persists the result.
+//!
+//! `engine.execute` bridges the engine's **entire** command catalog
+//! (`Session::run`): rather than hand-wrapping each of its ~40 command modules,
+//! one command forwards a `{ command, params }` call to the engine. `engine.commands`
+//! lists that catalog. `document.get_text`/`append_paragraph` are convenience
+//! wrappers over the same session.
 
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use wordcraft_doc::{Block, CharProps, Document, Paragraph, StoryRef};
+use wordcraft_engine::Session;
 use zero_command::{Command, CommandError, CommandMeta, Registry};
 
-/// What a document command runs against: the in-memory document for one request.
+/// What a document command runs against: a headless engine session for one request.
 pub struct DocCtx {
-    doc: Mutex<Document>,
+    session: Mutex<Session>,
 }
 
 impl DocCtx {
     pub fn new(doc: Document) -> Self {
         Self {
-            doc: Mutex::new(doc),
+            session: Mutex::new(Session::new(doc)),
         }
     }
 
-    /// Take the (possibly edited) document back out after dispatch.
+    /// Take the (possibly edited) document back out after dispatch, to persist it.
     pub fn into_doc(self) -> Document {
-        self.doc.into_inner().unwrap_or_else(|e| e.into_inner())
+        let session = self.session.into_inner().unwrap_or_else(|e| e.into_inner());
+        session.doc
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>, CommandError> {
+        self.session
+            .lock()
+            .map_err(|_| CommandError::Failed("session lock poisoned".into()))
     }
 }
 
@@ -37,6 +50,8 @@ pub fn registry() -> Registry<DocCtx> {
     let mut r = Registry::new();
     r.register(Arc::new(GetText));
     r.register(Arc::new(AppendParagraph));
+    r.register(Arc::new(EngineCommands));
+    r.register(Arc::new(EngineExecute));
     r
 }
 
@@ -55,12 +70,9 @@ impl Command<DocCtx> for GetText {
     }
 
     async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
-        let doc = ctx
-            .doc
-            .lock()
-            .map_err(|_| CommandError::Failed("document lock poisoned".into()))?;
-        let text = doc.plain_text(StoryRef::Body);
-        let paragraphs = doc.para_paths(StoryRef::Body).len();
+        let session = ctx.lock()?;
+        let text = session.doc.plain_text(StoryRef::Body);
+        let paragraphs = session.doc.para_paths(StoryRef::Body).len();
         let words = text.split_whitespace().count();
         let chars = text.chars().count();
         Ok(json!({ "text": text, "paragraphs": paragraphs, "words": words, "chars": chars }))
@@ -86,16 +98,76 @@ impl Command<DocCtx> for AppendParagraph {
             .get("text")
             .and_then(|v| v.as_str())
             .ok_or_else(|| CommandError::BadParams("`text` (string) is required".into()))?;
-        let mut doc = ctx
+        let mut session = ctx.lock()?;
+        session
             .doc
-            .lock()
-            .map_err(|_| CommandError::Failed("document lock poisoned".into()))?;
-        doc.body.push(Arc::new(Block::Para(Paragraph::with_text(
-            text,
-            CharProps::default(),
-        ))));
-        let paragraphs = doc.para_paths(StoryRef::Body).len();
+            .body
+            .push(Arc::new(Block::Para(Paragraph::with_text(
+                text,
+                CharProps::default(),
+            ))));
+        let paragraphs = session.doc.para_paths(StoryRef::Body).len();
         Ok(json!({ "paragraphs": paragraphs }))
+    }
+}
+
+/// `engine.commands` — list the WordCraft engine's full command catalog.
+struct EngineCommands;
+
+#[async_trait]
+impl Command<DocCtx> for EngineCommands {
+    fn meta(&self) -> CommandMeta {
+        CommandMeta {
+            id: "engine.commands",
+            summary: "List the WordCraft engine's command catalog (ids, labels, params).",
+            params: "{}",
+            writes: false,
+        }
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let session = ctx.lock()?;
+        Ok(session.registry.describe())
+    }
+}
+
+/// `engine.execute` — run any engine command by id against the document. This is
+/// the bridge to the whole catalog; it is treated as a write (gated by `edit`).
+struct EngineExecute;
+
+#[async_trait]
+impl Command<DocCtx> for EngineExecute {
+    fn meta(&self) -> CommandMeta {
+        CommandMeta {
+            id: "engine.execute",
+            summary: "Run a WordCraft engine command by id against the document.",
+            params: "{ command: string, params?: object }",
+            writes: true,
+        }
+    }
+
+    async fn run(&self, ctx: &DocCtx, params: Value) -> Result<Value, CommandError> {
+        let command = params
+            .get("command")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| CommandError::BadParams("`command` (string) is required".into()))?;
+        // File and window commands aren't meaningful (or safe) in this headless,
+        // no-filesystem path: documents come from the store, not disk, and `ui.*`
+        // needs a real window.
+        if command.starts_with("file.") || command.starts_with("ui.") {
+            return Err(CommandError::BadParams(
+                "file.* and ui.* commands are not available here".into(),
+            ));
+        }
+        let inner = params
+            .get("params")
+            .cloned()
+            .filter(|v| !v.is_null())
+            .unwrap_or_else(|| json!({}));
+        let mut session = ctx.lock()?;
+        session
+            .run(command, &inner)
+            .map_err(|e| CommandError::Failed(e.to_string()))
     }
 }
 
@@ -105,7 +177,7 @@ mod tests {
 
     #[tokio::test]
     async fn append_then_read_round_trips() {
-        let ctx = DocCtx::new(Document::default());
+        let ctx = DocCtx::new(Document::new());
         let reg = registry();
         reg.dispatch(
             &ctx,
@@ -120,15 +192,12 @@ mod tests {
             .await
             .expect("get_text");
         assert!(out["text"].as_str().unwrap().contains("Hello brave world"));
-        assert!(
-            out["words"].as_u64().unwrap() >= 3,
-            "the appended words are counted"
-        );
+        assert!(out["words"].as_u64().unwrap() >= 3);
     }
 
     #[tokio::test]
     async fn a_write_command_needs_write_scope() {
-        let ctx = DocCtx::new(Document::default());
+        let ctx = DocCtx::new(Document::new());
         let err = registry()
             .dispatch(
                 &ctx,
@@ -138,9 +207,40 @@ mod tests {
             )
             .await
             .unwrap_err();
+        assert!(matches!(err, CommandError::Denied));
+    }
+
+    #[tokio::test]
+    async fn engine_catalog_is_non_empty() {
+        let ctx = DocCtx::new(Document::new());
+        let out = registry()
+            .dispatch(&ctx, "engine.commands", json!({}), false)
+            .await
+            .expect("catalog");
+        // describe() returns the engine's command set; it must not be empty.
+        let n = out
+            .as_array()
+            .map(|a| a.len())
+            .or_else(|| out.as_object().map(|o| o.len()))
+            .unwrap_or(0);
         assert!(
-            matches!(err, CommandError::Denied),
-            "read-only scope cannot write"
+            n > 10,
+            "the engine exposes a substantial command catalog (got {n})"
         );
+    }
+
+    #[tokio::test]
+    async fn file_and_ui_commands_are_refused() {
+        let ctx = DocCtx::new(Document::new());
+        let err = registry()
+            .dispatch(
+                &ctx,
+                "engine.execute",
+                json!({ "command": "file.save" }),
+                true,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CommandError::BadParams(_)));
     }
 }
