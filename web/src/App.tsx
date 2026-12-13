@@ -25,6 +25,7 @@ import {
 } from "./api";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
+import { FontDialog, ParagraphDialog, LinkDialog } from "./dialogs";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -246,6 +247,7 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
+  const [dialog, setDialog] = useState<"font" | "paragraph" | "link" | null>(null);
   // The engine's command catalog (labels, shortcuts), keyed by id, read once per
   // document. Static metadata only — live enablement comes from each state's
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
@@ -325,6 +327,42 @@ function Editor({
           setError(err instanceof ApiError ? err.message : "Command failed");
         }
         return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [doc, id, refresh],
+  );
+
+  // Run several commands in order for a dialog's "OK". Threads the version from
+  // each response into the next request, so the sequence doesn't race itself on a
+  // stale version (which calling `run` repeatedly would, since it reads the
+  // version from its own closure). A conflict or unknown outcome resyncs.
+  const runSeq = useCallback(
+    async (cmds: { command: string; params: unknown }[]) => {
+      if (!id || !doc || cmds.length === 0) return;
+      setBusy(true);
+      setNotice(null);
+      setError(null);
+      let version = doc.version;
+      try {
+        for (const c of cmds) {
+          const state = await api.runEngine(id, c.command, c.params, version);
+          version = state.version;
+          setDoc(state);
+        }
+        refresh();
+      } catch (err) {
+        if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
+          setError("Reopened at the latest version — try again.");
+          try {
+            setDoc(await api.openSession(id));
+          } catch {
+            /* surfaced on next action */
+          }
+        } else {
+          setError(err instanceof ApiError ? err.message : "Command failed");
+        }
       } finally {
         setBusy(false);
       }
@@ -416,6 +454,7 @@ function Editor({
           }}
           onOpenBackstage={() => setBackstage(true)}
           onOpenFind={setFindMode}
+          onOpenDialog={setDialog}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
@@ -569,6 +608,19 @@ function Editor({
           }}
           onError={setError}
           onClose={() => setBackstage(false)}
+        />
+      )}
+
+      {dialog === "font" && doc && (
+        <FontDialog format={doc.format} runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "paragraph" && doc && (
+        <ParagraphDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "link" && doc && (
+        <LinkDialog
+          onInsert={(url, text) => run("insert.link", text ? { url, text } : { url })}
+          onClose={() => setDialog(null)}
         />
       )}
     </div>

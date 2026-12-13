@@ -257,10 +257,13 @@ function SymbolGridButton({
 
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
+export type DialogName = "font" | "paragraph" | "link";
+
 export function Ribbon({
   onCommand,
   onOpenBackstage,
   onOpenFind,
+  onOpenDialog,
   format,
   cmdMeta,
   disabledCommands,
@@ -272,6 +275,8 @@ export function Ribbon({
   onOpenBackstage: () => void;
   /** Open the find/replace bar (Home › Editing). */
   onOpenFind: (mode: "find" | "replace") => void;
+  /** Open a modal dialog (Font, Paragraph, Link). */
+  onOpenDialog: (name: DialogName) => void;
   /** Active formatting at the caret, for the Home toolbar's live state. */
   format?: FormatState;
   /** Engine command catalog (labels/shortcuts) keyed by id. */
@@ -305,7 +310,14 @@ export function Ribbon({
       </nav>
 
       {current === "Home" ? (
-        <FormatBar format={format} busy={busy} enrich={enrich} onCommand={onCommand} onOpenFind={onOpenFind} />
+        <FormatBar
+          format={format}
+          busy={busy}
+          enrich={enrich}
+          onCommand={onCommand}
+          onOpenFind={onOpenFind}
+          onOpenDialog={onOpenDialog}
+        />
       ) : curated ? (
         <div className="ribbon-groups" role="tabpanel" aria-label={`${current} commands`}>
           {curated.groups.map((g) => (
@@ -318,6 +330,7 @@ export function Ribbon({
                     busy={busy}
                     enrich={enrich}
                     onCommand={onCommand}
+                    onOpenDialog={onOpenDialog}
                   />
                 ))}
               </div>
@@ -335,11 +348,13 @@ function RibbonButtonView({
   busy,
   enrich,
   onCommand,
+  onOpenDialog,
 }: {
   item: RibbonItemDef;
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
+  onOpenDialog: (name: DialogName) => void;
 }) {
   const unavailable = isUnavailable(item.command);
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
@@ -348,6 +363,22 @@ function RibbonButtonView({
   // Choice/menu buttons stay clickable even if the bare command is "disabled"
   // (the real action is a parametrized variant); plain buttons honour the engine.
   const tip = unavailable ? `${item.label} — not available yet` : title;
+
+  // A button may open a modal dialog (e.g. Insert Link) rather than run directly.
+  if (item.dialog) {
+    const dialog = item.dialog;
+    return (
+      <button
+        className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+        title={item.label}
+        disabled={busy}
+        onClick={() => onOpenDialog(dialog)}
+      >
+        {ic && <Icon name={ic} className="rb-icon" />}
+        {item.big && <span className="rb-label">{item.label}</span>}
+      </button>
+    );
+  }
 
   // A button may open a special picker (e.g. the Insert Table size grid).
   if (item.picker === "tableGrid") {
@@ -492,18 +523,102 @@ function FbMenu({
   );
 }
 
+// Home › Font color + highlight palette (hex, no leading #). Standard Word-ish set.
+const PALETTE = [
+  "000000", "404040", "808080", "A6A6A6", "D9D9D9", "FFFFFF",
+  "C00000", "FF0000", "FFC000", "FFFF00", "92D050", "00B050",
+  "00B0F0", "0070C0", "002060", "7030A0", "E36C09", "948A54",
+];
+
+// A font-color / highlight swatch button with a dropdown palette.
+function ColorButton({
+  title,
+  glyph,
+  underline,
+  busy,
+  onPick,
+  resetLabel,
+  resetValue,
+}: {
+  title: string;
+  glyph: string;
+  /** A colour bar drawn under the glyph (font-colour button). */
+  underline?: string;
+  busy: boolean;
+  onPick: (color: string | null) => void;
+  resetLabel: string;
+  resetValue: string | null;
+}) {
+  const menu = useMenu();
+  const pick = (c: string | null) => {
+    menu.setOpen(false);
+    onPick(c);
+  };
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="fb-btn fb-menu-btn"
+        title={title}
+        aria-label={title}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        disabled={busy}
+        onClick={() => menu.setOpen(!menu.open)}
+      >
+        <span className="color-glyph" style={underline ? { borderBottom: `3px solid ${underline}` } : undefined}>
+          {glyph}
+        </span>
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
+          <button className="color-reset" disabled={busy} onClick={() => pick(resetValue)}>
+            {resetLabel}
+          </button>
+          <div className="color-grid">
+            {PALETTE.map((c) => (
+              <button
+                key={c}
+                className="color-swatch"
+                style={{ background: `#${c}` }}
+                aria-label={`#${c}`}
+                disabled={busy}
+                onClick={() => pick(c)}
+              />
+            ))}
+          </div>
+        </MenuPortal>
+      )}
+    </>
+  );
+}
+
+// A small group dialog launcher (the arrow in a Word ribbon group's corner).
+function GroupLauncher({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button className="group-launcher" title={label} aria-label={label} onClick={onClick}>
+      ⌄
+    </button>
+  );
+}
+
 function FormatBar({
   format,
   busy,
   enrich,
   onCommand,
   onOpenFind,
+  onOpenDialog,
 }: {
   format?: FormatState;
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
   onOpenFind: (mode: "find" | "replace") => void;
+  onOpenDialog: (name: DialogName) => void;
 }) {
   const f = format ?? {};
   const font = typeof f.font === "string" ? f.font : "";
@@ -632,9 +747,29 @@ function FormatBar({
             {toggle(f.strike, "format.strikethrough", "Strikethrough", "S", {
               textDecoration: "line-through",
             })}
+            <ColorButton
+              title="Font Color"
+              glyph="A"
+              underline="#C00000"
+              busy={busy}
+              onPick={(c) => onCommand("format.color", { color: c })}
+              resetLabel="Automatic"
+              resetValue="auto"
+            />
+            <ColorButton
+              title="Text Highlight Color"
+              glyph="▉"
+              busy={busy}
+              onPick={(c) => onCommand("format.highlight", { color: c })}
+              resetLabel="No color"
+              resetValue={null}
+            />
           </div>
         </div>
-        <div className="ribbon-group-name">Font</div>
+        <div className="ribbon-group-name">
+          Font
+          <GroupLauncher label="Font dialog" onClick={() => onOpenDialog("font")} />
+        </div>
       </div>
 
       <div className="ribbon-group">
@@ -658,7 +793,10 @@ function FormatBar({
             />
           </div>
         </div>
-        <div className="ribbon-group-name">Paragraph</div>
+        <div className="ribbon-group-name">
+          Paragraph
+          <GroupLauncher label="Paragraph dialog" onClick={() => onOpenDialog("paragraph")} />
+        </div>
       </div>
 
       <div className="ribbon-group">
