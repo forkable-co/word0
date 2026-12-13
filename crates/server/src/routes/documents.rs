@@ -30,6 +30,8 @@ pub struct CreatedDocument {
     title: String,
     words: usize,
     byte_len: usize,
+    /// Optimistic-concurrency token; a freshly created document is at version 1.
+    version: i64,
 }
 
 /// `POST /v1/documents` — body is raw .docx bytes. Parses with the engine,
@@ -78,6 +80,7 @@ pub async fn create(
         title,
         words,
         byte_len,
+        version: 1,
     }))
 }
 
@@ -89,6 +92,9 @@ pub struct DocumentSummary {
     byte_len: i32,
     word_count: i32,
     created_at: String,
+    /// Optimistic-concurrency token; pass it back on a write to guard against a
+    /// concurrent edit (see `routes::commands`).
+    version: i64,
 }
 
 fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
@@ -99,6 +105,7 @@ fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
         byte_len: r.get("byte_len"),
         word_count: r.get("word_count"),
         created_at: r.get("created_at"),
+        version: r.get("version"),
     }
 }
 
@@ -113,7 +120,7 @@ pub async fn list(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
     let rows = sqlx::query(
-        "select id, title, format, byte_len, word_count, created_at::text as created_at \
+        "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
          from documents order by created_at desc",
     )
     .fetch_all(&mut *tx)
@@ -148,7 +155,7 @@ pub async fn get_one(
         return Err(AppError::NotFound);
     }
     let row = sqlx::query(
-        "select id, title, format, byte_len, word_count, created_at::text as created_at \
+        "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
          from documents where id = $1",
     )
     .bind(id)

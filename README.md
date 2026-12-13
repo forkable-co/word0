@@ -41,6 +41,12 @@ React SPA.
     filesystem/window in this path).
 - **Engine proof** (`/v1/convert`): raw `.docx` in → JSON summary + write/re-read
   round-trip, carried over from the Phase-0 spike.
+- **Optimistic concurrency**: documents carry a monotonic `version`, surfaced on
+  every read and command response. A writing command may include
+  `expected_version`; if it no longer matches the stored version (a concurrent
+  editor wrote in between), the write is rejected with `409 Conflict` rather than
+  silently overwriting that edit. A successful write bumps the version and returns
+  it. Omitting `expected_version` is an unconditional write (If-Match absent).
 - **Shared error contract** (`zero-http::AppError`).
 
 ## Routes
@@ -59,7 +65,7 @@ React SPA.
 | `POST` | `/v1/documents/{id}/grants` | grant a user a relation; needs `manage` (JSON) |
 | `DELETE` | `/v1/documents/{id}/grants` | revoke a user's relation; needs `manage` (JSON) |
 | `GET`  | `/v1/commands` | list the editing-command catalog |
-| `POST` | `/v1/documents/{id}/commands` | run a command `{command, params}`; writes need `edit` |
+| `POST` | `/v1/documents/{id}/commands` | run a command `{command, params, expected_version?}`; writes need `edit`; returns `{version, result}` |
 
 ## Dev quickstart
 
@@ -84,9 +90,13 @@ DATABASE_URL=postgres://word0_app:word0_app@localhost:5432/word0 \
   integration-tested). Group (`userset`) grants and folders also land here.
 - Stateful editing: `engine.execute` runs each call against a fresh `Session`
   (caret starts at the document start), so multi-step interactions that depend on
-  a persistent caret/selection aren't expressible yet; and layout/render commands
-  aren't exposed. A per-document session (and optimistic-concurrency guard on the
-  read-modify-write) is the follow-up.
+  a persistent caret/selection aren't expressible yet, and layout/render commands
+  aren't exposed. A persistent per-document `Session` is deliberately deferred into
+  the real-time-collaboration slice below — holding mutable sessions in memory,
+  keyed by document, fights the stateless RLS-per-transaction model (it forces
+  sticky routing and eviction) and is exactly the state a CRDT layer will own, so
+  building it before then would be throwaway. (The *write-safety* half of this —
+  the optimistic-concurrency guard — is already wired; see capabilities.)
 - OpenAPI (utoipa) + generated TypeScript client.
 - The React + Vite editing surface (`web/`).
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred.
