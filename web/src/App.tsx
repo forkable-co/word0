@@ -469,6 +469,43 @@ function CanvasEditor({
     };
   }, [id, version, onError]);
 
+  // Focus the canvas once its pages first render, so typing works immediately
+  // without a click. Only once (a ref guard), so a later re-render — e.g. a
+  // version bump refetching the page count — never steals focus back.
+  const focusedOnce = useRef(false);
+  useEffect(() => {
+    if (info && !focusedOnce.current) {
+      focusedOnce.current = true;
+      rootRef.current?.focus();
+    }
+  }, [info]);
+
+  // Keep the caret in view as it moves (typing to the bottom of a page, arrowing
+  // off-screen, paging). Scrolls only the canvas container — never the window —
+  // and only when the caret is actually outside the viewport (plus a margin), so
+  // ordinary editing within view doesn't jump.
+  const caretKey = selection?.caret
+    ? `${selection.caret.page}:${selection.caret.x}:${selection.caret.top}`
+    : null;
+  useEffect(() => {
+    const canvas = rootRef.current;
+    const el = canvas?.querySelector<HTMLElement>(".caret");
+    if (!canvas || !el) return;
+    const c = canvas.getBoundingClientRect();
+    const e = el.getBoundingClientRect();
+    const margin = 24;
+    if (e.top < c.top + margin) {
+      canvas.scrollTop -= c.top + margin - e.top;
+    } else if (e.bottom > c.bottom - margin) {
+      canvas.scrollTop += e.bottom - (c.bottom - margin);
+    }
+    if (e.left < c.left + margin) {
+      canvas.scrollLeft -= c.left + margin - e.left;
+    } else if (e.right > c.right - margin) {
+      canvas.scrollLeft += e.right - (c.right - margin);
+    }
+  }, [caretKey]);
+
   // Drain the queue one command at a time; the running command is shifted off, so
   // everything left in `queue` is pending and safe to coalesce into.
   const pump = useCallback(() => {
