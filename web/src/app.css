@@ -352,6 +352,28 @@ button.link {
 .doc-head .counts {
   font-size: 0.85rem;
 }
+.doc-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+  margin-right: 0.75rem;
+}
+.tool-btn {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.tool-btn:hover:not(:disabled) {
+  background: var(--bg);
+}
+.tool-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .view-toggle {
   display: flex;
   gap: 0.25rem;
