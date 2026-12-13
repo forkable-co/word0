@@ -241,6 +241,8 @@ function Editor({
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"pages" | "text" | "pdf">("pages");
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pageCount, setPageCount] = useState(0);
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -431,9 +433,11 @@ function Editor({
                   id={id}
                   version={doc.version}
                   selection={doc.selection}
+                  zoom={zoom}
                   onState={onCanvasState}
                   onError={setError}
                   onOpenFind={setFindMode}
+                  onPageCount={setPageCount}
                 />
               ) : view === "text" ? (
                 <pre className="doc-text">{doc.text || "(empty document)"}</pre>
@@ -460,9 +464,22 @@ function Editor({
       {/* Status bar */}
       <div className="statusbar">
         <div className="status-left">
-          {doc
-            ? `${doc.paragraphs} paragraph${doc.paragraphs === 1 ? "" : "s"} · ${doc.words} word${doc.words === 1 ? "" : "s"} · v${doc.version}`
-            : "Ready"}
+          {doc ? (
+            <>
+              {pageCount > 0 && (
+                <span>
+                  Page {(doc.selection?.caret?.page ?? 0) + 1} of {pageCount}
+                </span>
+              )}
+              <span>
+                {doc.words} word{doc.words === 1 ? "" : "s"}
+              </span>
+              <span className="faint-sep">·</span>
+              <span>v{doc.version}</span>
+            </>
+          ) : (
+            "Ready"
+          )}
         </div>
         <div className="status-right">
           <div className="view-toggle" title="Document view">
@@ -476,6 +493,27 @@ function Editor({
               PDF
             </button>
           </div>
+          {view === "pages" && (
+            <div className="zoom" title="Zoom">
+              <button
+                className="zoom-btn"
+                aria-label="Zoom out"
+                disabled={zoom <= 0.5}
+                onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
+              >
+                −
+              </button>
+              <span className="zoom-val">{Math.round(zoom * 100)}%</span>
+              <button
+                className="zoom-btn"
+                aria-label="Zoom in"
+                disabled={zoom >= 2}
+                onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
+              >
+                +
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -695,16 +733,20 @@ function CanvasEditor({
   id,
   version,
   selection,
+  zoom,
   onState,
   onError,
   onOpenFind,
+  onPageCount,
 }: {
   id: string;
   version: number;
   selection?: SelectionGeom;
+  zoom: number;
   onState: (s: SessionState) => void;
   onError: (msg: string) => void;
   onOpenFind: (mode: "find" | "replace") => void;
+  onPageCount: (n: number) => void;
 }) {
   const [info, setInfo] = useState<PageInfo | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -724,7 +766,10 @@ function CanvasEditor({
     api
       .pageInfo(id)
       .then((i) => {
-        if (!cancelled) setInfo(i);
+        if (!cancelled) {
+          setInfo(i);
+          onPageCount(i.count);
+        }
       })
       .catch((e) => {
         if (!cancelled) onError(e instanceof ApiError ? e.message : "Failed to render pages");
@@ -732,7 +777,7 @@ function CanvasEditor({
     return () => {
       cancelled = true;
     };
-  }, [id, version, onError]);
+  }, [id, version, onError, onPageCount]);
 
   // Focus the canvas once its pages first render, so typing works immediately
   // without a click. Only once (a ref guard), so a later re-render — e.g. a
@@ -877,9 +922,10 @@ function CanvasEditor({
     [pump],
   );
 
-  // Find the page under a client point and the point within it, in layout points
-  // (the page box is sized so 1 point = 1 CSS px). `elementFromPoint` keeps this
-  // correct during a captured drag, even when the cursor leaves the page.
+  // Find the page under a client point and the point within it, in layout points.
+  // The page box is displayed at `zoom` CSS px per point, so divide back out.
+  // `elementFromPoint` keeps this correct during a captured drag, even when the
+  // cursor leaves the page.
   function pointFromClient(clientX: number, clientY: number) {
     const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
     const paper = el?.closest<HTMLElement>(".paper");
@@ -887,8 +933,8 @@ function CanvasEditor({
     const rect = paper.getBoundingClientRect();
     return {
       page: Number(paper.dataset.page),
-      x: Math.min(Math.max(clientX - rect.left, 0), rect.width),
-      y: Math.min(Math.max(clientY - rect.top, 0), rect.height),
+      x: Math.min(Math.max(clientX - rect.left, 0), rect.width) / zoom,
+      y: Math.min(Math.max(clientY - rect.top, 0), rect.height) / zoom,
     };
   }
 
@@ -1046,6 +1092,7 @@ function CanvasEditor({
           page={i}
           count={info.count}
           version={version}
+          zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
         />
@@ -1064,6 +1111,7 @@ function PagePaper({
   page,
   count,
   version,
+  zoom,
   caret,
   rects,
 }: {
@@ -1071,16 +1119,18 @@ function PagePaper({
   page: number;
   count: number;
   version: number;
+  zoom: number;
   caret: CaretRect | null;
   rects: SelRect[];
 }) {
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  // Natural page size in layout points (image is rendered at RENDER_SCALE).
+  const [pts, setPts] = useState<{ w: number; h: number } | null>(null);
 
   return (
     <div
       className="paper"
       data-page={page}
-      style={size ? { width: size.w, height: size.h } : undefined}
+      style={pts ? { width: pts.w * zoom, height: pts.h * zoom } : undefined}
     >
       <img
         className="paper-img"
@@ -1088,7 +1138,7 @@ function PagePaper({
         alt={`Page ${page + 1} of ${count}`}
         draggable={false}
         onLoad={(e) =>
-          setSize({
+          setPts({
             w: e.currentTarget.naturalWidth / RENDER_SCALE,
             h: e.currentTarget.naturalHeight / RENDER_SCALE,
           })
@@ -1098,17 +1148,17 @@ function PagePaper({
         <div
           key={k}
           className="sel-rect"
-          style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
+          style={{ left: r.x * zoom, top: r.y * zoom, width: r.w * zoom, height: r.h * zoom }}
         />
       ))}
       {caret && (
         <div
           className="caret"
           style={{
-            left: caret.x,
-            top: caret.top,
-            width: Math.max(caret.width, 1.5),
-            height: caret.height,
+            left: caret.x * zoom,
+            top: caret.top * zoom,
+            width: Math.max(caret.width * zoom, 1.5),
+            height: caret.height * zoom,
           }}
         />
       )}

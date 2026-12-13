@@ -690,3 +690,41 @@ button.link:hover {
   color: var(--accent-ink);
   background: var(--accent-weak);
 }
+.status-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.status-right {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.zoom-btn {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: none;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  font: inherit;
+  color: var(--muted);
+}
+.zoom-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.zoom-val {
+  min-width: 3rem;
+  text-align: center;
+}
