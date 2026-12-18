@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
 import type { FormatState, ParagraphState, StyleInfo, TabStop, WordCount } from "./api";
+import { addRecentFont, getRecentFonts } from "./recentFonts";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
  *  the version the previous one produced). */
@@ -126,6 +127,7 @@ export function FontDialog({
     if (smallCaps !== bool(f.smallCaps))
       cmds.push({ command: "format.smallCaps", params: { value: smallCaps } });
     if (color !== initialColor) cmds.push({ command: "format.color", params: { color } });
+    if (font && font !== f.font) addRecentFont(font);
     void runSeq(cmds).then(onClose);
   };
 
@@ -133,6 +135,13 @@ export function FontDialog({
   // Always include the current family so a font not in the catalog stays selected.
   const base = fonts && fonts.length ? fonts : DIALOG_FONTS;
   const families = font && !base.includes(font) ? [font, ...base] : base;
+  // Recently-used families that are in the catalog, shown first for quick reuse.
+  const recents = getRecentFonts().filter((r) => families.includes(r));
+  const rest = families.filter((n) => !recents.includes(n));
+  // When the chosen font isn't installed, the engine reports the face it's drawn
+  // in instead; surface that so the user knows it's substituted.
+  const shownAs = typeof f.fontShownAs === "string" ? f.fontShownAs : null;
+  const substituted = shownAs !== null && shownAs !== font && font !== "";
 
   const check = (label: string, on: boolean, set: (v: boolean) => void) => (
     <label className="dlg-check">
@@ -148,12 +157,26 @@ export function FontDialog({
           <span>Font</span>
           <select value={families.includes(font) ? font : ""} onChange={(e) => setFont(e.target.value)}>
             <option value="">{font || "(mixed)"}</option>
-            {families.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
+            {recents.length > 0 && (
+              <optgroup label="Recent">
+                {recents.map((n) => (
+                  <option key={`r-${n}`} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="All fonts">
+              {rest.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </optgroup>
           </select>
+          {substituted && (
+            <span className="dlg-hint">Not installed — shown as {shownAs}</span>
+          )}
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Size</span>

@@ -10,6 +10,7 @@ import type { EngineCommand, FormatState, ParagraphState, StyleInfo } from "./ap
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
+import { addRecentFont, getRecentFonts } from "./recentFonts";
 
 // Registry-sourced enrichment for the (curated) ribbon buttons: labels/shortcuts
 // from the engine catalog and the live disabled set. The layout stays curated;
@@ -280,6 +281,7 @@ export function Ribbon({
   format,
   paragraph,
   styles,
+  fonts,
   cmdMeta,
   disabledCommands,
   busy,
@@ -300,6 +302,8 @@ export function Ribbon({
   paragraph?: ParagraphState | null;
   /** The document's styles, for the Quick-Styles gallery. */
   styles?: StyleInfo[];
+  /** Available font families from the engine catalog, for the font box. */
+  fonts?: string[];
   /** Engine command catalog (labels/shortcuts) keyed by id. */
   cmdMeta: Map<string, EngineCommand>;
   /** Ids the engine reports disabled right now, for live grey-out. */
@@ -347,6 +351,7 @@ export function Ribbon({
           format={format}
           paragraph={paragraph}
           styles={styles}
+          fonts={fonts}
           busy={busy}
           enrich={enrich}
           onCommand={onCommand}
@@ -663,6 +668,7 @@ function FormatBar({
   format,
   paragraph,
   styles,
+  fonts,
   busy,
   enrich,
   onCommand,
@@ -673,6 +679,7 @@ function FormatBar({
   format?: FormatState;
   paragraph?: ParagraphState | null;
   styles?: StyleInfo[];
+  fonts?: string[];
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
@@ -684,6 +691,17 @@ function FormatBar({
   const font = typeof f.font === "string" ? f.font : "";
   const size = typeof f.size === "number" ? f.size : null;
   const styleName = typeof f.styleName === "string" ? f.styleName : "";
+  // Font box: the engine catalog (fallback to a built-in list before it loads),
+  // the current family kept selectable, and recently-used families shown first.
+  const fontBase = fonts && fonts.length ? fonts : FB_FONTS;
+  const fontFamilies = font && !fontBase.includes(font) ? [font, ...fontBase] : fontBase;
+  const fontRecents = getRecentFonts().filter((r) => fontFamilies.includes(r));
+  const fontRest = fontFamilies.filter((n) => !fontRecents.includes(n));
+  const applyFont = (name: string) => {
+    if (!name) return;
+    addRecentFont(name);
+    onCommand("format.font", { name });
+  };
   // Quick-Styles gallery: the document's gallery members (paragraph + linked),
   // falling back to a small built-in set before the catalog loads.
   const quickStyles = (styles ?? []).filter((s) => s.quick && s.kind !== "numbering");
@@ -765,18 +783,29 @@ function FormatBar({
             <select
               className="fb-select fb-font"
               title="Font"
-              value={FB_FONTS.includes(font) ? font : ""}
+              value={fontFamilies.includes(font) ? font : ""}
               disabled={busy}
-              onChange={(e) => e.target.value && onCommand("format.font", { name: e.target.value })}
+              onChange={(e) => applyFont(e.target.value)}
             >
               <option value="" disabled>
                 {font || "Font"}
               </option>
-              {FB_FONTS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
+              {fontRecents.length > 0 && (
+                <optgroup label="Recent">
+                  {fontRecents.map((n) => (
+                    <option key={`r-${n}`} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="All fonts">
+                {fontRest.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <select
               className="fb-select fb-size"

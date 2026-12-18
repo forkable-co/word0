@@ -1688,3 +1688,12 @@ button.link:hover {
   justify-content: space-between;
   align-items: baseline;
 }
+
+/* Inline hint under a dialog field (e.g. a substituted-font note). */
+.dlg-hint {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--ink-subtle, var(--ink));
+  opacity: 0.75;
+}
