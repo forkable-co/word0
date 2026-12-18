@@ -161,7 +161,7 @@ Find/Replace, the context menu, and direct canvas editing. The rest, by priority
   Borders & Shading, Page Setup (pre-filled), Columns (incl. unequal widths), Line
   Numbers, Hyphenation, Word Count, Go To, and Define New Bullet / Number Format
   dialogs. Backed by non-writing `document.{fonts,styles,wordCount,pageSetup}` reads.
-- **Tier B — reviewing & collaboration — mostly done** (#60–#68).
+- **Tier B — reviewing & collaboration — ✅ done** (#60–#68, #70–#71).
   Shipped as docked panes: a **Reviewing** pane (toggle tracking/markup, list
   changes, accept/reject per change and all), a **Proofing** pane (spelling/grammar
   with suggestions, ignore, add-to-dictionary — English is embedded, no pack
@@ -172,8 +172,11 @@ Find/Replace, the context menu, and direct canvas editing. The rest, by priority
   picking another of the tenant's documents or by uploading a `.docx` (both
   authz-scoped), over `POST /v1/documents/{id}/compare[/upload]`. Backed by
   non-writing `document.{changes,proofing,accessibility}` reads plus
-  `DocCtx::compare_into`. **Remaining:** the **Alt-Text** editing pane (per-object;
-  sits closer to Tier C, tracked on #62).
+  `DocCtx::compare_into`. Closed out by the **Alt-Text** pane (#62): a docked pane
+  listing the body's drawings with their alt text, to describe each or mark it
+  decorative, over the non-writing `document.objects` read + the engine's
+  `select.range` → `object.altText`. (Alt text for drawings in headers/footers/
+  notes, and for tables, is a Tier-C-adjacent follow-up.)
 - **Tier C — graphics & objects** (largest effort, in-canvas). Object
   select/move/resize/rotate, picture crop, Format Shape, the Shapes/WordArt/
   SmartArt/Charts surfaces, ink and table-pen tools, on-canvas equation editing,
