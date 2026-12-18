@@ -177,10 +177,22 @@ Find/Replace, the context menu, and direct canvas editing. The rest, by priority
   decorative, over the non-writing `document.objects` read + the engine's
   `select.range` → `object.altText`. (Alt text for drawings in headers/footers/
   notes, and for tables, is a Tier-C-adjacent follow-up.)
-- **Tier C — graphics & objects** (largest effort, in-canvas). Object
-  select/move/resize/rotate, picture crop, Format Shape, the Shapes/WordArt/
-  SmartArt/Charts surfaces, ink and table-pen tools, on-canvas equation editing,
-  content-control interaction, and the Icons library.
+- **Tier C — graphics & objects** (largest effort, in-canvas; tracked on #81).
+  The SPA renders page PNGs with a caret/selection overlay, so Tier C is mostly an
+  *interaction + contextual-UI* effort: the object/graphics commands
+  (`arrange.*`, `picture.*`, `shape.*`, `object.*`, `equation.*`, `insert.*`)
+  already exist and are bridged by `engine.execute`, and the layout already
+  hit-tests objects (`DocLayout::object_at → ObjectHit { rect, spin, path, … }`).
+  Scoped, foundation first:
+  - **C1 (#73)** — in-canvas object selection: geometry read + click-to-select
+    overlay (enables C2–C5).
+  - **C2 (#74)** — move / resize / rotate handles on the selected object.
+  - **C3 (#75)** — Picture Format contextual tab (crop, adjust, styles, reset/change).
+  - **C4 (#76)** — Shape / Text-Box Format tab (fill, outline, effects, text).
+  - **C5 (#77)** — Arrange group (position, wrap, order, align, group, rotate, selection pane).
+  - **C6 (#78)** — insert pictures, shapes, icons, text boxes, WordArt.
+  - **C7 (#79)** — on-canvas equation editing (Equation tab).
+  - **C8 (#80)** — SmartArt, Charts & content-control interaction.
 - **Tier D — References & Mailings** (dialog-heavy; buttons present but inert).
   TOC and its options/styles, Captions, Cross-reference, Index, Source Manager,
   Footnote/Endnote options; and the full mail-merge dialog suite.
