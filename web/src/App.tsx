@@ -20,6 +20,8 @@ import {
   type InspectBlock,
   type PageInfo,
   type SelRect,
+  type ChangeInfo,
+  type ChangesState,
   type SelectionGeom,
   type SessionState,
   type StyleInfo,
@@ -283,6 +285,8 @@ function Editor({
   >(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [changes, setChanges] = useState<ChangesState>({ changes: [], tracking: false, showMarkup: true });
   const [styles, setStyles] = useState<StyleInfo[]>([]);
   const [modifyStyle, setModifyStyle] = useState<StyleInfo | null>(null);
   // The engine's command catalog (labels, shortcuts), keyed by id, read once per
@@ -436,6 +440,21 @@ function Editor({
     api.styles(id).then(setStyles).catch(() => {});
   }, [id]);
 
+  // Keep the Reviewing pane's change list fresh while it's open: re-read on each
+  // version bump (any edit under tracking adds or resolves a change).
+  const docVersion = doc?.version;
+  useEffect(() => {
+    if (!reviewOpen || !id) return;
+    let cancelled = false;
+    api
+      .changes(id)
+      .then((c) => !cancelled && setChanges(c))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [reviewOpen, id, docVersion]);
+
   async function insertText(e: React.FormEvent) {
     e.preventDefault();
     if (!insert.trim()) return;
@@ -524,6 +543,7 @@ function Editor({
           onTogglePane={(name) => {
             if (name === "comments") setCommentsOpen((o) => !o);
             else if (name === "styles") setStylesOpen((o) => !o);
+            else if (name === "review") setReviewOpen((o) => !o);
           }}
         />
       ) : (
@@ -617,6 +637,27 @@ function Editor({
               reloadStyles();
             }}
             onClose={() => setStylesOpen(false)}
+          />
+        )}
+
+        {reviewOpen && id && doc && (
+          <ReviewPane
+            state={changes}
+            busy={busy}
+            onToggleTracking={() => void run("review.trackChanges", { value: !changes.tracking })}
+            onToggleMarkup={() => void run("review.showMarkup", { value: !changes.showMarkup })}
+            onAcceptAll={() => void run("review.acceptAll", {})}
+            onRejectAll={() => void run("review.rejectAll", {})}
+            onSelect={(c) => void run("select.range", { anchor: c.start, focus: c.end })}
+            onAccept={(c) => void runSeq([
+              { command: "select.range", params: { anchor: c.start, focus: c.end } },
+              { command: "review.accept", params: {} },
+            ])}
+            onReject={(c) => void runSeq([
+              { command: "select.range", params: { anchor: c.start, focus: c.end } },
+              { command: "review.reject", params: {} },
+            ])}
+            onClose={() => setReviewOpen(false)}
           />
         )}
       </div>
@@ -844,6 +885,110 @@ function StylesPane({
                   ×
                 </button>
               )}
+            </li>
+          ))
+        )}
+      </ul>
+    </aside>
+  );
+}
+
+// Human-readable label for a tracked change's kind.
+function changeKindLabel(kind: string): string {
+  switch (kind) {
+    case "insert":
+      return "Inserted";
+    case "delete":
+      return "Deleted";
+    case "format":
+      return "Formatted";
+    case "moveFrom":
+      return "Moved from";
+    case "moveTo":
+      return "Moved to";
+    case "cellMerge":
+      return "Merged cells";
+    case "cellSplit":
+      return "Split cells";
+    default:
+      return kind;
+  }
+}
+
+// The Reviewing pane (Review › Tracking › Reviewing Pane): toggles tracking and
+// markup display, lists the document's tracked changes, and accepts/rejects them
+// — individually (click selects the change on the canvas) or all at once.
+function ReviewPane({
+  state,
+  busy,
+  onToggleTracking,
+  onToggleMarkup,
+  onAcceptAll,
+  onRejectAll,
+  onSelect,
+  onAccept,
+  onReject,
+  onClose,
+}: {
+  state: ChangesState;
+  busy: boolean;
+  onToggleTracking: () => void;
+  onToggleMarkup: () => void;
+  onAcceptAll: () => void;
+  onRejectAll: () => void;
+  onSelect: (c: ChangeInfo) => void;
+  onAccept: (c: ChangeInfo) => void;
+  onReject: (c: ChangeInfo) => void;
+  onClose: () => void;
+}) {
+  const { changes, tracking, showMarkup } = state;
+  return (
+    <aside className="review-pane" aria-label="Reviewing">
+      <div className="review-head">
+        <span>Reviewing</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close reviewing">
+          ×
+        </button>
+      </div>
+      <div className="review-toolbar">
+        <label className="dlg-check">
+          <input type="checkbox" checked={tracking} disabled={busy} onChange={onToggleTracking} />
+          Track changes
+        </label>
+        <label className="dlg-check">
+          <input type="checkbox" checked={showMarkup} disabled={busy} onChange={onToggleMarkup} />
+          Show markup
+        </label>
+      </div>
+      <div className="review-actions">
+        <button className="btn" disabled={busy || changes.length === 0} onClick={onAcceptAll}>
+          Accept all
+        </button>
+        <button className="btn" disabled={busy || changes.length === 0} onClick={onRejectAll}>
+          Reject all
+        </button>
+      </div>
+      <ul className="review-list">
+        {changes.length === 0 ? (
+          <li className="muted">No tracked changes.</li>
+        ) : (
+          changes.map((c, i) => (
+            <li key={i} className="review-item">
+              <button className="review-select" disabled={busy} onClick={() => onSelect(c)} title="Show in document">
+                <span className="review-kind">
+                  {c.description ?? changeKindLabel(c.kind)}
+                  {c.author ? ` · ${c.author}` : ""}
+                </span>
+                {c.text && <span className="review-text">{c.text}</span>}
+              </button>
+              <div className="review-item-actions">
+                <button className="styles-action" disabled={busy} onClick={() => onAccept(c)} aria-label="Accept change" title="Accept">
+                  ✓
+                </button>
+                <button className="styles-action" disabled={busy} onClick={() => onReject(c)} aria-label="Reject change" title="Reject">
+                  ✗
+                </button>
+              </div>
             </li>
           ))
         )}

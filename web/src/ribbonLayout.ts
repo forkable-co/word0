@@ -36,7 +36,7 @@ export type RibbonItemDef = {
     | "wordCount"
     | "goto";
   /** When set, the button toggles a side pane instead of running its command. */
-  pane?: "comments";
+  pane?: "comments" | "review";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -307,7 +307,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Tracking",
         items: [
           { label: "Track Changes", command: "review.trackChanges", icon: "trackChanges", big: true },
-          { label: "Reviewing Pane", command: "review.changes", icon: "reviewingPane" },
+          { label: "Reviewing Pane", command: "review.changes", icon: "reviewingPane", pane: "review" },
         ],
       },
       {

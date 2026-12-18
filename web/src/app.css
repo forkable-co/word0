@@ -1740,3 +1740,90 @@ button.link:hover {
   border-color: var(--accent, var(--ink));
   background: var(--accent-soft, var(--line));
 }
+
+/* Reviewing pane (Review › Tracking › Reviewing Pane). */
+.review-pane {
+  width: 280px;
+  flex: none;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  color: var(--ink);
+}
+.review-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.6rem 0.8rem 0.2rem;
+}
+.review-actions {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+.review-actions .btn {
+  flex: 1;
+}
+.review-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+}
+.review-item {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 0.1rem;
+}
+.review-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--r-sm);
+}
+.review-select:hover:not(:disabled) {
+  background: var(--line);
+}
+.review-kind {
+  font-size: 0.78rem;
+  color: var(--ink-subtle, var(--ink));
+  opacity: 0.8;
+}
+.review-text {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-item-actions {
+  display: flex;
+  flex: none;
+}

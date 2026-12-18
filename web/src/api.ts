@@ -113,6 +113,26 @@ export type StyleInfo = {
   next: string | null;
 };
 
+/** One tracked change (`document.changes`). `start`/`end` are opaque positions
+ *  read from the server and passed back (e.g. to select the change). */
+export type ChangeInfo = {
+  kind: string;
+  start: Pos;
+  end: Pos;
+  text: string;
+  author: string | null;
+  date: string | null;
+  description?: string;
+  move?: string;
+};
+
+/** The Reviewing pane's state: the tracked changes and the tracking/markup flags. */
+export type ChangesState = {
+  changes: ChangeInfo[];
+  tracking: boolean;
+  showMarkup: boolean;
+};
+
 /** Current section page setup (`document.pageSetup`), in points, for the Page
  *  Setup dialog pre-fill. */
 export type PageSetupInfo = {
@@ -384,6 +404,18 @@ export const api = {
   async pageSetup(id: string): Promise<PageSetupInfo> {
     const res = await api.runSession(id, "document.pageSetup");
     return (res.result ?? {}) as PageSetupInfo;
+  },
+
+  /** Tracked changes plus the tracking/markup flags, for the Reviewing pane. A
+   *  non-writing read; accepting/rejecting is a separate write. */
+  async changes(id: string): Promise<ChangesState> {
+    const res = await api.runSession(id, "document.changes");
+    const r = (res.result ?? {}) as { changes?: unknown; tracking?: unknown; showMarkup?: unknown };
+    return {
+      changes: Array.isArray(r.changes) ? (r.changes as ChangeInfo[]) : [],
+      tracking: r.tracking === true,
+      showMarkup: r.showMarkup === true,
+    };
   },
 
   /** The available font families, for the Font dialog and font picker. A
