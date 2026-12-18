@@ -223,6 +223,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(EngineCommands));
     r.register(Arc::new(EngineExecute));
     r.register(Arc::new(DocumentFonts));
+    r.register(Arc::new(DocumentStyles));
     r
 }
 
@@ -412,6 +413,33 @@ impl Command<DocCtx> for DocumentFonts {
     }
 }
 
+/// `document.styles` — the document's styles (`{ id, name, kind, quick, basedOn }`
+/// each), for the Styles pane and the Quick-Styles gallery. A dedicated **read**
+/// (writes = false) wrapping the engine's `styles.list`, so listing and the gallery
+/// neither need `edit` nor bump the version. Applying a style is a separate write
+/// (`styles.apply` via `engine.execute`).
+struct DocumentStyles;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentStyles {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.styles",
+            "List the document's styles (for the Styles pane / Quick-Styles gallery).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        let list = session
+            .run("styles.list", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))?;
+        Ok(json!({ "styles": list }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +487,27 @@ mod tests {
         assert!(
             families.iter().all(|f| f.is_string()),
             "every family is a string name"
+        );
+    }
+
+    #[tokio::test]
+    async fn document_styles_lists_named_styles_as_a_read() {
+        // The Styles pane and Quick-Styles gallery populate from this. It returns
+        // the document's styles — a new document always has the built-in ones —
+        // and, dispatched with can_edit=false, proves it's a read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        let out = reg
+            .dispatch(&ctx, "document.styles", json!({}), false)
+            .await
+            .expect("document.styles runs without edit");
+        let styles = out["styles"].as_array().expect("styles is an array");
+        assert!(!styles.is_empty(), "a new document has built-in styles");
+        assert!(
+            styles
+                .iter()
+                .all(|s| s.get("name").and_then(|n| n.as_str()).is_some()),
+            "every style carries a name"
         );
     }
 

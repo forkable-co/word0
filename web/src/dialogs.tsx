@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FormatState, ParagraphState } from "./api";
+import type { FormatState, ParagraphState, StyleInfo } from "./api";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
  *  the version the previous one produced). */
@@ -376,6 +376,72 @@ export function LinkDialog({
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
+      </label>
+    </Modal>
+  );
+}
+
+/** The New Style dialog (Home › Styles › New). Creates a paragraph style via
+ *  `styles.create`; `basedOn` inherits from an existing style and
+ *  `fromSelection` seeds it with the caret's current formatting (as Word does).
+ *  After creation the caller reloads the style list. */
+export function NewStyleDialog({
+  styles,
+  runSeq,
+  onCreated,
+  onClose,
+}: {
+  styles: StyleInfo[];
+  runSeq: RunSeq;
+  onCreated: () => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [basedOn, setBasedOn] = useState("");
+  const [fromSelection, setFromSelection] = useState(true);
+  const paragraphStyles = styles.filter((s) => s.kind === "paragraph");
+
+  const ok = () => {
+    const n = name.trim();
+    if (!n) return;
+    const params: Record<string, unknown> = { name: n, fromSelection };
+    if (basedOn) params.basedOn = basedOn;
+    void runSeq([{ command: "styles.create", params }]).then(() => {
+      onCreated();
+      onClose();
+    });
+  };
+
+  return (
+    <Modal title="New Style" onClose={onClose} onOk={ok} okLabel="Create">
+      <label className="dlg-field dlg-field-wide">
+        <span>Name</span>
+        <input
+          type="text"
+          placeholder="My Style"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoFocus
+        />
+      </label>
+      <label className="dlg-field dlg-field-wide">
+        <span>Style based on</span>
+        <select value={basedOn} onChange={(e) => setBasedOn(e.target.value)}>
+          <option value="">(none)</option>
+          {paragraphStyles.map((s) => (
+            <option key={s.id} value={s.name}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="dlg-check">
+        <input
+          type="checkbox"
+          checked={fromSelection}
+          onChange={(e) => setFromSelection(e.target.checked)}
+        />
+        Use the current selection's formatting
       </label>
     </Modal>
   );
