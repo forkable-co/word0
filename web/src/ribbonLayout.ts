@@ -36,7 +36,7 @@ export type RibbonItemDef = {
     | "wordCount"
     | "goto";
   /** When set, the button toggles a side pane instead of running its command. */
-  pane?: "comments" | "review" | "restrict";
+  pane?: "comments" | "review" | "restrict" | "a11y";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -283,6 +283,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
           { label: "Spelling & Grammar", command: "review.spelling", icon: "spelling", big: true },
           { label: "Thesaurus", command: "review.thesaurus", icon: "thesaurus" },
           { label: "Word Count", command: "review.wordCount", icon: "wordCount", dialog: "wordCount" },
+          { label: "Check Accessibility", command: "file.accessibility", icon: "accessibility", pane: "a11y" },
         ],
       },
       {

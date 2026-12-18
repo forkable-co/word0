@@ -22,6 +22,8 @@ import {
   type SelRect,
   type ChangeInfo,
   type ChangesState,
+  type A11yIssue,
+  type AccessibilityReport,
   type SelectionGeom,
   type SessionState,
   type StyleInfo,
@@ -287,6 +289,8 @@ function Editor({
   const [stylesOpen, setStylesOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [restrictOpen, setRestrictOpen] = useState(false);
+  const [a11yOpen, setA11yOpen] = useState(false);
+  const [a11y, setA11y] = useState<AccessibilityReport>({ ok: true, issues: [] });
   const [changes, setChanges] = useState<ChangesState>({ changes: [], tracking: false, showMarkup: true });
   const [styles, setStyles] = useState<StyleInfo[]>([]);
   const [modifyStyle, setModifyStyle] = useState<StyleInfo | null>(null);
@@ -456,6 +460,19 @@ function Editor({
     };
   }, [reviewOpen, id, docVersion]);
 
+  // Re-run the accessibility checker while its pane is open (on each version bump).
+  useEffect(() => {
+    if (!a11yOpen || !id) return;
+    let cancelled = false;
+    api
+      .accessibility(id)
+      .then((r) => !cancelled && setA11y(r))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [a11yOpen, id, docVersion]);
+
   async function insertText(e: React.FormEvent) {
     e.preventDefault();
     if (!insert.trim()) return;
@@ -546,6 +563,7 @@ function Editor({
             else if (name === "styles") setStylesOpen((o) => !o);
             else if (name === "review") setReviewOpen((o) => !o);
             else if (name === "restrict") setRestrictOpen((o) => !o);
+            else if (name === "a11y") setA11yOpen((o) => !o);
           }}
         />
       ) : (
@@ -671,6 +689,16 @@ function Editor({
               void run("review.restrict", password ? { stop: true, password } : { stop: true })
             }
             onClose={() => setRestrictOpen(false)}
+          />
+        )}
+
+        {a11yOpen && id && doc && (
+          <A11yPane
+            report={a11y}
+            busy={busy}
+            onSelect={(c) => c.select && void run("select.range", c.select)}
+            onFix={(c) => c.action && void run(c.action.command, c.action.params ?? {})}
+            onClose={() => setA11yOpen(false)}
           />
         )}
       </div>
@@ -1082,6 +1110,62 @@ function RestrictPane({
           </button>
         </div>
       </div>
+    </aside>
+  );
+}
+
+// The Accessibility pane (Review › Proofing › Check Accessibility): lists the
+// checker's findings ranked by severity, jumps to one that has a location, and
+// offers a one-click fix where the checker provides an action.
+function A11yPane({
+  report,
+  busy,
+  onSelect,
+  onFix,
+  onClose,
+}: {
+  report: AccessibilityReport;
+  busy: boolean;
+  onSelect: (issue: A11yIssue) => void;
+  onFix: (issue: A11yIssue) => void;
+  onClose: () => void;
+}) {
+  const { ok, issues } = report;
+  return (
+    <aside className="a11y-pane" aria-label="Accessibility">
+      <div className="review-head">
+        <span>Accessibility</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close accessibility">
+          ×
+        </button>
+      </div>
+      <ul className="a11y-list">
+        {ok && issues.length === 0 ? (
+          <li className="muted">No accessibility issues found.</li>
+        ) : (
+          issues.map((issue, i) => (
+            <li key={i} className={`a11y-item a11y-${issue.kind}`}>
+              <div className="a11y-main">
+                <span className={`a11y-badge a11y-badge-${issue.kind}`}>{issue.kind}</span>
+                <span className="a11y-issue">{issue.issue}</span>
+              </div>
+              {issue.fix && <p className="a11y-fix">{issue.fix}</p>}
+              <div className="a11y-item-actions">
+                {issue.select && (
+                  <button className="link" disabled={busy} onClick={() => onSelect(issue)}>
+                    Show
+                  </button>
+                )}
+                {issue.action && (
+                  <button className="link" disabled={busy} onClick={() => onFix(issue)}>
+                    {issue.action.label}
+                  </button>
+                )}
+              </div>
+            </li>
+          ))
+        )}
+      </ul>
     </aside>
   );
 }
