@@ -781,17 +781,39 @@ export function PageSetupDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: 
 }
 
 /** The Columns dialog (Layout › Page Setup › More Columns). Sets the column
- *  count, the space between columns, and an optional line between, via
- *  `layout.columns`. Equal-width columns; unequal widths are a later step. */
+ *  count, spacing and an optional line between via `layout.columns`. With "Equal
+ *  column width" off, each column's width and the gap after it are given
+ *  individually (the engine's `widths` form, which also sets the count). */
 export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
-  const [count, setCount] = useState("1");
+  const [count, setCount] = useState(1);
   const [space, setSpace] = useState("36");
   const [separator, setSeparator] = useState(false);
+  const [equal, setEqual] = useState(true);
+  // Per-column [width, space-after] in points, used when widths are unequal.
+  const [widths, setWidths] = useState<[string, string][]>([["234", "36"]]);
+
+  // Keep the per-column rows in step with the count (default a sensible width).
+  const setColumnCount = (n: number) => {
+    const c = Math.max(1, Math.min(12, n || 1));
+    setCount(c);
+    setWidths((cur) => {
+      const next = cur.slice(0, c);
+      while (next.length < c) next.push(["234", "36"]);
+      return next;
+    });
+  };
+  const setWidthField = (i: number, j: 0 | 1, v: string) =>
+    setWidths((cur) => cur.map((row, k) => (k === i ? ((j === 0 ? [v, row[1]] : [row[0], v]) as [string, string]) : row)));
 
   const apply = () => {
-    const n = Math.max(1, Math.min(12, Number(count) || 1));
-    const params: Record<string, unknown> = { count: n, separator };
-    if (space.trim() !== "") params.space = Number(space);
+    const params: Record<string, unknown> = { separator };
+    if (equal) {
+      params.count = count;
+      if (space.trim() !== "") params.space = Number(space);
+    } else {
+      // [[width, space-after], …] — sets the count itself.
+      params.widths = widths.map(([w, s]) => [Number(w) || 0, Number(s) || 0]);
+    }
     void runSeq([{ command: "layout.columns", params }]).then(onClose);
   };
 
@@ -806,7 +828,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
             max="12"
             step="1"
             value={count}
-            onChange={(e) => setCount(e.target.value)}
+            onChange={(e) => setColumnCount(Number(e.target.value))}
           />
         </label>
         <label className="dlg-field dlg-field-sm">
@@ -816,10 +838,40 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
             min="0"
             step="1"
             value={space}
+            disabled={!equal}
             onChange={(e) => setSpace(e.target.value)}
           />
         </label>
       </div>
+      <label className="dlg-check">
+        <input type="checkbox" checked={equal} onChange={(e) => setEqual(e.target.checked)} />
+        Equal column width
+      </label>
+      {!equal && (
+        <fieldset className="dlg-effects">
+          <legend>Column widths (points)</legend>
+          {widths.map((row, i) => (
+            <div className="dlg-row" key={i}>
+              <span className="dlg-field-sm">Col {i + 1}</span>
+              <label className="dlg-field-sm">
+                <span>Width</span>
+                <input type="number" min="0" step="1" value={row[0]} onChange={(e) => setWidthField(i, 0, e.target.value)} />
+              </label>
+              <label className="dlg-field-sm">
+                <span>Space after</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={row[1]}
+                  disabled={i === widths.length - 1}
+                  onChange={(e) => setWidthField(i, 1, e.target.value)}
+                />
+              </label>
+            </div>
+          ))}
+        </fieldset>
+      )}
       <label className="dlg-check">
         <input type="checkbox" checked={separator} onChange={(e) => setSeparator(e.target.checked)} />
         Line between columns
