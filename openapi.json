@@ -359,6 +359,190 @@
         }
       }
     },
+    "/v1/documents/{id}/compare": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`POST /v1/documents/{id}/compare` — compare/combine against another stored\ndocument and store the tracked-changes result as a new document. Word's\n\"new third document\", with the revised side picked from the tenant's list.",
+        "operationId": "compare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The original document's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Result stored; caller is owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A document is not a parseable .docx"
+          },
+          "401": {
+            "description": "No active session"
+          },
+          "404": {
+            "description": "The original or revised is not viewable by the caller"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/compare/upload": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`POST /v1/documents/{id}/compare/upload` — like [`compare`], but the revised\nside is uploaded `.docx` bytes in the request body (Word's \"browse to a\nfile\"); options come from the query string.",
+        "operationId": "compare_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The original document's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CompareMode"
+            }
+          },
+          {
+            "name": "title",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "author",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "case_changes",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "white_space",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "formatting",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "level",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Raw .docx bytes of the revised document",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Result stored; caller is owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A document is not a parseable .docx"
+          },
+          "401": {
+            "description": "No active session"
+          },
+          "404": {
+            "description": "The original is not viewable by the caller"
+          }
+        }
+      }
+    },
     "/v1/documents/{id}/grants": {
       "post": {
         "tags": [
@@ -776,6 +960,127 @@
             "type": "integer",
             "format": "int64",
             "description": "Document version after the call (bumped if the command wrote)."
+          }
+        }
+      },
+      "CompareMode": {
+        "type": "string",
+        "description": "Compare or Combine. Both run the engine's diff; Word treats Combine as the\nmerge of two reviewers' tracked changes and Compare as a blackline of two\ndrafts.",
+        "enum": [
+          "compare",
+          "combine"
+        ]
+      },
+      "CompareReq": {
+        "type": "object",
+        "description": "`POST /v1/documents/{id}/compare` body — compare the document at `{id}` (the\noriginal) against another stored document (the revised), chosen from the\ntenant's list. The caller must be able to `view` both.",
+        "required": [
+          "revised_id"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Label the tracked changes with this author (default: the engine's)."
+          },
+          "case_changes": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Count letter-case-only differences as changes."
+          },
+          "formatting": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turn formatting differences into tracked formatting changes."
+          },
+          "level": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`\"word\"` (default) or `\"character\"` granularity."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/CompareMode",
+            "description": "Compare (default) or Combine."
+          },
+          "revised_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The revised document to compare against, by id."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title for the result document (default: `\"<Compare|Combine>: <original>\"`)."
+          },
+          "white_space": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Count white-space-only differences as changes."
+          }
+        }
+      },
+      "CompareResult": {
+        "type": "object",
+        "description": "The stored result of a Compare/Combine: a new tracked-changes document owned\nby the caller, plus the engine's change report.",
+        "required": [
+          "id",
+          "title",
+          "words",
+          "byte_len",
+          "version",
+          "changes",
+          "author",
+          "not_honoured"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "The author the tracked changes are labelled with."
+          },
+          "byte_len": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many changes the comparison produced.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "not_honoured": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Compare options the engine accepted but cannot honour yet."
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic-concurrency token; a freshly created document is at version 1."
+          },
+          "words": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },

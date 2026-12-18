@@ -9,7 +9,7 @@
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::IntoResponse;
@@ -19,10 +19,12 @@ use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
 use wordcraft_doc::StoryRef;
+use zero_auth::CurrentUser;
 use zero_authz::ObjectRef;
 
 use crate::auth::require_user;
 use crate::authz;
+use crate::commands::{CompareOpts, DocCtx};
 use crate::error::{AppError, Result};
 use crate::routes::AppState;
 
@@ -266,6 +268,279 @@ fn pdf_filename(title: &str) -> String {
         .collect();
     let stem = stem.trim_matches('_');
     format!("{}.pdf", if stem.is_empty() { "document" } else { stem })
+}
+
+/// Compare or Combine. Both run the engine's diff; Word treats Combine as the
+/// merge of two reviewers' tracked changes and Compare as a blackline of two
+/// drafts.
+#[derive(Deserialize, Default, Clone, Copy, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CompareMode {
+    #[default]
+    Compare,
+    Combine,
+}
+
+impl CompareMode {
+    fn is_combine(self) -> bool {
+        matches!(self, CompareMode::Combine)
+    }
+
+    fn verb(self) -> &'static str {
+        if self.is_combine() { "Combine" } else { "Compare" }
+    }
+}
+
+/// `POST /v1/documents/{id}/compare` body — compare the document at `{id}` (the
+/// original) against another stored document (the revised), chosen from the
+/// tenant's list. The caller must be able to `view` both.
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct CompareReq {
+    /// The revised document to compare against, by id.
+    revised_id: Uuid,
+    /// Compare (default) or Combine.
+    #[serde(default)]
+    mode: CompareMode,
+    /// Title for the result document (default: `"<Compare|Combine>: <original>"`).
+    title: Option<String>,
+    /// Label the tracked changes with this author (default: the engine's).
+    author: Option<String>,
+    /// Count letter-case-only differences as changes.
+    case_changes: Option<bool>,
+    /// Count white-space-only differences as changes.
+    white_space: Option<bool>,
+    /// Turn formatting differences into tracked formatting changes.
+    formatting: Option<bool>,
+    /// `"word"` (default) or `"character"` granularity.
+    level: Option<String>,
+}
+
+/// `POST /v1/documents/{id}/compare/upload` query — the same options as
+/// [`CompareReq`], for the upload variant whose body carries the revised `.docx`
+/// bytes directly (Word's "browse to a file" path).
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct CompareUploadQuery {
+    #[serde(default)]
+    mode: CompareMode,
+    title: Option<String>,
+    author: Option<String>,
+    case_changes: Option<bool>,
+    white_space: Option<bool>,
+    formatting: Option<bool>,
+    level: Option<String>,
+}
+
+/// The stored result of a Compare/Combine: a new tracked-changes document owned
+/// by the caller, plus the engine's change report.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct CompareResult {
+    id: Uuid,
+    title: String,
+    words: usize,
+    byte_len: usize,
+    /// Optimistic-concurrency token; a freshly created document is at version 1.
+    version: i64,
+    /// How many changes the comparison produced.
+    changes: u64,
+    /// The author the tracked changes are labelled with.
+    author: String,
+    /// Compare options the engine accepted but cannot honour yet.
+    not_honoured: Vec<String>,
+}
+
+/// `POST /v1/documents/{id}/compare` — compare/combine against another stored
+/// document and store the tracked-changes result as a new document. Word's
+/// "new third document", with the revised side picked from the tenant's list.
+#[utoipa::path(
+    post, path = "/v1/documents/{id}/compare", tag = "documents",
+    params(("id" = Uuid, Path, description = "The original document's id")),
+    request_body = CompareReq,
+    responses(
+        (status = 200, description = "Result stored; caller is owner", body = CompareResult),
+        (status = 400, description = "A document is not a parseable .docx"),
+        (status = 404, description = "The original or revised is not viewable by the caller"),
+        (status = 401, description = "No active session"),
+    ),
+)]
+pub async fn compare(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+    Json(req): Json<CompareReq>,
+) -> Result<Json<CompareResult>> {
+    let user = require_user(&session).await?;
+
+    // Load both sides (view-checked) and release the tenant transaction before
+    // the CPU-bound compare, which touches no DB.
+    let (orig_title, orig_bytes, rev_bytes) = {
+        let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+        let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+        for did in [id, req.revised_id] {
+            let obj = ObjectRef::new(authz::DOCUMENT, did);
+            if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+                return Err(AppError::NotFound);
+            }
+        }
+        let orig = sqlx::query("select title, bytes from documents where id = $1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let rev = sqlx::query("select bytes from documents where id = $1")
+            .bind(req.revised_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        tx.commit().await?;
+        let orig_title: String = orig.get("title");
+        let orig_bytes: Vec<u8> = orig.get("bytes");
+        let rev_bytes: Vec<u8> = rev.get("bytes");
+        (orig_title, orig_bytes, rev_bytes)
+    };
+
+    let opts = CompareOpts {
+        author: req.author,
+        case_changes: req.case_changes,
+        white_space: req.white_space,
+        formatting: req.formatting,
+        level: req.level,
+    };
+    let (bytes, words, report) = run_compare(&orig_bytes, &rev_bytes, req.mode.is_combine(), &opts)?;
+    let title = req.title.unwrap_or_else(|| format!("{}: {orig_title}", req.mode.verb()));
+    store_compare_result(&st, &user, title, bytes, words, &report).await.map(Json)
+}
+
+/// `POST /v1/documents/{id}/compare/upload` — like [`compare`], but the revised
+/// side is uploaded `.docx` bytes in the request body (Word's "browse to a
+/// file"); options come from the query string.
+#[utoipa::path(
+    post, path = "/v1/documents/{id}/compare/upload", tag = "documents",
+    params(("id" = Uuid, Path, description = "The original document's id"), CompareUploadQuery),
+    request_body(content = Vec<u8>, description = "Raw .docx bytes of the revised document", content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "Result stored; caller is owner", body = CompareResult),
+        (status = 400, description = "A document is not a parseable .docx"),
+        (status = 404, description = "The original is not viewable by the caller"),
+        (status = 401, description = "No active session"),
+    ),
+)]
+pub async fn compare_upload(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+    Query(q): Query<CompareUploadQuery>,
+    body: Bytes,
+) -> Result<Json<CompareResult>> {
+    let user = require_user(&session).await?;
+
+    let (orig_title, orig_bytes) = {
+        let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+        let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+        let obj = ObjectRef::new(authz::DOCUMENT, id);
+        if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+            return Err(AppError::NotFound);
+        }
+        let orig = sqlx::query("select title, bytes from documents where id = $1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        tx.commit().await?;
+        let orig_title: String = orig.get("title");
+        let orig_bytes: Vec<u8> = orig.get("bytes");
+        (orig_title, orig_bytes)
+    };
+
+    let opts = CompareOpts {
+        author: q.author,
+        case_changes: q.case_changes,
+        white_space: q.white_space,
+        formatting: q.formatting,
+        level: q.level,
+    };
+    let (bytes, words, report) = run_compare(&orig_bytes, body.as_ref(), q.mode.is_combine(), &opts)?;
+    let title = q.title.unwrap_or_else(|| format!("{}: {orig_title}", q.mode.verb()));
+    store_compare_result(&st, &user, title, bytes, words, &report).await.map(Json)
+}
+
+/// Compare/combine `original` against `revised` (both raw `.docx`), returning the
+/// result's `.docx` bytes, its word count and the engine's change report. Pure
+/// and synchronous (no DB, no `.await`), so its owned result can cross the later
+/// insert's await without holding the engine `Session`.
+fn run_compare(
+    original: &[u8],
+    revised: &[u8],
+    combine: bool,
+    opts: &CompareOpts,
+) -> Result<(Vec<u8>, usize, Value)> {
+    let doc = wordcraft_docx::read(original)
+        .map_err(|_| AppError::BadRequest("the original document is not a parseable .docx"))?;
+    // Fail fast with a 400 on a bad revised side (an upload or a corrupt stored
+    // file), rather than letting the engine surface it as a 500.
+    wordcraft_docx::read(revised)
+        .map_err(|_| AppError::BadRequest("the revised document is not a parseable .docx"))?;
+    let ctx = DocCtx::new(doc);
+    let report = ctx
+        .compare_into(revised, combine, opts)
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("compare failed: {e:?}")))?;
+    let bytes = ctx
+        .serialize_docx()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("result serialize failed: {e:?}")))?;
+    let (_text, _paras, words) = ctx
+        .snapshot()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("result snapshot failed: {e:?}")))?;
+    Ok((bytes, words, report))
+}
+
+/// Store a Compare/Combine result as a new document owned by the caller, and
+/// build its [`CompareResult`] (merging the engine's change `report`). Mirrors
+/// [`create`]'s insert + owner grant.
+async fn store_compare_result(
+    st: &AppState,
+    user: &CurrentUser,
+    title: String,
+    bytes: Vec<u8>,
+    words: usize,
+    report: &Value,
+) -> Result<CompareResult> {
+    let byte_len = bytes.len();
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let id: Uuid = sqlx::query_scalar(
+        "insert into documents (tenant_id, title, format, byte_len, word_count, bytes) \
+         values ($1, $2, 'docx', $3, $4, $5) returning id",
+    )
+    .bind(user.tenant_id)
+    .bind(&title)
+    .bind(byte_len as i32)
+    .bind(words as i32)
+    .bind(&bytes)
+    .fetch_one(&mut *tx)
+    .await?;
+    authz::grant_user(&mut tx, user.tenant_id, authz::DOCUMENT, id, "owner", user.user_id).await?;
+    tx.commit().await?;
+
+    let changes = report.get("changes").and_then(Value::as_u64).unwrap_or(0);
+    let author = report
+        .get("author")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let not_honoured = report
+        .get("notHonoured")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+
+    Ok(CompareResult {
+        id,
+        title,
+        words,
+        byte_len,
+        version: 1,
+        changes,
+        author,
+        not_honoured,
+    })
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

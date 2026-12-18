@@ -171,6 +171,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /v1/documents/{id}/compare` — compare/combine against another stored
+         *     document and store the tracked-changes result as a new document. Word's
+         *     "new third document", with the revised side picked from the tenant's list.
+         */
+        post: operations["compare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{id}/compare/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /v1/documents/{id}/compare/upload` — like [`compare`], but the revised
+         *     side is uploaded `.docx` bytes in the request body (Word's "browse to a
+         *     file"); options come from the query string.
+         */
+        post: operations["compare_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}/grants": {
         parameters: {
             query?: never;
@@ -187,6 +229,33 @@ export interface paths {
         post: operations["add_grant"];
         /** `DELETE /v1/documents/{id}/grants` — revoke a user's relation. Requires `manage`. */
         delete: operations["remove_grant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{id}/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /v1/documents/{id}/inspect` — the document's structured read-model (the
+         *     engine's `document.inspect`): logical blocks (paragraphs with their style,
+         *     runs and formatting, lists, tables), parts, sections, selection and counts.
+         *     View-gated and stateless over the stored document, like the page rasters.
+         * @description This is the agent read-model and the source for the editor's accessible-text
+         *     layer over the rendered pages: the engine's layout stays the visual authority
+         *     (the PNGs), while this gives real, structured text for screen readers, agents
+         *     and search — the same decoupling the desktop app uses (opaque canvas +
+         *     `document.inspect` + accessibility tree).
+         */
+        get: operations["document_inspect"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -324,6 +393,11 @@ export interface components {
             id: string;
             /** @description Human-readable parameter shape. */
             params: string;
+            /**
+             * @description How much care the command needs before running: `safe`, `guarded` or
+             *     `costly`. This server's commands are all `safe`.
+             */
+            risk: string;
             summary: string;
             /** @description Whether the command mutates the document (needs `edit`). */
             writes: boolean;
@@ -340,6 +414,64 @@ export interface components {
              * @description Document version after the call (bumped if the command wrote).
              */
             version: number;
+        };
+        /**
+         * @description Compare or Combine. Both run the engine's diff; Word treats Combine as the
+         *     merge of two reviewers' tracked changes and Compare as a blackline of two
+         *     drafts.
+         * @enum {string}
+         */
+        CompareMode: "compare" | "combine";
+        /**
+         * @description `POST /v1/documents/{id}/compare` body — compare the document at `{id}` (the
+         *     original) against another stored document (the revised), chosen from the
+         *     tenant's list. The caller must be able to `view` both.
+         */
+        CompareReq: {
+            /** @description Label the tracked changes with this author (default: the engine's). */
+            author?: string | null;
+            /** @description Count letter-case-only differences as changes. */
+            case_changes?: boolean | null;
+            /** @description Turn formatting differences into tracked formatting changes. */
+            formatting?: boolean | null;
+            /** @description `"word"` (default) or `"character"` granularity. */
+            level?: string | null;
+            /** @description Compare (default) or Combine. */
+            mode?: components["schemas"]["CompareMode"];
+            /**
+             * Format: uuid
+             * @description The revised document to compare against, by id.
+             */
+            revised_id: string;
+            /** @description Title for the result document (default: `"<Compare|Combine>: <original>"`). */
+            title?: string | null;
+            /** @description Count white-space-only differences as changes. */
+            white_space?: boolean | null;
+        };
+        /**
+         * @description The stored result of a Compare/Combine: a new tracked-changes document owned
+         *     by the caller, plus the engine's change report.
+         */
+        CompareResult: {
+            /** @description The author the tracked changes are labelled with. */
+            author: string;
+            byte_len: number;
+            /**
+             * Format: int64
+             * @description How many changes the comparison produced.
+             */
+            changes: number;
+            /** Format: uuid */
+            id: string;
+            /** @description Compare options the engine accepted but cannot honour yet. */
+            not_honoured: string[];
+            title: string;
+            /**
+             * Format: int64
+             * @description Optimistic-concurrency token; a freshly created document is at version 1.
+             */
+            version: number;
+            words: number;
         };
         ConvertResponse: {
             chars: number;
@@ -761,6 +893,110 @@ export interface operations {
             };
         };
     };
+    compare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The original document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompareReq"];
+            };
+        };
+        responses: {
+            /** @description Result stored; caller is owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareResult"];
+                };
+            };
+            /** @description A document is not a parseable .docx */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No active session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The original or revised is not viewable by the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    compare_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The original document's id */
+                id: string;
+                mode: components["schemas"]["CompareMode"];
+                title: string | null;
+                author: string | null;
+                case_changes: boolean | null;
+                white_space: boolean | null;
+                formatting: boolean | null;
+                level: string | null;
+            };
+            cookie?: never;
+        };
+        /** @description Raw .docx bytes of the revised document */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description Result stored; caller is owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareResult"];
+                };
+            };
+            /** @description A document is not a parseable .docx */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No active session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The original is not viewable by the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     add_grant: {
         parameters: {
             query?: never;
@@ -838,6 +1074,34 @@ export interface operations {
                 content?: never;
             };
             /** @description Not found or not viewable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    document_inspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Document id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Structured read-model: blocks, parts, sections, selection, counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Document not viewable */
             404: {
                 headers: {
                     [name: string]: unknown;

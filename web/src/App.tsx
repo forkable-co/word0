@@ -47,6 +47,7 @@ import {
   HyphenationDialog,
   DefineBulletDialog,
   DefineNumberDialog,
+  CompareDialog,
 } from "./dialogs";
 
 export function App() {
@@ -284,6 +285,7 @@ function Editor({
     | "hyphenation"
     | "defineBullet"
     | "defineNumber"
+    | "compare"
     | null
   >(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -881,6 +883,17 @@ function Editor({
       )}
       {dialog === "defineNumber" && doc && (
         <DefineNumberDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "compare" && id && (
+        <CompareDialog
+          id={id}
+          onClose={() => setDialog(null)}
+          onOpen={(nid) => {
+            setDialog(null);
+            refresh();
+            onSelect(nid);
+          }}
+        />
       )}
     </div>
   );
