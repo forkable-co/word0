@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { EngineCommand, FormatState } from "./api";
+import type { EngineCommand, FormatState, ParagraphState } from "./api";
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
@@ -267,6 +267,7 @@ export function Ribbon({
   onOpenDialog,
   onTogglePane,
   format,
+  paragraph,
   cmdMeta,
   disabledCommands,
   busy,
@@ -283,6 +284,8 @@ export function Ribbon({
   onTogglePane: (name: PaneName) => void;
   /** Active formatting at the caret, for the Home toolbar's live state. */
   format?: FormatState;
+  /** Active paragraph formatting at the caret, for the alignment buttons' state. */
+  paragraph?: ParagraphState | null;
   /** Engine command catalog (labels/shortcuts) keyed by id. */
   cmdMeta: Map<string, EngineCommand>;
   /** Ids the engine reports disabled right now, for live grey-out. */
@@ -328,6 +331,7 @@ export function Ribbon({
       {current === "Home" ? (
         <FormatBar
           format={format}
+          paragraph={paragraph}
           busy={busy}
           enrich={enrich}
           onCommand={onCommand}
@@ -642,6 +646,7 @@ function GroupLauncher({ label, onClick }: { label: string; onClick: () => void 
 
 function FormatBar({
   format,
+  paragraph,
   busy,
   enrich,
   onCommand,
@@ -649,6 +654,7 @@ function FormatBar({
   onOpenDialog,
 }: {
   format?: FormatState;
+  paragraph?: ParagraphState | null;
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
@@ -659,6 +665,7 @@ function FormatBar({
   const font = typeof f.font === "string" ? f.font : "";
   const size = typeof f.size === "number" ? f.size : null;
   const styleName = typeof f.styleName === "string" ? f.styleName : "";
+  const align = paragraph?.align ?? null;
 
   const face = (id: string, glyph: string, style?: React.CSSProperties) => {
     const ic = iconForCommand(id);
@@ -814,10 +821,10 @@ function FormatBar({
             {action("para.numbering", "Numbering", "1.")}
           </div>
           <div className="fb-row">
-            {action("para.alignLeft", "Align left", "⬅")}
-            {action("para.alignCenter", "Center", "⬌")}
-            {action("para.alignRight", "Align right", "➡")}
-            {action("para.justify", "Justify", "☰")}
+            {toggle(align === "left", "para.alignLeft", "Align left", "⬅")}
+            {toggle(align === "center", "para.alignCenter", "Center", "⬌")}
+            {toggle(align === "right", "para.alignRight", "Align right", "➡")}
+            {toggle(align === "justify" || align === "distribute", "para.justify", "Justify", "☰")}
             <FbMenu
               title="Line and Paragraph Spacing"
               icon={iconForCommand("para.lineSpacing") ?? undefined}

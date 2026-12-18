@@ -78,6 +78,11 @@ export type ParagraphState = {
   outlineLevel: number | null;
   /** List membership when the paragraph is a list item, else null. */
   list: { num: number; level: number } | null;
+  /** Line-and-page-break flags (resolved), for the Paragraph dialog. */
+  keepNext: boolean;
+  keepLines: boolean;
+  pageBreakBefore: boolean;
+  widowControl: boolean;
 };
 
 export type SessionState = {

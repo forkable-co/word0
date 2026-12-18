@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FormatState } from "./api";
+import type { FormatState, ParagraphState } from "./api";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
  *  the version the previous one produced). */
@@ -203,6 +203,7 @@ const ALIGNMENTS = [
   { label: "Centered", value: "center" },
   { label: "Right", value: "right" },
   { label: "Justified", value: "justify" },
+  { label: "Distributed", value: "distribute" },
 ];
 const LINE_SPACINGS = [
   { label: "Single", value: 1 },
@@ -211,33 +212,68 @@ const LINE_SPACINGS = [
   { label: "Double", value: 2 },
 ];
 
-/** The Paragraph dialog (Home/Layout › Paragraph launcher). The engine does not
- *  expose paragraph state over HTTP yet, so controls start neutral and OK applies
- *  only the ones the user actually changed (tracked per field) — never clobbering
- *  settings left untouched. Pre-filling is a follow-up (needs a paragraph-state
- *  read, which would also drive the ribbon's alignment active-state). */
-export function ParagraphDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
-  const [align, setAlign] = useState("");
-  const [lineSpacing, setLineSpacing] = useState("");
-  const [left, setLeft] = useState("");
-  const [right, setRight] = useState("");
-  const [firstLine, setFirstLine] = useState("");
-  const [before, setBefore] = useState("");
-  const [after, setAfter] = useState("");
+const fmtPt = (n: number | undefined) => (n === undefined ? "" : String(Math.round(n * 100) / 100));
+
+/** The Paragraph dialog (Home/Layout › Paragraph launcher). Controls pre-fill
+ *  from the resolved paragraph state at the caret (`paragraph`); OK applies only
+ *  the fields the user actually changed (compared against the pre-filled value),
+ *  so untouched settings are never clobbered. When no paragraph state is present
+ *  the controls start neutral and OK still applies only what was changed. Line
+ *  spacing pre-fills only for a plain multiple (the control's options); an
+ *  at-least/exact value is left blank rather than misrepresented. */
+export function ParagraphDialog({
+  paragraph,
+  runSeq,
+  onClose,
+}: {
+  paragraph?: ParagraphState | null;
+  runSeq: RunSeq;
+  onClose: () => void;
+}) {
+  const p = paragraph ?? null;
+  const align0 = p?.align ?? "";
+  const spacing0 = p && p.lineSpacing.rule === "multiple" ? String(p.lineSpacing.value) : "";
+  const left0 = fmtPt(p?.indentLeft);
+  const right0 = fmtPt(p?.indentRight);
+  const first0 = fmtPt(p?.indentFirst);
+  const before0 = fmtPt(p?.spaceBefore);
+  const after0 = fmtPt(p?.spaceAfter);
+  const keepNext0 = p?.keepNext ?? false;
+  const keepLines0 = p?.keepLines ?? false;
+  const breakBefore0 = p?.pageBreakBefore ?? false;
+  const widow0 = p?.widowControl ?? true;
+
+  const [align, setAlign] = useState(align0);
+  const [lineSpacing, setLineSpacing] = useState(spacing0);
+  const [left, setLeft] = useState(left0);
+  const [right, setRight] = useState(right0);
+  const [firstLine, setFirstLine] = useState(first0);
+  const [before, setBefore] = useState(before0);
+  const [after, setAfter] = useState(after0);
+  const [keepNext, setKeepNext] = useState(keepNext0);
+  const [keepLines, setKeepLines] = useState(keepLines0);
+  const [breakBefore, setBreakBefore] = useState(breakBefore0);
+  const [widow, setWidow] = useState(widow0);
 
   const apply = () => {
     const cmds: { command: string; params: unknown }[] = [];
-    if (align) cmds.push({ command: "para.align", params: { value: align } });
-    if (lineSpacing) cmds.push({ command: "para.lineSpacing", params: { value: Number(lineSpacing) } });
+    if (align && align !== align0) cmds.push({ command: "para.align", params: { value: align } });
+    if (lineSpacing && lineSpacing !== spacing0)
+      cmds.push({ command: "para.lineSpacing", params: { value: Number(lineSpacing) } });
     const indents: Record<string, number> = {};
-    if (left !== "") indents.left = Number(left);
-    if (right !== "") indents.right = Number(right);
-    if (firstLine !== "") indents.firstLine = Number(firstLine);
+    if (left !== "" && left !== left0) indents.left = Number(left);
+    if (right !== "" && right !== right0) indents.right = Number(right);
+    if (firstLine !== "" && firstLine !== first0) indents.firstLine = Number(firstLine);
     if (Object.keys(indents).length) cmds.push({ command: "para.indents", params: indents });
     const spacing: Record<string, number> = {};
-    if (before !== "") spacing.before = Number(before);
-    if (after !== "") spacing.after = Number(after);
+    if (before !== "" && before !== before0) spacing.before = Number(before);
+    if (after !== "" && after !== after0) spacing.after = Number(after);
     if (Object.keys(spacing).length) cmds.push({ command: "para.spacing", params: spacing });
+    if (keepNext !== keepNext0) cmds.push({ command: "para.keepNext", params: { value: keepNext } });
+    if (keepLines !== keepLines0) cmds.push({ command: "para.keepLines", params: { value: keepLines } });
+    if (breakBefore !== breakBefore0)
+      cmds.push({ command: "para.pageBreakBefore", params: { value: breakBefore } });
+    if (widow !== widow0) cmds.push({ command: "para.widowControl", params: { value: widow } });
     void runSeq(cmds).then(onClose);
   };
 
@@ -245,6 +281,13 @@ export function ParagraphDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: 
     <label className="dlg-field dlg-field-sm">
       <span>{label}</span>
       <input type="number" step="1" value={v} placeholder="—" onChange={(e) => set(e.target.value)} />
+    </label>
+  );
+
+  const check = (label: string, on: boolean, set: (v: boolean) => void) => (
+    <label className="dlg-check">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      {label}
     </label>
   );
 
@@ -284,6 +327,13 @@ export function ParagraphDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: 
         <legend>Spacing (points)</legend>
         {num("Before", before, setBefore)}
         {num("After", after, setAfter)}
+      </fieldset>
+      <fieldset className="dlg-effects">
+        <legend>Line and page breaks</legend>
+        {check("Keep with next", keepNext, setKeepNext)}
+        {check("Keep lines together", keepLines, setKeepLines)}
+        {check("Page break before", breakBefore, setBreakBefore)}
+        {check("Widow/orphan control", widow, setWidow)}
       </fieldset>
     </Modal>
   );
