@@ -26,6 +26,7 @@ import {
   type AccessibilityReport,
   type ProofingIssue,
   type DocObject,
+  type ObjectBox,
   type SelectionGeom,
   type SessionState,
   type StyleInfo,
@@ -2053,6 +2054,36 @@ function FindReplace({
 
 const RENDER_SCALE = 2;
 
+// A stable identity for an object box across layout refetches (index is not
+// stable as the document changes): its anchor position.
+function objectKey(o: ObjectBox): string {
+  return JSON.stringify(o.select.anchor);
+}
+
+// The topmost object whose (possibly rotated) frame contains the layout point
+// (px, py) on `page`, or null. Mirrors the engine's `object_at`: the point is
+// taken into the object's unrotated frame before the contains test. Iterates
+// back-to-front so the object drawn on top wins.
+function hitObject(objects: ObjectBox[], page: number, px: number, py: number): ObjectBox | null {
+  const EDGE = 2; // small tolerance for thin shapes/lines
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const o = objects[i];
+    if (o.page !== page) continue;
+    const { x, y, w, h } = o.rect;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const r = (-o.spin.deg * Math.PI) / 180;
+    const dx = px - cx;
+    const dy = py - cy;
+    const ux = cx + dx * Math.cos(r) - dy * Math.sin(r);
+    const uy = cy + dx * Math.sin(r) + dy * Math.cos(r);
+    if (ux >= x - EDGE && ux <= x + w + EDGE && uy >= y - EDGE && uy <= y + h + EDGE) {
+      return o;
+    }
+  }
+  return null;
+}
+
 type QueuedCmd = {
   command: string;
   params: Record<string, unknown>;
@@ -2084,6 +2115,10 @@ function CanvasEditor({
   const [inspect, setInspect] = useState<DocumentInspect | null>(null);
   const [pageWidthPt, setPageWidthPt] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // Laid-out drawing frames (for click-to-select hit-testing) and the key of the
+  // currently-selected object, whose frame draws a selection box.
+  const [objects, setObjects] = useState<ObjectBox[]>([]);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The freshest version, updated from every response so queued commands don't
   // lose the optimistic-concurrency race against each other.
@@ -2137,6 +2172,24 @@ function CanvasEditor({
       })
       .catch(() => {
         /* a11y layer is best-effort */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, version]);
+
+  // The laid-out drawing frames, refreshed with the version, for click-to-select
+  // hit-testing and the selection box. Best-effort: the pages still render if it
+  // fails; only in-canvas object selection is then unavailable.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .objectLayout(id)
+      .then((o) => {
+        if (!cancelled) setObjects(o);
+      })
+      .catch(() => {
+        /* object layer is best-effort */
       });
     return () => {
       cancelled = true;
@@ -2318,6 +2371,19 @@ function CanvasEditor({
     const pt = pointFromClient(e.clientX, e.clientY);
     if (!pt) return;
     rootRef.current?.focus();
+    // In-canvas object selection: a primary click on a drawing selects it (and
+    // draws its box) instead of placing the text caret. Clicking off any object
+    // clears the object selection and falls through to normal text editing.
+    if (e.button === 0) {
+      const obj = hitObject(objects, pt.page, pt.x, pt.y);
+      if (obj) {
+        enqueue("select.range", obj.select as unknown as Record<string, unknown>);
+        setSelectedKey(objectKey(obj));
+        dragging.current = false;
+        return;
+      }
+      setSelectedKey(null);
+    }
     if (e.detail >= 3) {
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
       enqueue("select.paragraph", {});
@@ -2368,6 +2434,13 @@ function CanvasEditor({
   function onKeyDown(e: React.KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     const extend = e.shiftKey;
+
+    // Escape clears an in-canvas object selection (its box), leaving the caret.
+    if (e.key === "Escape" && selectedKey) {
+      e.preventDefault();
+      setSelectedKey(null);
+      return;
+    }
     const nav: Record<string, string> = {
       ArrowLeft: "caret.left",
       ArrowRight: "caret.right",
@@ -2459,6 +2532,7 @@ function CanvasEditor({
 
   const caret = selection?.caret ?? null;
   const rects = selection?.rects ?? [];
+  const selectedObject = objects.find((o) => objectKey(o) === selectedKey) ?? null;
 
   return (
     <div
@@ -2486,6 +2560,7 @@ function CanvasEditor({
           zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
+          objectBox={selectedObject && selectedObject.page === i ? selectedObject : null}
           onMeasure={i === 0 ? setPageWidthPt : undefined}
         />
       ))}
@@ -2655,6 +2730,7 @@ function PagePaper({
   zoom,
   caret,
   rects,
+  objectBox,
   onMeasure,
 }: {
   id: string;
@@ -2664,6 +2740,7 @@ function PagePaper({
   zoom: number;
   caret: CaretRect | null;
   rects: SelRect[];
+  objectBox: ObjectBox | null;
   onMeasure?: (widthPt: number) => void;
 }) {
   // Natural page size in layout points (image is rendered at RENDER_SCALE).
@@ -2702,6 +2779,19 @@ function PagePaper({
             width: Math.max(caret.width * zoom, 1.5),
             height: caret.height * zoom,
           }}
+        />
+      )}
+      {objectBox && (
+        <div
+          className="object-box"
+          style={{
+            left: objectBox.rect.x * zoom,
+            top: objectBox.rect.y * zoom,
+            width: objectBox.rect.w * zoom,
+            height: objectBox.rect.h * zoom,
+            transform: objectBox.spin.deg ? `rotate(${objectBox.spin.deg}deg)` : undefined,
+          }}
+          aria-hidden
         />
       )}
     </div>

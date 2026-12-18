@@ -154,6 +154,20 @@ export type A11yIssue = {
 /** The accessibility checker's report (`document.accessibility`). */
 export type AccessibilityReport = { ok: boolean; issues: A11yIssue[] };
 
+/** A laid-out drawing frame with page geometry (`document.objectLayout`), for
+ *  in-canvas selection. `rect` is the unrotated frame in layout points (the same
+ *  space as `SelectionGeom`); `spin.deg` turns it clockwise about the centre.
+ *  `select` is the range to pass to `select.range` to select the object. */
+export type ObjectBox = {
+  page: number;
+  rect: { x: number; y: number; w: number; h: number };
+  spin: { deg: number; flipH: boolean; flipV: boolean };
+  story: unknown;
+  textBox: number | null;
+  wrap: string;
+  select: { anchor: Pos; focus: Pos };
+};
+
 /** One drawing (picture/shape/chart/text box/group) and its alt text
  *  (`document.objects`), for the Alt-Text pane. `select` is the range to pass to
  *  `select.range` before writing alt text with `object.altText`. */
@@ -521,6 +535,14 @@ export const api = {
     const res = await api.runSession(id, "document.objects");
     const list = (res.result as { objects?: unknown } | undefined)?.objects;
     return Array.isArray(list) ? (list as DocObject[]) : [];
+  },
+
+  /** Laid-out drawing frames with page geometry, for in-canvas selection. A
+   *  non-writing read; selecting/moving is a separate write (`select.range`). */
+  async objectLayout(id: string): Promise<ObjectBox[]> {
+    const res = await api.runSession(id, "document.objectLayout");
+    const list = (res.result as { objects?: unknown } | undefined)?.objects;
+    return Array.isArray(list) ? (list as ObjectBox[]) : [];
   },
 
   /** Tracked changes plus the tracking/markup flags, for the Reviewing pane. A
