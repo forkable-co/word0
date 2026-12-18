@@ -1663,3 +1663,17 @@ button.link:hover {
   opacity: 0.6;
   font-size: 0.8rem;
 }
+
+/* Tabs dialog — the list of tab stops. */
+.dlg-tablist {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.dlg-tablist li {
+  align-items: center;
+  gap: 0.5rem;
+}

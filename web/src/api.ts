@@ -59,6 +59,14 @@ export type FormatState = {
   [k: string]: unknown;
 };
 
+/** One tab stop: position in points from the text column's left edge, with an
+ *  alignment and an optional leader. Matches the engine's `para.tabs` vocabulary. */
+export type TabStop = {
+  pos: number;
+  align: "left" | "center" | "right" | "decimal" | "bar";
+  leader: "none" | "dot" | "hyphen" | "underscore" | "middleDot";
+};
+
 /** Paragraph-level formatting at the caret, resolved through the style chain
  *  (the engine's effective props, not just directly-set ones): what the Paragraph
  *  dialog pre-fills from and the ribbon's alignment/list buttons reflect. `null`
@@ -83,6 +91,8 @@ export type ParagraphState = {
   keepLines: boolean;
   pageBreakBefore: boolean;
   widowControl: boolean;
+  /** The paragraph's direct tab stops (resolved), for the Tabs dialog. */
+  tabs: TabStop[];
 };
 
 /** One of the document's styles (`document.styles`). `kind` separates paragraph

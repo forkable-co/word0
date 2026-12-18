@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FormatState, ParagraphState, StyleInfo } from "./api";
+import type { FormatState, ParagraphState, StyleInfo, TabStop } from "./api";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
  *  the version the previous one produced). */
@@ -443,6 +443,214 @@ export function NewStyleDialog({
         />
         Use the current selection's formatting
       </label>
+    </Modal>
+  );
+}
+
+const TAB_ALIGNS: TabStop["align"][] = ["left", "center", "right", "decimal", "bar"];
+const TAB_LEADERS: TabStop["leader"][] = ["none", "dot", "hyphen", "underscore", "middleDot"];
+const LEADER_LABELS: Record<TabStop["leader"], string> = {
+  none: "(none)",
+  dot: "……",
+  hyphen: "----",
+  underscore: "____",
+  middleDot: "····",
+};
+
+/** The Tabs dialog (Paragraph › Tabs). Edits the paragraph's direct tab stops —
+ *  pre-filled from the resolved stops at the caret — and OK replaces them via
+ *  `para.tabs { tabs }`. A new stop defaults to left/none; "Clear all" empties
+ *  the list. */
+export function TabsDialog({
+  paragraph,
+  runSeq,
+  onClose,
+}: {
+  paragraph?: ParagraphState | null;
+  runSeq: RunSeq;
+  onClose: () => void;
+}) {
+  const [stops, setStops] = useState<TabStop[]>(() =>
+    [...(paragraph?.tabs ?? [])].sort((a, b) => a.pos - b.pos),
+  );
+  const [pos, setPos] = useState("");
+
+  const addStop = () => {
+    const p = Number(pos);
+    if (pos.trim() === "" || Number.isNaN(p)) return;
+    const added: TabStop = { pos: p, align: "left", leader: "none" };
+    setStops((cur) => [...cur.filter((s) => s.pos !== p), added].sort((a, b) => a.pos - b.pos));
+    setPos("");
+  };
+  const removeStop = (p: number) => setStops((cur) => cur.filter((s) => s.pos !== p));
+  const setField = (p: number, patch: Partial<TabStop>) =>
+    setStops((cur) => cur.map((s) => (s.pos === p ? { ...s, ...patch } : s)));
+
+  const apply = () => void runSeq([{ command: "para.tabs", params: { tabs: stops } }]).then(onClose);
+
+  return (
+    <Modal title="Tabs" onClose={onClose} onOk={apply}>
+      <div className="dlg-row">
+        <label className="dlg-field dlg-field-sm">
+          <span>Tab stop (points)</span>
+          <input
+            type="number"
+            step="1"
+            value={pos}
+            placeholder="e.g. 72"
+            onChange={(e) => setPos(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addStop();
+              }
+            }}
+          />
+        </label>
+        <button type="button" className="btn" onClick={addStop} style={{ alignSelf: "flex-end" }}>
+          Set
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setStops([])}
+          style={{ alignSelf: "flex-end" }}
+        >
+          Clear all
+        </button>
+      </div>
+      {stops.length === 0 ? (
+        <p className="dlg-preview">No tab stops.</p>
+      ) : (
+        <ul className="dlg-tablist">
+          {stops.map((s) => (
+            <li key={s.pos} className="dlg-row">
+              <span className="dlg-field-sm">{s.pos} pt</span>
+              <select value={s.align} onChange={(e) => setField(s.pos, { align: e.target.value as TabStop["align"] })}>
+                {TAB_ALIGNS.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+              <select value={s.leader} onChange={(e) => setField(s.pos, { leader: e.target.value as TabStop["leader"] })}>
+                {TAB_LEADERS.map((l) => (
+                  <option key={l} value={l}>
+                    {LEADER_LABELS[l]}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn" onClick={() => removeStop(s.pos)} aria-label={`Clear ${s.pos} pt stop`}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}
+
+const BORDER_KINDS = [
+  { label: "None", value: "none" },
+  { label: "Box (outside)", value: "outside" },
+  { label: "All (with inside)", value: "all" },
+  { label: "Top", value: "top" },
+  { label: "Bottom", value: "bottom" },
+  { label: "Left", value: "left" },
+  { label: "Right", value: "right" },
+];
+const BORDER_STYLES = ["single", "double", "dotted", "dashed", "thick", "triple", "dotDash", "wave"];
+
+/** The Borders & Shading dialog (Home › Paragraph › Borders). Applies a border
+ *  preset (`para.borders`) and/or a shading fill (`para.shading`) to the selected
+ *  paragraphs. Borders are apply-oriented (the engine resolves the existing set),
+ *  so controls start at sensible defaults rather than pre-filling. */
+export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [kind, setKind] = useState("");
+  const [style, setStyle] = useState("single");
+  const [width, setWidth] = useState("1");
+  const [borderColor, setBorderColor] = useState("000000");
+  const [shade, setShade] = useState(false);
+  const [fill, setFill] = useState("FFFF00");
+
+  const apply = () => {
+    const cmds: { command: string; params: unknown }[] = [];
+    if (kind) {
+      const params: Record<string, unknown> = { kind };
+      if (kind !== "none") {
+        params.style = style;
+        if (width.trim() !== "") params.width = Number(width);
+        params.color = borderColor;
+      }
+      cmds.push({ command: "para.borders", params });
+    }
+    if (shade) cmds.push({ command: "para.shading", params: { color: fill } });
+    void runSeq(cmds).then(onClose);
+  };
+
+  return (
+    <Modal title="Borders and Shading" onClose={onClose} onOk={apply} okLabel="Apply">
+      <fieldset className="dlg-effects">
+        <legend>Borders</legend>
+        <label className="dlg-field">
+          <span>Setting</span>
+          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="">(leave unchanged)</option>
+            {BORDER_KINDS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="dlg-field">
+          <span>Style</span>
+          <select value={style} disabled={!kind || kind === "none"} onChange={(e) => setStyle(e.target.value)}>
+            {BORDER_STYLES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Width (pt)</span>
+          <input
+            type="number"
+            step="0.5"
+            min="0"
+            value={width}
+            disabled={!kind || kind === "none"}
+            onChange={(e) => setWidth(e.target.value)}
+          />
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Colour</span>
+          <input
+            type="color"
+            value={`#${borderColor}`}
+            disabled={!kind || kind === "none"}
+            onChange={(e) => setBorderColor(e.target.value.slice(1).toUpperCase())}
+          />
+        </label>
+      </fieldset>
+      <fieldset className="dlg-effects">
+        <legend>Shading</legend>
+        <label className="dlg-check">
+          <input type="checkbox" checked={shade} onChange={(e) => setShade(e.target.checked)} />
+          Fill
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Colour</span>
+          <input
+            type="color"
+            value={`#${fill}`}
+            disabled={!shade}
+            onChange={(e) => setFill(e.target.value.slice(1).toUpperCase())}
+          />
+        </label>
+      </fieldset>
     </Modal>
   );
 }
