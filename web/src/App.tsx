@@ -2084,6 +2084,98 @@ function hitObject(objects: ObjectBox[], page: number, px: number, py: number): 
   return null;
 }
 
+// Smallest object dimension a resize drag may produce (layout points).
+const MIN_OBJ_PT = 8;
+
+type XY = { x: number; y: number };
+type RectPt = { x: number; y: number; w: number; h: number };
+// One of the eight resize handles, by compass direction.
+type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+// Local axis unit vectors (in page coords, y-down) of a box turned `deg`
+// clockwise: `u` along the box's own x, `v` along its own y.
+function boxAxes(deg: number): { u: XY; v: XY } {
+  const r = (deg * Math.PI) / 180;
+  return { u: { x: Math.cos(r), y: Math.sin(r) }, v: { x: -Math.sin(r), y: Math.cos(r) } };
+}
+
+function rectCenter(rc: RectPt): XY {
+  return { x: rc.x + rc.w / 2, y: rc.y + rc.h / 2 };
+}
+
+// The new unrotated frame when `handle` is dragged by the page-space vector
+// `delta`, keeping the opposite edge/corner fixed. Works at any rotation: the
+// delta is projected onto the box's own axes, so width/height change along the
+// box and the centre shifts by half of each change.
+function resizeRect(start: RectPt, deg: number, handle: ResizeHandle, delta: XY): RectPt {
+  const { u, v } = boxAxes(deg);
+  const du = delta.x * u.x + delta.y * u.y;
+  const dv = delta.x * v.x + delta.y * v.y;
+  let w = start.w;
+  let h = start.h;
+  const c = rectCenter(start);
+  let cx = c.x;
+  let cy = c.y;
+  if (handle.includes("e")) {
+    w = start.w + du;
+    cx += (du / 2) * u.x;
+    cy += (du / 2) * u.y;
+  }
+  if (handle.includes("w")) {
+    w = start.w - du;
+    cx += (du / 2) * u.x;
+    cy += (du / 2) * u.y;
+  }
+  if (handle.includes("s")) {
+    h = start.h + dv;
+    cx += (dv / 2) * v.x;
+    cy += (dv / 2) * v.y;
+  }
+  if (handle.includes("n")) {
+    h = start.h - dv;
+    cx += (dv / 2) * v.x;
+    cy += (dv / 2) * v.y;
+  }
+  w = Math.max(w, MIN_OBJ_PT);
+  h = Math.max(h, MIN_OBJ_PT);
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+// The clockwise angle (degrees, 0–360) the object should take when the rotate
+// handle is dragged from `from` to `to` about the box centre, starting at
+// `startDeg`. `snap` rounds to 15° (Shift).
+function rotationDeg(center: XY, from: XY, to: XY, startDeg: number, snap: boolean): number {
+  const a0 = Math.atan2(from.y - center.y, from.x - center.x);
+  const a1 = Math.atan2(to.y - center.y, to.x - center.x);
+  let deg = startDeg + ((a1 - a0) * 180) / Math.PI;
+  if (snap) deg = Math.round(deg / 15) * 15;
+  deg = ((deg % 360) + 360) % 360;
+  return Math.round(deg * 10) / 10;
+}
+
+// A live object drag's starting state (see CanvasEditor's `objDrag`).
+type ObjDrag = {
+  mode: "move" | "resize" | "rotate";
+  handle: ResizeHandle | null;
+  start: XY;
+  startRect: RectPt;
+  startDeg: number;
+  page: number;
+};
+
+// The box geometry a drag produces at pointer position `pt` (same formula for
+// the live preview and the committed result).
+function dragGeom(d: ObjDrag, pt: XY, snap: boolean): { rect: RectPt; deg: number } {
+  const delta = { x: pt.x - d.start.x, y: pt.y - d.start.y };
+  if (d.mode === "move") {
+    return { rect: { ...d.startRect, x: d.startRect.x + delta.x, y: d.startRect.y + delta.y }, deg: d.startDeg };
+  }
+  if (d.mode === "resize" && d.handle) {
+    return { rect: resizeRect(d.startRect, d.startDeg, d.handle, delta), deg: d.startDeg };
+  }
+  return { rect: d.startRect, deg: rotationDeg(rectCenter(d.startRect), d.start, pt, d.startDeg, snap) };
+}
+
 type QueuedCmd = {
   command: string;
   params: Record<string, unknown>;
@@ -2119,6 +2211,18 @@ function CanvasEditor({
   // currently-selected object, whose frame draws a selection box.
   const [objects, setObjects] = useState<ObjectBox[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // A live object move/resize/rotate drag: its mode and the geometry it started
+  // from. `preview` is the box the user sees mid-drag (committed on pointer-up as
+  // one arrange.* command); null means show the object's own geometry.
+  const objDrag = useRef<{
+    mode: "move" | "resize" | "rotate";
+    handle: ResizeHandle | null;
+    start: XY;
+    startRect: RectPt;
+    startDeg: number;
+    page: number;
+  } | null>(null);
+  const [preview, setPreview] = useState<{ rect: RectPt; deg: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The freshest version, updated from every response so queued commands don't
   // lose the optimistic-concurrency race against each other.
@@ -2403,13 +2507,74 @@ function CanvasEditor({
     }
   }
 
+  // Start moving/resizing/rotating the selected object. Called from the
+  // selection box (move) and its handles (resize/rotate); it takes over the
+  // pointer so the canvas's text-drag and re-selection don't also fire.
+  function startObjectDrag(e: React.PointerEvent, mode: "move" | "resize" | "rotate", handle: ResizeHandle | null) {
+    const obj = objects.find((o) => objectKey(o) === selectedKey);
+    const pt = pointFromClient(e.clientX, e.clientY);
+    if (!obj || !pt) return;
+    e.stopPropagation();
+    e.preventDefault();
+    objDrag.current = {
+      mode,
+      handle,
+      start: { x: pt.x, y: pt.y },
+      startRect: { ...obj.rect },
+      startDeg: obj.spin.deg,
+      page: obj.page,
+    };
+    setPreview({ rect: { ...obj.rect }, deg: obj.spin.deg });
+    dragging.current = false;
+    try {
+      rootRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is best-effort */
+    }
+  }
+
   function onPointerMove(e: React.PointerEvent) {
+    const d = objDrag.current;
+    if (d) {
+      const pt = pointFromClient(e.clientX, e.clientY);
+      if (pt) setPreview(dragGeom(d, { x: pt.x, y: pt.y }, e.shiftKey));
+      return;
+    }
     if (!dragging.current) return;
     const pt = pointFromClient(e.clientX, e.clientY);
     if (pt) extendTo(pt.page, pt.x, pt.y);
   }
 
   function onPointerUp(e: React.PointerEvent) {
+    const d = objDrag.current;
+    if (d) {
+      objDrag.current = null;
+      try {
+        rootRef.current?.releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      const pt = pointFromClient(e.clientX, e.clientY);
+      const g = pt ? dragGeom(d, { x: pt.x, y: pt.y }, e.shiftKey) : preview;
+      setPreview(null);
+      if (!g) return;
+      if (d.mode === "rotate") {
+        if (Math.abs(g.deg - d.startDeg) > 0.05) enqueue("arrange.rotation", { degrees: g.deg });
+      } else if (d.mode === "resize") {
+        if (Math.abs(g.rect.w - d.startRect.w) > 0.01 || Math.abs(g.rect.h - d.startRect.h) > 0.01) {
+          enqueue("arrange.bounds", {
+            x: g.rect.x,
+            y: g.rect.y,
+            width: g.rect.w,
+            height: g.rect.h,
+            page: d.page,
+          });
+        }
+      } else if (Math.abs(g.rect.x - d.startRect.x) > 0.01 || Math.abs(g.rect.y - d.startRect.y) > 0.01) {
+        enqueue("arrange.bounds", { x: g.rect.x, y: g.rect.y, page: d.page });
+      }
+      return;
+    }
     if (!dragging.current) return;
     dragging.current = false;
     try {
@@ -2440,6 +2605,23 @@ function CanvasEditor({
       e.preventDefault();
       setSelectedKey(null);
       return;
+    }
+
+    // With an object selected, the arrow keys nudge it (Shift = coarser) rather
+    // than move the caret. The object stays selected; its box follows on refresh.
+    if (selectedKey && !mod) {
+      const step = e.shiftKey ? 10 : 2;
+      const nudge: Record<string, { dx: number; dy: number }> = {
+        ArrowLeft: { dx: -step, dy: 0 },
+        ArrowRight: { dx: step, dy: 0 },
+        ArrowUp: { dx: 0, dy: -step },
+        ArrowDown: { dx: 0, dy: step },
+      };
+      if (nudge[e.key]) {
+        e.preventDefault();
+        enqueue("arrange.nudge", nudge[e.key]);
+        return;
+      }
     }
     const nav: Record<string, string> = {
       ArrowLeft: "caret.left",
@@ -2533,6 +2715,16 @@ function CanvasEditor({
   const caret = selection?.caret ?? null;
   const rects = selection?.rects ?? [];
   const selectedObject = objects.find((o) => objectKey(o) === selectedKey) ?? null;
+  // What the selection box draws: the object's geometry, overridden live by an
+  // in-progress drag's preview.
+  const displayBox = selectedObject
+    ? {
+        page: selectedObject.page,
+        rect: preview?.rect ?? selectedObject.rect,
+        deg: preview?.deg ?? selectedObject.spin.deg,
+        dragging: preview != null,
+      }
+    : null;
 
   return (
     <div
@@ -2560,7 +2752,8 @@ function CanvasEditor({
           zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
-          objectBox={selectedObject && selectedObject.page === i ? selectedObject : null}
+          objectBox={displayBox && displayBox.page === i ? displayBox : null}
+          onObjectPointerDown={startObjectDrag}
           onMeasure={i === 0 ? setPageWidthPt : undefined}
         />
       ))}
@@ -2731,6 +2924,7 @@ function PagePaper({
   caret,
   rects,
   objectBox,
+  onObjectPointerDown,
   onMeasure,
 }: {
   id: string;
@@ -2740,7 +2934,8 @@ function PagePaper({
   zoom: number;
   caret: CaretRect | null;
   rects: SelRect[];
-  objectBox: ObjectBox | null;
+  objectBox: { rect: RectPt; deg: number; dragging: boolean } | null;
+  onObjectPointerDown: (e: React.PointerEvent, mode: "move" | "resize" | "rotate", handle: ResizeHandle | null) => void;
   onMeasure?: (widthPt: number) => void;
 }) {
   // Natural page size in layout points (image is rendered at RENDER_SCALE).
@@ -2783,16 +2978,29 @@ function PagePaper({
       )}
       {objectBox && (
         <div
-          className="object-box"
+          className={`object-box${objectBox.dragging ? " dragging" : ""}`}
           style={{
             left: objectBox.rect.x * zoom,
             top: objectBox.rect.y * zoom,
             width: objectBox.rect.w * zoom,
             height: objectBox.rect.h * zoom,
-            transform: objectBox.spin.deg ? `rotate(${objectBox.spin.deg}deg)` : undefined,
+            transform: objectBox.deg ? `rotate(${objectBox.deg}deg)` : undefined,
           }}
           aria-hidden
-        />
+          onPointerDown={(e) => onObjectPointerDown(e, "move", null)}
+        >
+          {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as ResizeHandle[]).map((h) => (
+            <div
+              key={h}
+              className={`obj-handle obj-handle-${h}`}
+              onPointerDown={(e) => onObjectPointerDown(e, "resize", h)}
+            />
+          ))}
+          <div
+            className="obj-rotate"
+            onPointerDown={(e) => onObjectPointerDown(e, "rotate", null)}
+          />
+        </div>
       )}
     </div>
   );
