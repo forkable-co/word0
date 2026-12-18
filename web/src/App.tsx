@@ -505,6 +505,7 @@ function Editor({
           format={doc?.format}
           paragraph={doc?.paragraph}
           styles={styles}
+          fonts={fonts}
           cmdMeta={cmdMeta}
           disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {

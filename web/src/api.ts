@@ -56,6 +56,9 @@ export type FormatState = {
   size?: number | null;
   color?: string | null;
   styleName?: string | null;
+  /** The family the text is actually drawn in when `font` isn't installed (the
+   *  engine's substitute); null/absent when the requested font is available. */
+  fontShownAs?: string | null;
   [k: string]: unknown;
 };
 
