@@ -142,6 +142,47 @@ is absent, `/app` just 404s and the API is unaffected.
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred. This
   slice also absorbs the deferred persistent per-document `Session`.
 
+### Editor UX parity with WordCraft
+
+The ribbon mirrors WordCraft's full tab/group structure and is generated from the
+shared engine catalog, so every command is reachable and `engine.execute` can run
+it. What the web editor still lacks is the **bespoke interactive UI** WordCraft's
+desktop app hand-builds around those commands — the dialogs, docked panes and
+in-canvas tools that parameterize a command or make it discoverable. Rebuilt so
+far: Font/Paragraph/Link dialogs, the Symbol and Insert-Table pickers, colour
+pickers, ribbon choice-dropdowns, the Comments and Navigation panes, Backstage,
+Find/Replace, the context menu, and direct canvas editing. The rest, by priority:
+
+- **Tier A — core text editing** (highest value; mostly dialogs over existing
+  commands). A Styles pane + Quick-Styles gallery and the Create/Modify/Manage
+  Style dialogs; a formatting-state read (paragraph + character + style at the
+  caret) to pre-fill dialogs and drive ribbon active-state — the Paragraph dialog
+  is wired but starts neutral for want of it, and the Font dialog uses a hardcoded
+  font list rather than the engine catalog; and the Tabs, Borders & Shading, Page
+  Setup, full Columns, Bullets/Numbering, Line Numbers, Hyphenation, Word Count
+  and Go To dialogs. Tracked as issues.
+- **Tier B — reviewing & collaboration.** Track-changes reviewing (accept/reject
+  per change, revision balloons, Track Changes Options — the ribbon groups are
+  bare today), a spelling/grammar proofing pane with inline suggestions, the
+  Accessibility checker and Alt-Text panes (the a11y *text layer* exists; the
+  checker does not), Restrict Editing, and Compare/Combine.
+- **Tier C — graphics & objects** (largest effort, in-canvas). Object
+  select/move/resize/rotate, picture crop, Format Shape, the Shapes/WordArt/
+  SmartArt/Charts surfaces, ink and table-pen tools, on-canvas equation editing,
+  content-control interaction, and the Icons library.
+- **Tier D — References & Mailings** (dialog-heavy; buttons present but inert).
+  TOC and its options/styles, Captions, Cross-reference, Index, Source Manager,
+  Footnote/Endnote options; and the full mail-merge dialog suite.
+- **Tier E — UX niceties.** Mini toolbar over a selection, keytips (Alt-nav), a
+  command-search palette, the Quick Access Toolbar, an undo-history dropdown,
+  draggable rulers (decorative today), IME/composition input on the canvas, and
+  Read Mode.
+
+Deliberately out of scope for a server-driven web app: native OS open/save
+dialogs and file browser, multi-window management, printer spooling (print
+*preview* is reusable), system-clipboard image paste, local font/dictionary
+download, and auto-update.
+
 ## Platform findings (0-libs, worth an upstream fix)
 
 - **Session store vs sqlx 0.9:** 0-libs pins sqlx 0.9, but the tower-sessions
