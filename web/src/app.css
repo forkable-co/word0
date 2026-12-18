@@ -1946,6 +1946,74 @@ button.link:hover {
   margin-top: 0.3rem;
 }
 
+/* Alt-Text pane (Review › Accessibility › Alt Text). */
+.alt-text-pane {
+  width: 280px;
+  flex: none;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.alt-text-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+}
+.alt-text-item {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 0.5rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.alt-text-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.alt-text-kind {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.alt-text-decorative {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+.alt-text-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.alt-text-input {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg, #fff);
+  color: var(--ink);
+  box-sizing: border-box;
+}
+.alt-text-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* Proofing pane (Review › Proofing › Spelling & Grammar). */
 .proofing-pane {
   width: 280px;

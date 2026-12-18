@@ -8,7 +8,7 @@
 // what the React slice set out to establish. A rendered editing surface is a
 // later slice, once the engine exposes layout/render endpoints.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   api,
   ApiError,
@@ -25,6 +25,7 @@ import {
   type A11yIssue,
   type AccessibilityReport,
   type ProofingIssue,
+  type DocObject,
   type SelectionGeom,
   type SessionState,
   type StyleInfo,
@@ -296,6 +297,8 @@ function Editor({
   const [a11y, setA11y] = useState<AccessibilityReport>({ ok: true, issues: [] });
   const [proofingOpen, setProofingOpen] = useState(false);
   const [proofing, setProofing] = useState<ProofingIssue[]>([]);
+  const [altTextOpen, setAltTextOpen] = useState(false);
+  const [objects, setObjects] = useState<DocObject[]>([]);
   const [changes, setChanges] = useState<ChangesState>({ changes: [], tracking: false, showMarkup: true });
   const [styles, setStyles] = useState<StyleInfo[]>([]);
   const [modifyStyle, setModifyStyle] = useState<StyleInfo | null>(null);
@@ -491,6 +494,20 @@ function Editor({
     };
   }, [proofingOpen, id, docVersion]);
 
+  // Re-read the document's drawings while the Alt-Text pane is open (on each
+  // version bump, so a new/changed alt text shows immediately).
+  useEffect(() => {
+    if (!altTextOpen || !id) return;
+    let cancelled = false;
+    api
+      .documentObjects(id)
+      .then((o) => !cancelled && setObjects(o))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [altTextOpen, id, docVersion]);
+
   async function insertText(e: React.FormEvent) {
     e.preventDefault();
     if (!insert.trim()) return;
@@ -583,6 +600,7 @@ function Editor({
             else if (name === "restrict") setRestrictOpen((o) => !o);
             else if (name === "a11y") setA11yOpen((o) => !o);
             else if (name === "proofing") setProofingOpen((o) => !o);
+            else if (name === "altText") setAltTextOpen((o) => !o);
           }}
         />
       ) : (
@@ -735,6 +753,21 @@ function Editor({
             onIgnore={(it) => void run("review.ignoreAll", { word: it.text })}
             onAdd={(it) => void run("review.addToDictionary", { word: it.text })}
             onClose={() => setProofingOpen(false)}
+          />
+        )}
+
+        {altTextOpen && id && doc && (
+          <AltTextPane
+            objects={objects}
+            busy={busy}
+            onSelect={(o) => void run("select.range", o.select)}
+            onApply={(o, text, decorative) =>
+              void runSeq([
+                { command: "select.range", params: o.select },
+                { command: "object.altText", params: { text, decorative } },
+              ])
+            }
+            onClose={() => setAltTextOpen(false)}
           />
         )}
       </div>
@@ -1214,6 +1247,116 @@ function A11yPane({
         )}
       </ul>
     </aside>
+  );
+}
+
+// The Alt-Text pane (Review › Accessibility › Alt Text): lists the document's
+// drawings with their current alt text, so each can be described for screen
+// readers or marked decorative — without in-canvas object selection. Writing
+// selects the object's range (`select.range`) then runs `object.altText`.
+function AltTextPane({
+  objects,
+  busy,
+  onSelect,
+  onApply,
+  onClose,
+}: {
+  objects: DocObject[];
+  busy: boolean;
+  onSelect: (o: DocObject) => void;
+  onApply: (o: DocObject, text: string, decorative: boolean) => void;
+  onClose: () => void;
+}) {
+  return (
+    <aside className="alt-text-pane" aria-label="Alt Text">
+      <div className="review-head">
+        <span>Alt Text</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close alt text">
+          ×
+        </button>
+      </div>
+      <ul className="alt-text-list">
+        {objects.length === 0 ? (
+          <li className="muted">No pictures or shapes in this document.</li>
+        ) : (
+          objects.map((o, i) => (
+            <AltTextRow
+              key={i}
+              object={o}
+              busy={busy}
+              onSelect={() => onSelect(o)}
+              onApply={(text, decorative) => onApply(o, text, decorative)}
+            />
+          ))
+        )}
+      </ul>
+    </aside>
+  );
+}
+
+// One drawing's row in the Alt-Text pane. Holds a local draft so typing is
+// smooth; the draft resyncs when the list refreshes after a write.
+function AltTextRow({
+  object,
+  busy,
+  onSelect,
+  onApply,
+}: {
+  object: DocObject;
+  busy: boolean;
+  onSelect: () => void;
+  onApply: (text: string, decorative: boolean) => void;
+}) {
+  const [text, setText] = useState(object.description);
+  const [decorative, setDecorative] = useState(object.decorative);
+  const fieldId = useId();
+  useEffect(() => {
+    setText(object.description);
+    setDecorative(object.decorative);
+  }, [object.description, object.decorative]);
+  const dirty = text !== object.description || decorative !== object.decorative;
+  return (
+    <li className="alt-text-item">
+      <div className="alt-text-main">
+        <span className="alt-text-kind">
+          {object.kind}
+          {object.floating ? " · floating" : ""}
+        </span>
+        <button className="link" disabled={busy} onClick={onSelect}>
+          Show
+        </button>
+      </div>
+      <label className="alt-text-decorative">
+        <input
+          type="checkbox"
+          checked={decorative}
+          disabled={busy}
+          onChange={(e) => setDecorative(e.target.checked)}
+        />
+        Mark as decorative (no description needed)
+      </label>
+      <label htmlFor={fieldId} className="alt-text-label">
+        Description
+      </label>
+      <textarea
+        id={fieldId}
+        className="alt-text-input"
+        rows={2}
+        value={decorative ? "" : text}
+        disabled={busy || decorative}
+        placeholder={decorative ? "Decorative — not read by screen readers" : "Describe this for screen readers…"}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="alt-text-actions">
+        <button
+          className="btn primary"
+          disabled={busy || !dirty}
+          onClick={() => onApply(decorative ? "" : text, decorative)}
+        >
+          Apply
+        </button>
+      </div>
+    </li>
   );
 }
 

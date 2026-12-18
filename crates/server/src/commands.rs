@@ -101,6 +101,52 @@ impl DocCtx {
         Ok((text, paragraphs, words))
     }
 
+    /// Every drawing (picture, shape, chart, text box, group) in the body with
+    /// its current alternative text, for the Alt-Text pane. A non-writing read:
+    /// it walks the document and returns, per object, its kind, description,
+    /// title, whether it is marked decorative or floating, and a `select` range
+    /// (anchor/focus spanning the object's placeholder) the pane hands to
+    /// `select.range` before writing alt text with `object.altText`. Ink strokes
+    /// (one object per stroke) and hidden drawings are skipped. Body only for
+    /// now; other stories (headers, footers, notes) are a follow-up.
+    pub fn document_objects(&self) -> Result<Value, CommandError> {
+        use wordcraft_doc::Pos;
+        use wordcraft_doc::para::OBJ;
+
+        let session = self.lock()?;
+        let doc = &session.doc;
+        let mut objects = Vec::new();
+        for path in doc.para_paths(StoryRef::Body) {
+            let probe = Pos::new(StoryRef::Body, path.clone(), 0);
+            let Some(para) = doc.para_at(&probe) else {
+                continue;
+            };
+            for off in para.object_offsets() {
+                let Some(o) = para.object_at(off) else {
+                    continue;
+                };
+                if !o.is_drawing() || o.ink().is_some() {
+                    continue;
+                }
+                if o.frame().is_some_and(|(_, _, f)| f.hidden) {
+                    continue;
+                }
+                let title = o.frame().map(|(_, _, f)| f.alt.title.clone()).unwrap_or_default();
+                let anchor = Pos::new(StoryRef::Body, path.clone(), off);
+                let focus = Pos::new(StoryRef::Body, path.clone(), off + OBJ.len_utf8());
+                objects.push(json!({
+                    "kind": object_kind(o),
+                    "description": o.alt_text(),
+                    "title": title,
+                    "decorative": o.is_decorative(),
+                    "floating": o.is_floating(),
+                    "select": { "anchor": anchor, "focus": focus },
+                }));
+            }
+        }
+        Ok(json!({ "objects": objects }))
+    }
+
     /// Caret and selection geometry for the current selection, in layout points,
     /// so the web canvas can draw a caret/selection overlay over the page images
     /// it renders separately. Positions are in the same coordinate space as the
@@ -261,6 +307,21 @@ fn normalize_author(name: &str) -> String {
     name.trim().chars().take(200).collect()
 }
 
+/// A drawing's kind for the Alt-Text pane, mirroring the engine accessibility
+/// checker's `what` labels (the engine's own `kind_of` is private).
+fn object_kind(o: &wordcraft_doc::InlineObject) -> &'static str {
+    use wordcraft_doc::InlineObject as O;
+    match o {
+        O::Image { ole: Some(_), .. } => "object",
+        O::Image { .. } => "picture",
+        O::Graphic { .. } => "chart",
+        O::Shape { story: Some(_), .. } => "textBox",
+        O::Shape { .. } => "shape",
+        O::Group { .. } => "group",
+        _ => "object",
+    }
+}
+
 /// Word's `More >>` Compare/Combine settings, as [`DocCtx::compare_into`] takes
 /// them. `None` leaves the engine's default (all comparisons on, word level).
 #[derive(Default)]
@@ -319,6 +380,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(DocumentChanges));
     r.register(Arc::new(DocumentAccessibility));
     r.register(Arc::new(DocumentProofing));
+    r.register(Arc::new(DocumentObjects));
     r
 }
 
@@ -645,6 +707,26 @@ impl Command<DocCtx> for DocumentChanges {
 /// touches no filesystem). word0's `engine.execute` refuses `file.*`, so this
 /// dedicated command reaches it directly. Returns `{ ok, issues }`, each issue
 /// `{ kind, rule, issue, fix, where?, pos?, select?, action? }`.
+/// `document.objects` — the body's drawings and their alt text, for the
+/// Alt-Text pane. A non-writing read (see [`DocCtx::document_objects`]).
+struct DocumentObjects;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentObjects {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.objects",
+            "The document's drawings and their alt text (for the Alt-Text pane).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        ctx.document_objects()
+    }
+}
+
 struct DocumentAccessibility;
 
 #[async_trait]
@@ -1202,5 +1284,54 @@ mod tests {
             .compare_into(&revised, true, &CompareOpts::default())
             .expect("combine runs");
         assert!(out.get("changes").is_some(), "combine returns a result: {out}");
+    }
+
+    #[tokio::test]
+    async fn document_objects_lists_drawings_and_the_pane_write_path_describes_them() {
+        // The Alt-Text pane reads this: a drawing is listed with a `select` range
+        // and (here) no description yet. Dispatched can_edit=false it proves a read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "insert.shape", "params": { "kind": "ellipse" } }),
+            true,
+        )
+        .await
+        .expect("insert a shape");
+
+        let out = reg
+            .dispatch(&ctx, "document.objects", json!({}), false)
+            .await
+            .expect("document.objects runs without edit");
+        let objs = out["objects"].as_array().expect("objects array");
+        assert_eq!(objs.len(), 1, "one drawing listed: {out}");
+        assert_eq!(objs[0]["kind"], json!("shape"));
+        assert_eq!(objs[0]["description"], json!(""));
+        assert!(
+            objs[0]["select"]["anchor"].is_object() && objs[0]["select"]["focus"].is_object(),
+            "a select range to pass to select.range: {out}"
+        );
+
+        // The exact two-step write the pane performs: select the object, describe it.
+        let sel = objs[0]["select"].clone();
+        reg.dispatch(&ctx, "engine.execute", json!({ "command": "select.range", "params": sel }), true)
+            .await
+            .expect("select the object");
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "object.altText", "params": { "text": "A blue ellipse" } }),
+            true,
+        )
+        .await
+        .expect("set alt text");
+
+        let after = reg
+            .dispatch(&ctx, "document.objects", json!({}), false)
+            .await
+            .expect("re-read");
+        assert_eq!(after["objects"][0]["description"], json!("A blue ellipse"));
     }
 }

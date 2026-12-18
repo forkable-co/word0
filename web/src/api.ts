@@ -154,6 +154,18 @@ export type A11yIssue = {
 /** The accessibility checker's report (`document.accessibility`). */
 export type AccessibilityReport = { ok: boolean; issues: A11yIssue[] };
 
+/** One drawing (picture/shape/chart/text box/group) and its alt text
+ *  (`document.objects`), for the Alt-Text pane. `select` is the range to pass to
+ *  `select.range` before writing alt text with `object.altText`. */
+export type DocObject = {
+  kind: string;
+  description: string;
+  title: string;
+  decorative: boolean;
+  floating: boolean;
+  select: { anchor: Pos; focus: Pos };
+};
+
 /** One tracked change (`document.changes`). `start`/`end` are opaque positions
  *  read from the server and passed back (e.g. to select the change). */
 export type ChangeInfo = {
@@ -500,6 +512,15 @@ export const api = {
     const res = await api.runSession(id, "document.accessibility");
     const r = (res.result ?? {}) as { ok?: unknown; issues?: unknown };
     return { ok: r.ok === true, issues: Array.isArray(r.issues) ? (r.issues as A11yIssue[]) : [] };
+  },
+
+  /** The document's drawings and their alt text, for the Alt-Text pane. A
+   *  non-writing read; describing one is a separate write (`select.range` then
+   *  `object.altText`). */
+  async documentObjects(id: string): Promise<DocObject[]> {
+    const res = await api.runSession(id, "document.objects");
+    const list = (res.result as { objects?: unknown } | undefined)?.objects;
+    return Array.isArray(list) ? (list as DocObject[]) : [];
   },
 
   /** Tracked changes plus the tracking/markup flags, for the Reviewing pane. A

@@ -273,7 +273,7 @@ export type DialogName =
   | "defineBullet"
   | "defineNumber"
   | "compare";
-export type PaneName = "comments" | "styles" | "review" | "restrict" | "a11y" | "proofing";
+export type PaneName = "comments" | "styles" | "review" | "restrict" | "a11y" | "proofing" | "altText";
 
 export function Ribbon({
   onCommand,
