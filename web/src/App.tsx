@@ -35,6 +35,10 @@ import {
   BordersShadingDialog,
   PageSetupDialog,
   ColumnsDialog,
+  WordCountDialog,
+  GoToDialog,
+  LineNumbersDialog,
+  HyphenationDialog,
 } from "./dialogs";
 
 export function App() {
@@ -266,6 +270,10 @@ function Editor({
     | "bordersShading"
     | "pageSetup"
     | "columns"
+    | "wordCount"
+    | "goto"
+    | "lineNumbers"
+    | "hyphenation"
     | null
   >(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -717,6 +725,18 @@ function Editor({
       )}
       {dialog === "columns" && doc && (
         <ColumnsDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "wordCount" && id && doc && (
+        <WordCountDialog id={id} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "goto" && doc && (
+        <GoToDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "lineNumbers" && doc && (
+        <LineNumbersDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "hyphenation" && doc && (
+        <HyphenationDialog runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
     </div>
   );

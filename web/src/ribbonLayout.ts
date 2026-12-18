@@ -27,7 +27,14 @@ export type RibbonItemDef = {
    *  `{ char }`. */
   picker?: "tableGrid" | "symbolGrid";
   /** When set, the button opens a modal dialog instead of running its command. */
-  dialog?: "link" | "pageSetup" | "columns";
+  dialog?:
+    | "link"
+    | "pageSetup"
+    | "columns"
+    | "lineNumbers"
+    | "hyphenation"
+    | "wordCount"
+    | "goto";
   /** When set, the button toggles a side pane instead of running its command. */
   pane?: "comments";
 };
@@ -189,8 +196,8 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
           { label: "Page Setup", command: "layout.margins", icon: "margins", dialog: "pageSetup" },
           { label: "More Columns", command: "layout.columns", icon: "columns", dialog: "columns" },
           { label: "Breaks", command: "layout.break", icon: "breaks" },
-          { label: "Line Numbers", command: "layout.lineNumbers", icon: "lineNumbers" },
-          { label: "Hyphenation", command: "layout.hyphenation", icon: "hyphenation" },
+          { label: "Line Numbers", command: "layout.lineNumbers", icon: "lineNumbers", dialog: "lineNumbers" },
+          { label: "Hyphenation", command: "layout.hyphenation", icon: "hyphenation", dialog: "hyphenation" },
         ],
       },
       {
@@ -275,7 +282,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         items: [
           { label: "Spelling & Grammar", command: "review.spelling", icon: "spelling", big: true },
           { label: "Thesaurus", command: "review.thesaurus", icon: "thesaurus" },
-          { label: "Word Count", command: "ui.dialog", icon: "wordCount" },
+          { label: "Word Count", command: "review.wordCount", icon: "wordCount", dialog: "wordCount" },
         ],
       },
       {
