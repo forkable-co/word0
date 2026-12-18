@@ -309,6 +309,15 @@ export const api = {
     return Array.isArray(res.result) ? (res.result as EngineCommand[]) : [];
   },
 
+  /** The available font families, for the Font dialog and font picker. A
+   *  non-writing read (`document.fonts`), so it needs no edit and bumps no
+   *  version — unlike routing `font.list` through the write-gated engine bridge. */
+  async fontCatalog(id: string): Promise<string[]> {
+    const res = await api.runSession(id, "document.fonts");
+    const families = (res.result as { families?: unknown } | undefined)?.families;
+    return Array.isArray(families) ? (families.filter((f) => typeof f === "string") as string[]) : [];
+  },
+
   /** Drop the live session (its last write is already persisted). Idempotent. */
   closeSession: (id: string) =>
     json<{ ok: boolean }>("POST", `/v1/documents/${id}/session/close`),

@@ -218,6 +218,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(AppendParagraph));
     r.register(Arc::new(EngineCommands));
     r.register(Arc::new(EngineExecute));
+    r.register(Arc::new(DocumentFonts));
     r
 }
 
@@ -375,6 +376,38 @@ impl Command<DocCtx> for EngineExecute {
     }
 }
 
+/// `document.fonts` — the available font families, for the Font dialog and the
+/// ribbon's font picker. A dedicated **read** (writes = false) so listing fonts
+/// neither needs `edit` nor bumps the document version — unlike routing the
+/// engine's `font.list` through the uniformly write-gated `engine.execute`.
+/// Wraps the engine's own `font.list { all: true }` (a pure command over the
+/// global font db), so the catalog matches what the engine lays text out with.
+struct DocumentFonts;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentFonts {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.fonts",
+            "List the available font families (for the Font dialog / picker).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        let listed = session
+            .run("font.list", &json!({ "all": true }))
+            .map_err(|e| CommandError::Failed(e.to_string()))?;
+        let families = listed
+            .get("families")
+            .cloned()
+            .unwrap_or_else(|| Value::Array(Vec::new()));
+        Ok(json!({ "families": families }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +433,28 @@ mod tests {
             after["bold"],
             json!(true),
             "toggling bold turns the state on"
+        );
+    }
+
+    #[tokio::test]
+    async fn document_fonts_lists_families_as_a_read() {
+        // The Font dialog populates its family list from this. It must return a
+        // non-empty array of family names, and — dispatched with can_edit=false —
+        // prove it's a read (no edit permission, no version bump).
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        let out = reg
+            .dispatch(&ctx, "document.fonts", json!({}), false)
+            .await
+            .expect("document.fonts runs without edit");
+        let families = out["families"].as_array().expect("families is an array");
+        assert!(
+            !families.is_empty(),
+            "the engine font db lists at least one family"
+        );
+        assert!(
+            families.iter().all(|f| f.is_string()),
+            "every family is a string name"
         );
     }
 

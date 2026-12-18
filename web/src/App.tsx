@@ -253,6 +253,7 @@ function Editor({
   // document. Static metadata only — live enablement comes from each state's
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
   const [cmdMeta, setCmdMeta] = useState<Map<string, EngineCommand>>(new Map());
+  const [fonts, setFonts] = useState<string[]>([]);
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -266,6 +267,7 @@ function Editor({
     setFindMode(null);
     setDoc(null);
     setCmdMeta(new Map());
+    setFonts([]);
     (async () => {
       try {
         const state = await api.openSession(id);
@@ -278,6 +280,14 @@ function Editor({
           if (!cancelled) setCmdMeta(new Map(cmds.map((c) => [c.id, c])));
         } catch {
           /* keep curated labels; no shortcuts */
+        }
+        // Load the font catalog for the Font dialog (non-fatal: the dialog falls
+        // back to a small built-in list).
+        try {
+          const families = await api.fontCatalog(id);
+          if (!cancelled) setFonts(families);
+        } catch {
+          /* keep the built-in fallback list */
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to open document");
@@ -624,7 +634,7 @@ function Editor({
       )}
 
       {dialog === "font" && doc && (
-        <FontDialog format={doc.format} runSeq={runSeq} onClose={() => setDialog(null)} />
+        <FontDialog format={doc.format} fonts={fonts} runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
       {dialog === "paragraph" && doc && (
         <ParagraphDialog runSeq={runSeq} onClose={() => setDialog(null)} />

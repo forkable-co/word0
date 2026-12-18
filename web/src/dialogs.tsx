@@ -82,10 +82,14 @@ const bool = (v: unknown) => v === true;
  *  formatting; OK applies only what changed via `format.*` commands. */
 export function FontDialog({
   format,
+  fonts,
   runSeq,
   onClose,
 }: {
   format?: FormatState;
+  /** Available font families from the engine catalog (`api.fontCatalog`).
+   *  Falls back to a small built-in list when the catalog hasn't loaded. */
+  fonts?: string[];
   runSeq: RunSeq;
   onClose: () => void;
 }) {
@@ -124,6 +128,11 @@ export function FontDialog({
     void runSeq(cmds).then(onClose);
   };
 
+  // Prefer the engine catalog; fall back to the built-in list before it loads.
+  // Always include the current family so a font not in the catalog stays selected.
+  const base = fonts && fonts.length ? fonts : DIALOG_FONTS;
+  const families = font && !base.includes(font) ? [font, ...base] : base;
+
   const check = (label: string, on: boolean, set: (v: boolean) => void) => (
     <label className="dlg-check">
       <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
@@ -136,9 +145,9 @@ export function FontDialog({
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Font</span>
-          <select value={DIALOG_FONTS.includes(font) ? font : ""} onChange={(e) => setFont(e.target.value)}>
+          <select value={families.includes(font) ? font : ""} onChange={(e) => setFont(e.target.value)}>
             <option value="">{font || "(mixed)"}</option>
-            {DIALOG_FONTS.map((n) => (
+            {families.map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
