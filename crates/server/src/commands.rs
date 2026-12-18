@@ -227,6 +227,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(DocumentStyles));
     r.register(Arc::new(DocumentWordCount));
     r.register(Arc::new(DocumentPageSetup));
+    r.register(Arc::new(DocumentChanges));
     r
 }
 
@@ -518,6 +519,35 @@ impl Command<DocCtx> for DocumentPageSetup {
     }
 }
 
+/// `document.changes` — the tracked changes in the document plus whether tracking
+/// and markup display are on, for the Reviewing pane. A **read** (writes = false)
+/// over the engine's pure `review.changes` (the reviewing-pane list), with the
+/// two view/settings flags read off the session. Accepting/rejecting a change is
+/// a separate write via `engine.execute`.
+struct DocumentChanges;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentChanges {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.changes",
+            "Tracked changes and tracking/markup flags (for the Reviewing pane).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        let tracking = session.doc.settings.track_changes;
+        let show_markup = session.view.show_markup;
+        let changes = session
+            .run("review.changes", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))?;
+        Ok(json!({ "changes": changes, "tracking": tracking, "showMarkup": show_markup }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,6 +667,40 @@ mod tests {
         );
         assert!(out["marginTop"].is_number(), "reports a top margin");
         assert!(out["landscape"].is_boolean(), "reports orientation");
+    }
+
+    #[tokio::test]
+    async fn document_changes_lists_tracked_edits_as_a_read() {
+        // The Reviewing pane reads this. With tracking on, an insert becomes a
+        // tracked change; the read reports it and the tracking flag. Dispatched
+        // with can_edit=false it proves a read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "review.trackChanges", "params": { "value": true } }),
+            true,
+        )
+        .await
+        .expect("track changes on");
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "text.insert", "params": { "text": "hello" } }),
+            true,
+        )
+        .await
+        .expect("insert");
+        let out = reg
+            .dispatch(&ctx, "document.changes", json!({}), false)
+            .await
+            .expect("document.changes runs without edit");
+        assert_eq!(out["tracking"], json!(true), "reports tracking is on");
+        assert!(
+            !out["changes"].as_array().expect("changes array").is_empty(),
+            "a tracked insert shows as a change"
+        );
     }
 
     #[tokio::test]

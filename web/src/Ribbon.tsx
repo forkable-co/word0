@@ -272,7 +272,7 @@ export type DialogName =
   | "goto"
   | "defineBullet"
   | "defineNumber";
-export type PaneName = "comments" | "styles";
+export type PaneName = "comments" | "styles" | "review";
 
 export function Ribbon({
   onCommand,
