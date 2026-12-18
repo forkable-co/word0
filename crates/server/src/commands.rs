@@ -416,11 +416,12 @@ impl Command<DocCtx> for DocumentFonts {
     }
 }
 
-/// `document.styles` — the document's styles (`{ id, name, kind, quick, basedOn }`
-/// each), for the Styles pane and the Quick-Styles gallery. A dedicated **read**
-/// (writes = false) wrapping the engine's `styles.list`, so listing and the gallery
-/// neither need `edit` nor bump the version. Applying a style is a separate write
-/// (`styles.apply` via `engine.execute`).
+/// `document.styles` — the document's styles (`{ id, name, kind, quick, basedOn,
+/// builtin, next }` each), for the Styles pane and the Quick-Styles gallery. A
+/// dedicated **read** (writes = false), read straight off the document so it also
+/// carries `builtin` (built-in styles can't be deleted) and `next` (the following
+/// paragraph's style), which the engine's `styles.list` omits. Applying, modifying
+/// or deleting a style is a separate write via `engine.execute`.
 struct DocumentStyles;
 
 #[async_trait]
@@ -435,11 +436,25 @@ impl Command<DocCtx> for DocumentStyles {
     }
 
     async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
-        let mut session = ctx.lock()?;
-        let list = session
-            .run("styles.list", &json!({}))
-            .map_err(|e| CommandError::Failed(e.to_string()))?;
-        Ok(json!({ "styles": list }))
+        let session = ctx.lock()?;
+        let styles: Vec<Value> = session
+            .doc
+            .styles
+            .styles
+            .iter()
+            .map(|st| {
+                json!({
+                    "id": st.id,
+                    "name": st.name,
+                    "kind": st.kind,
+                    "quick": st.quick,
+                    "basedOn": st.based_on,
+                    "builtin": st.builtin,
+                    "next": st.next,
+                })
+            })
+            .collect();
+        Ok(json!({ "styles": styles }))
     }
 }
 
@@ -571,6 +586,14 @@ mod tests {
                 .iter()
                 .all(|s| s.get("name").and_then(|n| n.as_str()).is_some()),
             "every style carries a name"
+        );
+        assert!(
+            styles.iter().all(|s| s.get("builtin").map(|b| b.is_boolean()).unwrap_or(false)),
+            "every style reports whether it is built in (so the pane can gate delete)"
+        );
+        assert!(
+            styles.iter().any(|s| s.get("builtin") == Some(&json!(true))),
+            "a new document has at least one built-in style"
         );
     }
 

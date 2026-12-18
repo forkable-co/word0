@@ -31,6 +31,7 @@ import {
   ParagraphDialog,
   LinkDialog,
   NewStyleDialog,
+  ModifyStyleDialog,
   TabsDialog,
   BordersShadingDialog,
   PageSetupDialog,
@@ -279,6 +280,7 @@ function Editor({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [styles, setStyles] = useState<StyleInfo[]>([]);
+  const [modifyStyle, setModifyStyle] = useState<StyleInfo | null>(null);
   // The engine's command catalog (labels, shortcuts), keyed by id, read once per
   // document. Static metadata only — live enablement comes from each state's
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
@@ -299,6 +301,7 @@ function Editor({
     setCmdMeta(new Map());
     setFonts([]);
     setStyles([]);
+    setModifyStyle(null);
     (async () => {
       try {
         const state = await api.openSession(id);
@@ -604,6 +607,11 @@ function Editor({
             busy={busy}
             onApply={(name) => void run("styles.apply", { style: name })}
             onNew={() => setDialog("newStyle")}
+            onModify={(s) => setModifyStyle(s)}
+            onDelete={async (s) => {
+              await run("styles.delete", { style: s.id });
+              reloadStyles();
+            }}
             onClose={() => setStylesOpen(false)}
           />
         )}
@@ -715,6 +723,15 @@ function Editor({
           onClose={() => setDialog(null)}
         />
       )}
+      {modifyStyle && doc && (
+        <ModifyStyleDialog
+          style={modifyStyle}
+          styles={styles}
+          runSeq={runSeq}
+          onDone={reloadStyles}
+          onClose={() => setModifyStyle(null)}
+        />
+      )}
       {dialog === "tabs" && doc && (
         <TabsDialog paragraph={doc.paragraph} runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
@@ -753,6 +770,8 @@ function StylesPane({
   busy,
   onApply,
   onNew,
+  onModify,
+  onDelete,
   onClose,
 }: {
   styles: StyleInfo[];
@@ -760,6 +779,8 @@ function StylesPane({
   busy: boolean;
   onApply: (name: string) => void;
   onNew: () => void;
+  onModify: (style: StyleInfo) => void;
+  onDelete: (style: StyleInfo) => void;
   onClose: () => void;
 }) {
   const shown = styles.filter((s) => s.kind === "paragraph" || s.kind === "character");
@@ -793,6 +814,26 @@ function StylesPane({
                   {s.kind === "character" ? "a" : "¶"}
                 </span>
               </button>
+              <button
+                className="styles-action"
+                disabled={busy}
+                onClick={() => onModify(s)}
+                aria-label={`Modify ${s.name}`}
+                title="Modify style"
+              >
+                ✎
+              </button>
+              {!s.builtin && (
+                <button
+                  className="styles-action styles-del"
+                  disabled={busy}
+                  onClick={() => onDelete(s)}
+                  aria-label={`Delete ${s.name}`}
+                  title="Delete style"
+                >
+                  ×
+                </button>
+              )}
             </li>
           ))
         )}

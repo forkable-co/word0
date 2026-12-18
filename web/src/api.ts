@@ -107,6 +107,10 @@ export type StyleInfo = {
   kind: "paragraph" | "character" | "table" | "numbering";
   quick: boolean;
   basedOn: string | null;
+  /** Built-in styles cannot be deleted. */
+  builtin: boolean;
+  /** The style applied to the next paragraph (Enter at the end), if set. */
+  next: string | null;
 };
 
 /** Current section page setup (`document.pageSetup`), in points, for the Page
