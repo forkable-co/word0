@@ -2264,9 +2264,21 @@ function CanvasEditor({
     };
   }, [id, version, onError, onPageCount]);
 
-  // The structured read-model (document.inspect), refreshed with the version, for
-  // the accessible-text layer behind the rendered pages. Non-fatal if it fails:
-  // the pages still render; only the text alternative is missing.
+  // A page re-renders to a PNG server-side in ~115ms, so re-rendering every page
+  // on every keystroke is what makes editing feel laggy. We re-render only the
+  // page the caret is on at the live version (below), and let the rest — plus the
+  // best-effort a11y/object reads — settle to a debounced version, so a burst of
+  // edits collapses to one off-caret refresh once typing pauses. Reflow onto
+  // another page shows after the debounce; the caret's page is always current.
+  const [renderVersion, setRenderVersion] = useState(version);
+  useEffect(() => {
+    const t = setTimeout(() => setRenderVersion(version), 300);
+    return () => clearTimeout(t);
+  }, [version]);
+  const caretPage = selection?.caret?.page ?? -1;
+
+  // The structured read-model (document.inspect), for the accessible-text layer
+  // behind the rendered pages. Debounced (renderVersion): best-effort, not visual.
   useEffect(() => {
     let cancelled = false;
     api
@@ -2280,7 +2292,7 @@ function CanvasEditor({
     return () => {
       cancelled = true;
     };
-  }, [id, version]);
+  }, [id, renderVersion]);
 
   // The laid-out drawing frames, refreshed with the version, for click-to-select
   // hit-testing and the selection box. Best-effort: the pages still render if it
@@ -2760,7 +2772,7 @@ function CanvasEditor({
           id={id}
           page={i}
           count={info.count}
-          version={version}
+          version={i === caretPage ? version : renderVersion}
           zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
