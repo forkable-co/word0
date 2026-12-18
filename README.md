@@ -161,11 +161,16 @@ Find/Replace, the context menu, and direct canvas editing. The rest, by priority
   Borders & Shading, Page Setup (pre-filled), Columns (incl. unequal widths), Line
   Numbers, Hyphenation, Word Count, Go To, and Define New Bullet / Number Format
   dialogs. Backed by non-writing `document.{fonts,styles,wordCount,pageSetup}` reads.
-- **Tier B — reviewing & collaboration** (next). Track-changes reviewing (accept/reject
-  per change, revision balloons, Track Changes Options — the ribbon groups are
-  bare today), a spelling/grammar proofing pane with inline suggestions, the
-  Accessibility checker and Alt-Text panes (the a11y *text layer* exists; the
-  checker does not), Restrict Editing, and Compare/Combine.
+- **Tier B — reviewing & collaboration — mostly done** (#60–#63, #65–#68).
+  Shipped as docked panes: a **Reviewing** pane (toggle tracking/markup, list
+  changes, accept/reject per change and all), a **Proofing** pane (spelling/grammar
+  with suggestions, ignore, add-to-dictionary — English is embedded, no pack
+  needed), an **Accessibility checker** pane (findings ranked by severity, jump &
+  one-click fixes), and a **Restrict Editing** pane. Backed by non-writing
+  `document.{changes,proofing,accessibility}` reads. **Remaining:** the **Alt-Text**
+  editing pane (per-object; sits closer to Tier C, tracked on #62), and
+  **Compare / Combine** (#64), which needs a way to supply a *second* document and
+  so awaits a product decision.
 - **Tier C — graphics & objects** (largest effort, in-canvas). Object
   select/move/resize/rotate, picture crop, Format Shape, the Shapes/WordArt/
   SmartArt/Charts surfaces, ink and table-pen tools, on-canvas equation editing,
