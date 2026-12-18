@@ -153,15 +153,15 @@ far: Font/Paragraph/Link dialogs, the Symbol and Insert-Table pickers, colour
 pickers, ribbon choice-dropdowns, the Comments and Navigation panes, Backstage,
 Find/Replace, the context menu, and direct canvas editing. The rest, by priority:
 
-- **Tier A — core text editing** (highest value; mostly dialogs over existing
-  commands). A Styles pane + Quick-Styles gallery and the Create/Modify/Manage
-  Style dialogs; a formatting-state read (paragraph + character + style at the
-  caret) to pre-fill dialogs and drive ribbon active-state — the Paragraph dialog
-  is wired but starts neutral for want of it, and the Font dialog uses a hardcoded
-  font list rather than the engine catalog; and the Tabs, Borders & Shading, Page
-  Setup, full Columns, Bullets/Numbering, Line Numbers, Hyphenation, Word Count
-  and Go To dialogs. Tracked as issues.
-- **Tier B — reviewing & collaboration.** Track-changes reviewing (accept/reject
+- **Tier A — core text editing — ✅ done** (#39–#45, #53). Shipped: a
+  formatting-state read (paragraph + character + style at the caret) driving
+  dialog pre-fill and ribbon active-state; a Styles pane + Quick-Styles gallery
+  with New / Modify / Delete; and the Font (engine catalog, recent fonts, missing-
+  font note), Paragraph (pre-filled, with line-and-page-break options), Tabs,
+  Borders & Shading, Page Setup (pre-filled), Columns (incl. unequal widths), Line
+  Numbers, Hyphenation, Word Count, Go To, and Define New Bullet / Number Format
+  dialogs. Backed by non-writing `document.{fonts,styles,wordCount,pageSetup}` reads.
+- **Tier B — reviewing & collaboration** (next). Track-changes reviewing (accept/reject
   per change, revision balloons, Track Changes Options — the ribbon groups are
   bare today), a spelling/grammar proofing pane with inline suggestions, the
   Accessibility checker and Alt-Text panes (the a11y *text layer* exists; the
