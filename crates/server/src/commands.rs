@@ -226,6 +226,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(DocumentFonts));
     r.register(Arc::new(DocumentStyles));
     r.register(Arc::new(DocumentWordCount));
+    r.register(Arc::new(DocumentPageSetup));
     r
 }
 
@@ -467,6 +468,41 @@ impl Command<DocCtx> for DocumentWordCount {
     }
 }
 
+/// `document.pageSetup` — the current section's margins, page size and
+/// orientation, so the Page Setup dialog can pre-fill. A **read** (writes =
+/// false) over the engine's `layout.pageSetup` (no `section` arg returns the
+/// current `SectionProps`), reduced to the fields the dialog needs.
+struct DocumentPageSetup;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentPageSetup {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.pageSetup",
+            "Current section margins, page size and orientation (for the Page Setup dialog).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        let s = session
+            .run("layout.pageSetup", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))?;
+        Ok(json!({
+            "marginTop": s.get("marginTop").cloned().unwrap_or(Value::Null),
+            "marginBottom": s.get("marginBottom").cloned().unwrap_or(Value::Null),
+            "marginLeft": s.get("marginLeft").cloned().unwrap_or(Value::Null),
+            "marginRight": s.get("marginRight").cloned().unwrap_or(Value::Null),
+            "gutter": s.get("gutter").cloned().unwrap_or(Value::Null),
+            "pageWidth": s.get("pageW").cloned().unwrap_or(Value::Null),
+            "pageHeight": s.get("pageH").cloned().unwrap_or(Value::Null),
+            "landscape": s.get("landscape").cloned().unwrap_or(Value::Null),
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,6 +596,24 @@ mod tests {
         assert_eq!(out["words"], json!(3), "counts the three words");
         assert!(out["characters"].is_number(), "reports a character count");
         assert!(out["pages"].as_u64().unwrap_or(0) >= 1, "at least one page");
+    }
+
+    #[tokio::test]
+    async fn document_page_setup_reports_margins_and_size_as_a_read() {
+        // The Page Setup dialog pre-fills from this. A new document has real page
+        // dimensions and margins; dispatched with can_edit=false it proves a read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        let out = reg
+            .dispatch(&ctx, "document.pageSetup", json!({}), false)
+            .await
+            .expect("document.pageSetup runs without edit");
+        assert!(
+            out["pageWidth"].as_f64().unwrap_or(0.0) > 0.0,
+            "reports a positive page width"
+        );
+        assert!(out["marginTop"].is_number(), "reports a top margin");
+        assert!(out["landscape"].is_boolean(), "reports orientation");
     }
 
     #[tokio::test]

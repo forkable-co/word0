@@ -721,8 +721,8 @@ function Editor({
       {dialog === "bordersShading" && doc && (
         <BordersShadingDialog runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
-      {dialog === "pageSetup" && doc && (
-        <PageSetupDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      {dialog === "pageSetup" && id && doc && (
+        <PageSetupDialog id={id} runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
       {dialog === "columns" && doc && (
         <ColumnsDialog runSeq={runSeq} onClose={() => setDialog(null)} />

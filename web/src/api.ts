@@ -109,6 +109,19 @@ export type StyleInfo = {
   basedOn: string | null;
 };
 
+/** Current section page setup (`document.pageSetup`), in points, for the Page
+ *  Setup dialog pre-fill. */
+export type PageSetupInfo = {
+  marginTop: number;
+  marginBottom: number;
+  marginLeft: number;
+  marginRight: number;
+  gutter: number;
+  pageWidth: number;
+  pageHeight: number;
+  landscape: boolean;
+};
+
 /** Document statistics (`document.wordCount`). */
 export type WordCount = {
   pages: number;
@@ -360,6 +373,13 @@ export const api = {
   async wordCount(id: string): Promise<WordCount> {
     const res = await api.runSession(id, "document.wordCount");
     return (res.result ?? {}) as WordCount;
+  },
+
+  /** Current section margins/size/orientation, for the Page Setup dialog
+   *  pre-fill. A non-writing read. */
+  async pageSetup(id: string): Promise<PageSetupInfo> {
+    const res = await api.runSession(id, "document.pageSetup");
+    return (res.result ?? {}) as PageSetupInfo;
   },
 
   /** The available font families, for the Font dialog and font picker. A

@@ -688,11 +688,20 @@ const MARGIN_PRESETS = [
 ];
 const PAPER_SIZES = ["Letter", "Legal", "Tabloid", "A3", "A4", "A5", "Executive"];
 
-/** The Page Setup dialog (Layout › Page Setup). Opt-in like the Paragraph
- *  dialog: OK applies only the sections the user actually set — a margins preset
- *  or custom margins, an orientation, and/or a paper size — so it never clobbers
- *  settings left as "unchanged". */
-export function PageSetupDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+/** The Page Setup dialog (Layout › Page Setup). Margins and orientation pre-fill
+ *  from the current section (`document.pageSetup`); OK applies only what the user
+ *  changed from those baselines (a margins preset overrides the custom fields),
+ *  so untouched settings aren't clobbered. Paper size stays opt-in — the section
+ *  carries dimensions, not a size name, so it isn't reverse-mapped. */
+export function PageSetupDialog({
+  id,
+  runSeq,
+  onClose,
+}: {
+  id: string;
+  runSeq: RunSeq;
+  onClose: () => void;
+}) {
   const [preset, setPreset] = useState("");
   const [top, setTop] = useState("");
   const [bottom, setBottom] = useState("");
@@ -700,19 +709,51 @@ export function PageSetupDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: 
   const [right, setRight] = useState("");
   const [orientation, setOrientation] = useState("");
   const [size, setSize] = useState("");
+  // Pre-filled baselines (from the current section), so OK applies only changes.
+  const [base, setBase] = useState<{
+    top: string;
+    bottom: string;
+    left: string;
+    right: string;
+    orientation: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .pageSetup(id)
+      .then((p) => {
+        if (cancelled) return;
+        const r = (n: number) => String(Math.round(n));
+        const o = p.landscape ? "landscape" : "portrait";
+        setTop(r(p.marginTop));
+        setBottom(r(p.marginBottom));
+        setLeft(r(p.marginLeft));
+        setRight(r(p.marginRight));
+        setOrientation(o);
+        setBase({ top: r(p.marginTop), bottom: r(p.marginBottom), left: r(p.marginLeft), right: r(p.marginRight), orientation: o });
+      })
+      .catch(() => {
+        /* no pre-fill: fields stay blank, opt-in like before */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   const apply = () => {
     const cmds: { command: string; params: unknown }[] = [];
     if (size) cmds.push({ command: "layout.size", params: { name: size } });
-    if (orientation) cmds.push({ command: "layout.orientation", params: { value: orientation } });
+    if (orientation && orientation !== base?.orientation)
+      cmds.push({ command: "layout.orientation", params: { value: orientation } });
     if (preset) {
       cmds.push({ command: "layout.margins", params: { preset } });
     } else {
       const m: Record<string, number> = {};
-      if (top !== "") m.top = Number(top);
-      if (bottom !== "") m.bottom = Number(bottom);
-      if (left !== "") m.left = Number(left);
-      if (right !== "") m.right = Number(right);
+      if (top !== "" && top !== base?.top) m.top = Number(top);
+      if (bottom !== "" && bottom !== base?.bottom) m.bottom = Number(bottom);
+      if (left !== "" && left !== base?.left) m.left = Number(left);
+      if (right !== "" && right !== base?.right) m.right = Number(right);
       if (Object.keys(m).length) cmds.push({ command: "layout.margins", params: m });
     }
     void runSeq(cmds).then(onClose);
