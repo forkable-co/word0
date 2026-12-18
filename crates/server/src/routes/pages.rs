@@ -65,6 +65,11 @@ pub struct PageInfo {
     /// The document version these pages were laid out from; the canvas uses it to
     /// cache-bust the page images.
     pub version: i64,
+    /// A content fingerprint per page (index-aligned, `count` entries). The canvas
+    /// keys each page image URL on its own fingerprint, so an edit refetches only
+    /// the page(s) it reflowed — unchanged pages keep an identical URL and are
+    /// served from cache.
+    pub keys: Vec<String>,
 }
 
 /// `GET /v1/documents/{id}/pages` — how many pages the document lays out to.
@@ -90,9 +95,9 @@ pub async fn page_info(
     }
     let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
     tx.commit().await?;
-    let count = handle.ctx.page_count().map_err(map_cmd_err)?;
+    let keys = handle.ctx.page_keys().map_err(map_cmd_err)?;
     let version = handle.version.load(Ordering::SeqCst);
-    Ok(axum::Json(PageInfo { count, version }))
+    Ok(axum::Json(PageInfo { count: keys.len(), version, keys }))
 }
 
 #[derive(Deserialize)]

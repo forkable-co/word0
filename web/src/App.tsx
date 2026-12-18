@@ -2264,18 +2264,18 @@ function CanvasEditor({
     };
   }, [id, version, onError, onPageCount]);
 
-  // A page re-renders to a PNG server-side in ~115ms, so re-rendering every page
-  // on every keystroke is what makes editing feel laggy. We re-render only the
-  // page the caret is on at the live version (below), and let the rest — plus the
-  // best-effort a11y/object reads — settle to a debounced version, so a burst of
-  // edits collapses to one off-caret refresh once typing pauses. Reflow onto
-  // another page shows after the debounce; the caret's page is always current.
+  // Page images are keyed on a per-page content fingerprint (PageInfo.keys), so
+  // an edit refetches only the page(s) it actually reflowed — every other page
+  // keeps an identical URL and stays cached, the way WordCraft re-rasters only
+  // the pages that changed. The structured read-model (document.inspect) is
+  // heavier and feeds only the off-screen a11y layer, so it still settles to a
+  // debounced version: a burst of edits collapses to one inspect refresh once
+  // typing pauses.
   const [renderVersion, setRenderVersion] = useState(version);
   useEffect(() => {
     const t = setTimeout(() => setRenderVersion(version), 300);
     return () => clearTimeout(t);
   }, [version]);
-  const caretPage = selection?.caret?.page ?? -1;
 
   // The structured read-model (document.inspect), for the accessible-text layer
   // behind the rendered pages. Debounced (renderVersion): best-effort, not visual.
@@ -2772,7 +2772,7 @@ function CanvasEditor({
           id={id}
           page={i}
           count={info.count}
-          version={i === caretPage ? version : renderVersion}
+          imageKey={info.keys[i] ?? version}
           zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
@@ -2943,7 +2943,7 @@ function PagePaper({
   id,
   page,
   count,
-  version,
+  imageKey,
   zoom,
   caret,
   rects,
@@ -2954,7 +2954,7 @@ function PagePaper({
   id: string;
   page: number;
   count: number;
-  version: number;
+  imageKey: string | number;
   zoom: number;
   caret: CaretRect | null;
   rects: SelRect[];
@@ -2965,10 +2965,12 @@ function PagePaper({
   // Natural page size in layout points (image is rendered at RENDER_SCALE).
   const [pts, setPts] = useState<{ w: number; h: number } | null>(null);
   // Double-buffer the page raster: `shownSrc` is the last fully-decoded image,
-  // kept on screen while the new version's image loads underneath it, so an edit
-  // never blanks or flashes the page (the server renders each page to PNG in
-  // ~170ms; without this the page goes white for that long on every change).
-  const src = api.pageUrl(id, page, version, RENDER_SCALE);
+  // kept on screen while the new image loads underneath it, so an edit never
+  // blanks or flashes the page (the server renders each page to PNG in ~170ms;
+  // without this the page goes white for that long on every change). The URL is
+  // keyed on the page's content fingerprint (`imageKey`), so it changes — and the
+  // page refetches — only when this page's content actually changed.
+  const src = api.pageUrl(id, page, imageKey, RENDER_SCALE);
   const [shownSrc, setShownSrc] = useState(src);
 
   return (

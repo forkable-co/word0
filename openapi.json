@@ -1231,13 +1231,21 @@
         "type": "object",
         "required": [
           "count",
-          "version"
+          "version",
+          "keys"
         ],
         "properties": {
           "count": {
             "type": "integer",
             "description": "Number of laid-out pages (at least 1 for a non-empty document).",
             "minimum": 0
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A content fingerprint per page (index-aligned, `count` entries). The canvas\nkeys each page image URL on its own fingerprint, so an edit refetches only\nthe page(s) it reflowed — unchanged pages keep an identical URL and are\nserved from cache."
           },
           "version": {
             "type": "integer",
