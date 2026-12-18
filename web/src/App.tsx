@@ -24,6 +24,7 @@ import {
   type ChangesState,
   type A11yIssue,
   type AccessibilityReport,
+  type ProofingIssue,
   type SelectionGeom,
   type SessionState,
   type StyleInfo,
@@ -291,6 +292,8 @@ function Editor({
   const [restrictOpen, setRestrictOpen] = useState(false);
   const [a11yOpen, setA11yOpen] = useState(false);
   const [a11y, setA11y] = useState<AccessibilityReport>({ ok: true, issues: [] });
+  const [proofingOpen, setProofingOpen] = useState(false);
+  const [proofing, setProofing] = useState<ProofingIssue[]>([]);
   const [changes, setChanges] = useState<ChangesState>({ changes: [], tracking: false, showMarkup: true });
   const [styles, setStyles] = useState<StyleInfo[]>([]);
   const [modifyStyle, setModifyStyle] = useState<StyleInfo | null>(null);
@@ -473,6 +476,19 @@ function Editor({
     };
   }, [a11yOpen, id, docVersion]);
 
+  // Re-read proofing issues while the Proofing pane is open (on each version bump).
+  useEffect(() => {
+    if (!proofingOpen || !id) return;
+    let cancelled = false;
+    api
+      .proofing(id)
+      .then((p) => !cancelled && setProofing(p))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [proofingOpen, id, docVersion]);
+
   async function insertText(e: React.FormEvent) {
     e.preventDefault();
     if (!insert.trim()) return;
@@ -564,6 +580,7 @@ function Editor({
             else if (name === "review") setReviewOpen((o) => !o);
             else if (name === "restrict") setRestrictOpen((o) => !o);
             else if (name === "a11y") setA11yOpen((o) => !o);
+            else if (name === "proofing") setProofingOpen((o) => !o);
           }}
         />
       ) : (
@@ -699,6 +716,23 @@ function Editor({
             onSelect={(c) => c.select && void run("select.range", c.select)}
             onFix={(c) => c.action && void run(c.action.command, c.action.params ?? {})}
             onClose={() => setA11yOpen(false)}
+          />
+        )}
+
+        {proofingOpen && id && doc && (
+          <ProofingPane
+            issues={proofing}
+            busy={busy}
+            onSelect={(it) => void run("select.range", { anchor: it.start, focus: it.end })}
+            onApply={(it, suggestion) =>
+              void runSeq([
+                { command: "select.range", params: { anchor: it.start, focus: it.end } },
+                { command: "review.applySuggestion", params: { text: suggestion } },
+              ])
+            }
+            onIgnore={(it) => void run("review.ignoreAll", { word: it.text })}
+            onAdd={(it) => void run("review.addToDictionary", { word: it.text })}
+            onClose={() => setProofingOpen(false)}
           />
         )}
       </div>
@@ -1159,6 +1193,74 @@ function A11yPane({
                 {issue.action && (
                   <button className="link" disabled={busy} onClick={() => onFix(issue)}>
                     {issue.action.label}
+                  </button>
+                )}
+              </div>
+            </li>
+          ))
+        )}
+      </ul>
+    </aside>
+  );
+}
+
+// The Proofing pane (Review › Proofing › Spelling & Grammar): lists spelling and
+// grammar issues with suggestions. Applying a suggestion selects the issue's
+// range and replaces it; Ignore all and Add to dictionary act on the word.
+function ProofingPane({
+  issues,
+  busy,
+  onSelect,
+  onApply,
+  onIgnore,
+  onAdd,
+  onClose,
+}: {
+  issues: ProofingIssue[];
+  busy: boolean;
+  onSelect: (issue: ProofingIssue) => void;
+  onApply: (issue: ProofingIssue, suggestion: string) => void;
+  onIgnore: (issue: ProofingIssue) => void;
+  onAdd: (issue: ProofingIssue) => void;
+  onClose: () => void;
+}) {
+  return (
+    <aside className="proofing-pane" aria-label="Spelling and grammar">
+      <div className="review-head">
+        <span>Spelling &amp; Grammar</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close proofing">
+          ×
+        </button>
+      </div>
+      <ul className="proofing-list">
+        {issues.length === 0 ? (
+          <li className="muted">No spelling or grammar issues.</li>
+        ) : (
+          issues.map((it, i) => (
+            <li key={i} className="proofing-item">
+              <button className="proofing-head" disabled={busy} onClick={() => onSelect(it)} title="Show in document">
+                <span className={`a11y-badge a11y-badge-${it.kind === "spelling" ? "error" : "warning"}`}>
+                  {it.kind}
+                </span>
+                <span className="proofing-word">{it.text}</span>
+              </button>
+              <p className="a11y-fix">{it.message}</p>
+              {it.suggestions.length > 0 && (
+                <div className="proofing-suggestions">
+                  {it.suggestions.map((sg) => (
+                    <button key={sg} className="btn" disabled={busy} onClick={() => onApply(it, sg)}>
+                      {sg}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="a11y-item-actions">
+                <button className="link" disabled={busy} onClick={() => onIgnore(it)}>
+                  Ignore all
+                </button>
+                {it.kind === "spelling" && (
+                  <button className="link" disabled={busy} onClick={() => onAdd(it)}>
+                    Add to dictionary
                   </button>
                 )}
               </div>

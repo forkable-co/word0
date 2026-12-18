@@ -113,6 +113,18 @@ export type StyleInfo = {
   next: string | null;
 };
 
+/** One spelling/grammar issue (`document.proofing`), with its range, the flagged
+ *  text, the engine's message, and up to a few suggested replacements. */
+export type ProofingIssue = {
+  start: Pos;
+  end: Pos;
+  text: string;
+  kind: "spelling" | "grammar";
+  message: string;
+  suggestions: string[];
+  lang: string;
+};
+
 /** One accessibility finding (`document.accessibility`). `select` is a range to
  *  jump to the issue; `action` is a one-click fix (an engine command). */
 export type A11yIssue = {
@@ -419,6 +431,14 @@ export const api = {
   async pageSetup(id: string): Promise<PageSetupInfo> {
     const res = await api.runSession(id, "document.pageSetup");
     return (res.result ?? {}) as PageSetupInfo;
+  },
+
+  /** Spelling/grammar issues with suggestions, for the Proofing pane. A
+   *  non-writing read; applying/ignoring is a separate write. */
+  async proofing(id: string): Promise<ProofingIssue[]> {
+    const res = await api.runSession(id, "document.proofing");
+    const list = (res.result as { issues?: unknown } | undefined)?.issues;
+    return Array.isArray(list) ? (list as ProofingIssue[]) : [];
   },
 
   /** Accessibility checker findings, for the Accessibility pane. A non-writing
