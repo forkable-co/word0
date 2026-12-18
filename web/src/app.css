@@ -1677,3 +1677,14 @@ button.link:hover {
   align-items: center;
   gap: 0.5rem;
 }
+
+/* Word Count dialog — the statistics list. */
+.dlg-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.dlg-stats .dlg-row {
+  justify-content: space-between;
+  align-items: baseline;
+}

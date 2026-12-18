@@ -264,7 +264,11 @@ export type DialogName =
   | "tabs"
   | "bordersShading"
   | "pageSetup"
-  | "columns";
+  | "columns"
+  | "lineNumbers"
+  | "hyphenation"
+  | "wordCount"
+  | "goto";
 export type PaneName = "comments" | "styles";
 
 export function Ribbon({
@@ -906,6 +910,9 @@ function FormatBar({
             </button>
             <button className="fb-btn" title="Replace (Ctrl/Cmd+H)" disabled={busy} onClick={() => onOpenFind("replace")}>
               <Icon name="replace" />
+            </button>
+            <button className="fb-btn" title="Go To (F5)" aria-label="Go To" disabled={busy} onClick={() => onOpenDialog("goto")}>
+              <span>→|</span>
             </button>
             {action("select.all", "Select all", "▣")}
           </div>

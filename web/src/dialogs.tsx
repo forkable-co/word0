@@ -6,7 +6,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { FormatState, ParagraphState, StyleInfo, TabStop } from "./api";
+import { api } from "./api";
+import type { FormatState, ParagraphState, StyleInfo, TabStop, WordCount } from "./api";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
  *  the version the previous one produced). */
@@ -800,6 +801,170 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
         <input type="checkbox" checked={separator} onChange={(e) => setSeparator(e.target.checked)} />
         Line between columns
       </label>
+    </Modal>
+  );
+}
+
+/** The Word Count dialog (Review › Proofing › Word Count). Reads document
+ *  statistics (`document.wordCount`) and shows them read-only. */
+export function WordCountDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const [wc, setWc] = useState<WordCount | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .wordCount(id)
+      .then((w) => !cancelled && setWc(w))
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const row = (label: string, value: number) => (
+    <div className="dlg-row">
+      <span className="dlg-field">{label}</span>
+      <span className="dlg-field-sm">{value.toLocaleString()}</span>
+    </div>
+  );
+
+  return (
+    <Modal title="Word Count" onClose={onClose}>
+      {failed ? (
+        <p className="dlg-preview">Couldn't read the word count.</p>
+      ) : !wc ? (
+        <p className="dlg-preview">Counting…</p>
+      ) : (
+        <div className="dlg-stats">
+          {row("Pages", wc.pages)}
+          {row("Words", wc.words)}
+          {row("Characters (no spaces)", wc.characters)}
+          {row("Characters (with spaces)", wc.charactersWithSpaces)}
+          {row("Paragraphs", wc.paragraphs)}
+          {row("Lines", wc.lines)}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** The Go To dialog (Home › Editing › Find → Go To). Jumps to a page via
+ *  `edit.goto`. */
+export function GoToDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [page, setPage] = useState("");
+  const go = () => {
+    const p = Number(page);
+    if (page.trim() === "" || Number.isNaN(p)) return;
+    void runSeq([{ command: "edit.goto", params: { page: p } }]).then(onClose);
+  };
+  return (
+    <Modal title="Go To" onClose={onClose} onOk={go} okLabel="Go">
+      <label className="dlg-field dlg-field-wide">
+        <span>Page number</span>
+        <input
+          type="number"
+          min="1"
+          step="1"
+          value={page}
+          placeholder="e.g. 3"
+          autoFocus
+          onChange={(e) => setPage(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              go();
+            }
+          }}
+        />
+      </label>
+    </Modal>
+  );
+}
+
+const LINE_NUMBER_MODES = [
+  { label: "None", value: "none" },
+  { label: "Continuous", value: "continuous" },
+  { label: "Restart each page", value: "restartPage" },
+  { label: "Restart each section", value: "restartSection" },
+];
+
+/** The Line Numbers dialog (Layout › Page Setup › Line Numbers). Sets the line-
+ *  numbering mode and options via `layout.lineNumbers`. */
+export function LineNumbersDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [mode, setMode] = useState("continuous");
+  const [start, setStart] = useState("1");
+  const [countBy, setCountBy] = useState("1");
+
+  const apply = () => {
+    const params: Record<string, unknown> = { value: mode };
+    if (mode !== "none") {
+      if (start.trim() !== "") params.start = Number(start);
+      if (countBy.trim() !== "") params.countBy = Number(countBy);
+    }
+    void runSeq([{ command: "layout.lineNumbers", params }]).then(onClose);
+  };
+
+  return (
+    <Modal title="Line Numbers" onClose={onClose} onOk={apply} okLabel="Apply">
+      <label className="dlg-field dlg-field-wide">
+        <span>Numbering</span>
+        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          {LINE_NUMBER_MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="dlg-row">
+        <label className="dlg-field dlg-field-sm">
+          <span>Start at</span>
+          <input type="number" min="1" step="1" value={start} disabled={mode === "none"} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Count by</span>
+          <input type="number" min="1" step="1" value={countBy} disabled={mode === "none"} onChange={(e) => setCountBy(e.target.value)} />
+        </label>
+      </div>
+    </Modal>
+  );
+}
+
+/** The Hyphenation dialog (Layout › Page Setup › Hyphenation). Toggles automatic
+ *  hyphenation and its options via `layout.hyphenation`. */
+export function HyphenationDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [automatic, setAutomatic] = useState(true);
+  const [caps, setCaps] = useState(true);
+  const [zone, setZone] = useState("");
+  const [limit, setLimit] = useState("");
+
+  const apply = () => {
+    const params: Record<string, unknown> = { value: automatic, caps };
+    if (zone.trim() !== "") params.zone = Number(zone);
+    if (limit.trim() !== "") params.limit = Number(limit);
+    void runSeq([{ command: "layout.hyphenation", params }]).then(onClose);
+  };
+
+  return (
+    <Modal title="Hyphenation" onClose={onClose} onOk={apply} okLabel="Apply">
+      <label className="dlg-check">
+        <input type="checkbox" checked={automatic} onChange={(e) => setAutomatic(e.target.checked)} />
+        Automatically hyphenate document
+      </label>
+      <label className="dlg-check">
+        <input type="checkbox" checked={caps} onChange={(e) => setCaps(e.target.checked)} />
+        Hyphenate words in CAPITALS
+      </label>
+      <div className="dlg-row">
+        <label className="dlg-field dlg-field-sm">
+          <span>Hyphenation zone (pt)</span>
+          <input type="number" min="0" step="1" value={zone} placeholder="auto" onChange={(e) => setZone(e.target.value)} />
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Consecutive hyphens (0 = no limit)</span>
+          <input type="number" min="0" step="1" value={limit} placeholder="—" onChange={(e) => setLimit(e.target.value)} />
+        </label>
+      </div>
     </Modal>
   );
 }

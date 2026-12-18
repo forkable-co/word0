@@ -106,6 +106,16 @@ export type StyleInfo = {
   basedOn: string | null;
 };
 
+/** Document statistics (`document.wordCount`). */
+export type WordCount = {
+  pages: number;
+  words: number;
+  characters: number;
+  charactersWithSpaces: number;
+  paragraphs: number;
+  lines: number;
+};
+
 export type SessionState = {
   version: number;
   text: string;
@@ -341,6 +351,12 @@ export const api = {
     const res = await api.runSession(id, "document.styles");
     const list = (res.result as { styles?: unknown } | undefined)?.styles;
     return Array.isArray(list) ? (list as StyleInfo[]) : [];
+  },
+
+  /** Document statistics for the Word Count dialog. A non-writing read. */
+  async wordCount(id: string): Promise<WordCount> {
+    const res = await api.runSession(id, "document.wordCount");
+    return (res.result ?? {}) as WordCount;
   },
 
   /** The available font families, for the Font dialog and font picker. A

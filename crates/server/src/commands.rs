@@ -225,6 +225,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(EngineExecute));
     r.register(Arc::new(DocumentFonts));
     r.register(Arc::new(DocumentStyles));
+    r.register(Arc::new(DocumentWordCount));
     r
 }
 
@@ -441,6 +442,31 @@ impl Command<DocCtx> for DocumentStyles {
     }
 }
 
+/// `document.wordCount` — document statistics (words, characters, paragraphs,
+/// lines, pages) for the Word Count dialog. A dedicated **read** (writes = false)
+/// wrapping the engine's `review.wordCount` with no params (which then only reads
+/// counts), so it needs no `edit` and bumps no version.
+struct DocumentWordCount;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentWordCount {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.wordCount",
+            "Document statistics (words, characters, paragraphs, lines, pages).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        session
+            .run("review.wordCount", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,6 +536,30 @@ mod tests {
                 .all(|s| s.get("name").and_then(|n| n.as_str()).is_some()),
             "every style carries a name"
         );
+    }
+
+    #[tokio::test]
+    async fn document_word_count_reports_statistics_as_a_read() {
+        // The Word Count dialog reads this. After inserting three words it must
+        // report words = 3, and — dispatched with can_edit=false — prove it's a
+        // read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "text.insert", "params": { "text": "one two three" } }),
+            true,
+        )
+        .await
+        .expect("insert");
+        let out = reg
+            .dispatch(&ctx, "document.wordCount", json!({}), false)
+            .await
+            .expect("document.wordCount runs without edit");
+        assert_eq!(out["words"], json!(3), "counts the three words");
+        assert!(out["characters"].is_number(), "reports a character count");
+        assert!(out["pages"].as_u64().unwrap_or(0) >= 1, "at least one page");
     }
 
     #[tokio::test]
