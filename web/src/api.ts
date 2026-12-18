@@ -85,6 +85,17 @@ export type ParagraphState = {
   widowControl: boolean;
 };
 
+/** One of the document's styles (`document.styles`). `kind` separates paragraph
+ *  from character/table/numbering styles; `quick` marks the Quick-Styles gallery
+ *  members; `basedOn` is the parent style id, if any. */
+export type StyleInfo = {
+  id: string;
+  name: string;
+  kind: "paragraph" | "character" | "table" | "numbering";
+  quick: boolean;
+  basedOn: string | null;
+};
+
 export type SessionState = {
   version: number;
   text: string;
@@ -312,6 +323,14 @@ export const api = {
   async engineCommands(id: string): Promise<EngineCommand[]> {
     const res = await api.runSession(id, "engine.commands");
     return Array.isArray(res.result) ? (res.result as EngineCommand[]) : [];
+  },
+
+  /** The document's styles, for the Styles pane and Quick-Styles gallery. A
+   *  non-writing read (`document.styles`); applying one is a separate write. */
+  async styles(id: string): Promise<StyleInfo[]> {
+    const res = await api.runSession(id, "document.styles");
+    const list = (res.result as { styles?: unknown } | undefined)?.styles;
+    return Array.isArray(list) ? (list as StyleInfo[]) : [];
   },
 
   /** The available font families, for the Font dialog and font picker. A

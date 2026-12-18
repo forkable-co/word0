@@ -22,10 +22,11 @@ import {
   type SelRect,
   type SelectionGeom,
   type SessionState,
+  type StyleInfo,
 } from "./api";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
-import { FontDialog, ParagraphDialog, LinkDialog } from "./dialogs";
+import { FontDialog, ParagraphDialog, LinkDialog, NewStyleDialog } from "./dialogs";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -247,8 +248,10 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
-  const [dialog, setDialog] = useState<"font" | "paragraph" | "link" | null>(null);
+  const [dialog, setDialog] = useState<"font" | "paragraph" | "link" | "newStyle" | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [stylesOpen, setStylesOpen] = useState(false);
+  const [styles, setStyles] = useState<StyleInfo[]>([]);
   // The engine's command catalog (labels, shortcuts), keyed by id, read once per
   // document. Static metadata only — live enablement comes from each state's
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
@@ -268,6 +271,7 @@ function Editor({
     setDoc(null);
     setCmdMeta(new Map());
     setFonts([]);
+    setStyles([]);
     (async () => {
       try {
         const state = await api.openSession(id);
@@ -288,6 +292,14 @@ function Editor({
           if (!cancelled) setFonts(families);
         } catch {
           /* keep the built-in fallback list */
+        }
+        // Load the style catalog for the Styles pane and Quick-Styles gallery
+        // (non-fatal: the gallery falls back to a small built-in set).
+        try {
+          const list = await api.styles(id);
+          if (!cancelled) setStyles(list);
+        } catch {
+          /* keep the built-in fallback set */
         }
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to open document");
@@ -384,6 +396,12 @@ function Editor({
   // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
   const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
 
+  // Re-read the style catalog after a create/delete (apply doesn't change it).
+  const reloadStyles = useCallback(() => {
+    if (!id) return;
+    api.styles(id).then(setStyles).catch(() => {});
+  }, [id]);
+
   async function insertText(e: React.FormEvent) {
     e.preventDefault();
     if (!insert.trim()) return;
@@ -459,6 +477,7 @@ function Editor({
           busy={busy}
           format={doc?.format}
           paragraph={doc?.paragraph}
+          styles={styles}
           cmdMeta={cmdMeta}
           disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {
@@ -467,7 +486,10 @@ function Editor({
           onOpenBackstage={() => setBackstage(true)}
           onOpenFind={setFindMode}
           onOpenDialog={setDialog}
-          onTogglePane={() => setCommentsOpen((o) => !o)}
+          onTogglePane={(name) => {
+            if (name === "comments") setCommentsOpen((o) => !o);
+            else if (name === "styles") setStylesOpen((o) => !o);
+          }}
         />
       ) : (
         <div className="ribbon ribbon-placeholder" aria-hidden />
@@ -544,6 +566,17 @@ function Editor({
             onState={onCanvasState}
             onError={setError}
             onClose={() => setCommentsOpen(false)}
+          />
+        )}
+
+        {stylesOpen && id && doc && (
+          <StylesPane
+            styles={styles}
+            activeStyle={doc.paragraph?.styleName ?? (typeof doc.format?.styleName === "string" ? doc.format.styleName : null)}
+            busy={busy}
+            onApply={(name) => void run("styles.apply", { style: name })}
+            onNew={() => setDialog("newStyle")}
+            onClose={() => setStylesOpen(false)}
           />
         )}
       </div>
@@ -646,7 +679,73 @@ function Editor({
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === "newStyle" && doc && (
+        <NewStyleDialog
+          styles={styles}
+          runSeq={runSeq}
+          onCreated={reloadStyles}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
+  );
+}
+
+// The Styles pane (Home › Styles launcher): lists the document's paragraph and
+// character styles, highlights the one active at the caret, applies on click,
+// and opens the New Style dialog. Deleting/modifying styles is a follow-up (it
+// needs a built-in vs. custom flag the list doesn't carry yet).
+function StylesPane({
+  styles,
+  activeStyle,
+  busy,
+  onApply,
+  onNew,
+  onClose,
+}: {
+  styles: StyleInfo[];
+  activeStyle: string | null;
+  busy: boolean;
+  onApply: (name: string) => void;
+  onNew: () => void;
+  onClose: () => void;
+}) {
+  const shown = styles.filter((s) => s.kind === "paragraph" || s.kind === "character");
+  return (
+    <aside className="styles-pane" aria-label="Styles">
+      <div className="styles-head">
+        <span>Styles</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close styles">
+          ×
+        </button>
+      </div>
+      <div className="styles-new">
+        <button className="btn primary" disabled={busy} onClick={onNew}>
+          New style…
+        </button>
+      </div>
+      <ul className="styles-list">
+        {shown.length === 0 ? (
+          <li className="muted">No styles.</li>
+        ) : (
+          shown.map((s) => (
+            <li key={s.id} className={activeStyle !== null && s.name === activeStyle ? "on" : ""}>
+              <button
+                className="styles-apply"
+                disabled={busy}
+                onClick={() => onApply(s.name)}
+                title={`Apply ${s.name}`}
+              >
+                <span className="styles-name">{s.name}</span>
+                <span className="styles-kind" aria-hidden>
+                  {s.kind === "character" ? "a" : "¶"}
+                </span>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
+    </aside>
   );
 }
 

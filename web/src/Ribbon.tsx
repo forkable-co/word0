@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { EngineCommand, FormatState, ParagraphState } from "./api";
+import type { EngineCommand, FormatState, ParagraphState, StyleInfo } from "./api";
 import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
@@ -258,7 +258,7 @@ function SymbolGridButton({
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
 export type DialogName = "font" | "paragraph" | "link";
-export type PaneName = "comments";
+export type PaneName = "comments" | "styles";
 
 export function Ribbon({
   onCommand,
@@ -268,6 +268,7 @@ export function Ribbon({
   onTogglePane,
   format,
   paragraph,
+  styles,
   cmdMeta,
   disabledCommands,
   busy,
@@ -286,6 +287,8 @@ export function Ribbon({
   format?: FormatState;
   /** Active paragraph formatting at the caret, for the alignment buttons' state. */
   paragraph?: ParagraphState | null;
+  /** The document's styles, for the Quick-Styles gallery. */
+  styles?: StyleInfo[];
   /** Engine command catalog (labels/shortcuts) keyed by id. */
   cmdMeta: Map<string, EngineCommand>;
   /** Ids the engine reports disabled right now, for live grey-out. */
@@ -332,11 +335,13 @@ export function Ribbon({
         <FormatBar
           format={format}
           paragraph={paragraph}
+          styles={styles}
           busy={busy}
           enrich={enrich}
           onCommand={onCommand}
           onOpenFind={onOpenFind}
           onOpenDialog={onOpenDialog}
+          onTogglePane={onTogglePane}
         />
       ) : curated ? (
         <div className="ribbon-groups" role="tabpanel" aria-label={`${current} commands`}>
@@ -491,7 +496,6 @@ const FB_FONTS = [
 ];
 const FB_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 
-const FB_STYLES = ["Normal", "Heading 1", "Heading 2", "Title"];
 
 // Home › Font › Change Case (engine `format.changeCase {mode}`).
 const FB_CASE: RibbonChoice[] = [
@@ -647,24 +651,34 @@ function GroupLauncher({ label, onClick }: { label: string; onClick: () => void 
 function FormatBar({
   format,
   paragraph,
+  styles,
   busy,
   enrich,
   onCommand,
   onOpenFind,
   onOpenDialog,
+  onTogglePane,
 }: {
   format?: FormatState;
   paragraph?: ParagraphState | null;
+  styles?: StyleInfo[];
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
   onOpenFind: (mode: "find" | "replace") => void;
   onOpenDialog: (name: DialogName) => void;
+  onTogglePane: (name: PaneName) => void;
 }) {
   const f = format ?? {};
   const font = typeof f.font === "string" ? f.font : "";
   const size = typeof f.size === "number" ? f.size : null;
   const styleName = typeof f.styleName === "string" ? f.styleName : "";
+  // Quick-Styles gallery: the document's gallery members (paragraph + linked),
+  // falling back to a small built-in set before the catalog loads.
+  const quickStyles = (styles ?? []).filter((s) => s.quick && s.kind !== "numbering");
+  const galleryStyles = quickStyles.length
+    ? quickStyles.map((s) => s.name)
+    : ["Normal", "Heading 1", "Heading 2", "Title"];
   const align = paragraph?.align ?? null;
 
   const face = (id: string, glyph: string, style?: React.CSSProperties) => {
@@ -843,7 +857,7 @@ function FormatBar({
 
       <div className="ribbon-group">
         <div className="fb-styles">
-          {FB_STYLES.map((s) => (
+          {galleryStyles.map((s) => (
             <button
               key={s}
               className={`fb-style${styleName === s ? " active" : ""}`}
@@ -855,6 +869,7 @@ function FormatBar({
             </button>
           ))}
         </div>
+        <GroupLauncher label="Styles pane" onClick={() => onTogglePane("styles")} />
         <div className="ribbon-group-name">Styles</div>
       </div>
 
