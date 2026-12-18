@@ -32,6 +32,15 @@ impl DocCtx {
         }
     }
 
+    /// The engine's document revision (`Session::rev`), bumped only by a command
+    /// that actually changes the document — not by caret moves, selection or any
+    /// read. The live-session route reads it around a dispatch to tell a real
+    /// edit from a pure navigation command (both arrive as `engine.execute`), so
+    /// it persists and bumps the stored version only on a genuine change.
+    pub fn doc_rev(&self) -> Result<u64, CommandError> {
+        Ok(self.lock()?.rev())
+    }
+
     /// Take the (possibly edited) document back out after dispatch, to persist it.
     pub fn into_doc(self) -> Document {
         let session = self.session.into_inner().unwrap_or_else(|e| e.into_inner());
@@ -1427,5 +1436,63 @@ mod tests {
             o["select"]["anchor"].is_object() && o["select"]["focus"].is_object(),
             "a select range: {o}"
         );
+    }
+
+    // Timing harness (run: cargo test -p word0-server perf_state -- --ignored --nocapture).
+    // Measures the per-request server cost of the live-session state response on a
+    // plain document of N paragraphs — no DB, no network, just the engine work.
+    #[tokio::test]
+    #[ignore]
+    async fn perf_state_components() {
+        use std::time::Instant;
+        for paras in [50usize, 500, 2000] {
+            let text = (0..paras)
+                .map(|i| format!("Paragraph {i} with a few words of body text to lay out."))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let ctx = DocCtx::new(Document::from_text(&text));
+            // Warm the layout cache.
+            let _ = ctx.geometry();
+            let iters = 30u32;
+            let bench = |label: &str, f: &dyn Fn()| {
+                let t = Instant::now();
+                for _ in 0..iters {
+                    f();
+                }
+                let per = t.elapsed().as_secs_f64() * 1000.0 / iters as f64;
+                println!("  {label:<22} {per:8.3} ms/call");
+            };
+            println!("--- {paras} paragraphs ---");
+            bench("snapshot", &|| {
+                ctx.snapshot().unwrap();
+            });
+            bench("geometry", &|| {
+                ctx.geometry().unwrap();
+            });
+            bench("format_state", &|| {
+                ctx.format_state().unwrap();
+            });
+            bench("paragraph_state", &|| {
+                ctx.paragraph_state().unwrap();
+            });
+            bench("commands_disabled", &|| {
+                ctx.commands_disabled().unwrap();
+            });
+            bench("object_layout", &|| {
+                ctx.object_layout().unwrap();
+            });
+            // A realistic cycle: a pure caret move, then the full state response.
+            bench("caret.right+full_state", &|| {
+                {
+                    let mut s = ctx.session.lock().unwrap();
+                    let _ = s.run("caret.right", &json!({ "extend": false }));
+                }
+                ctx.snapshot().unwrap();
+                ctx.geometry().unwrap();
+                ctx.format_state().unwrap();
+                ctx.paragraph_state().unwrap();
+                ctx.commands_disabled().unwrap();
+            });
+        }
     }
 }

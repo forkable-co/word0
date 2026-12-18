@@ -170,6 +170,14 @@ pub async fn run(
 
     let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
 
+    // The engine's document revision before the command: comparing it afterwards
+    // tells a command that actually changed the document from one that didn't.
+    // `engine.execute` is marked `writes` because it *can* write, but most calls
+    // through it are pure caret/selection moves; persisting (and bumping the
+    // version) on those made every click re-serialize the whole .docx and forced
+    // the client to re-render every page. Only a real change persists now.
+    let rev_before = handle.ctx.doc_rev().map_err(map_cmd_err)?;
+
     // Run against the persistent session: the caret/selection it left after the
     // last call are still in place, so edits compound.
     let result = reg
@@ -177,7 +185,9 @@ pub async fn run(
         .await
         .map_err(map_cmd_err)?;
 
-    if writes {
+    let mutated = writes && handle.ctx.doc_rev().map_err(map_cmd_err)? != rev_before;
+
+    if mutated {
         let base = handle.version.load(Ordering::SeqCst);
         if req.expected_version.is_some_and(|ev| ev != base) {
             // Another writer moved the stored version; the live doc is now ahead of
