@@ -59,6 +59,27 @@ export type FormatState = {
   [k: string]: unknown;
 };
 
+/** Paragraph-level formatting at the caret, resolved through the style chain
+ *  (the engine's effective props, not just directly-set ones): what the Paragraph
+ *  dialog pre-fills from and the ribbon's alignment/list buttons reflect. `null`
+ *  when the focus has no paragraph. `lineSpacing` carries the rule so the UI can
+ *  tell a multiple (1.0, 1.5, 2.0…) from an at-least/exact point value. */
+export type ParagraphState = {
+  style: string;
+  styleName: string;
+  align: "left" | "center" | "right" | "justify" | "distribute";
+  lineSpacing: { rule: "multiple" | "atLeast" | "exactly"; value: number };
+  indentLeft: number;
+  indentRight: number;
+  indentFirst: number;
+  spaceBefore: number;
+  spaceAfter: number;
+  contextualSpacing: boolean;
+  outlineLevel: number | null;
+  /** List membership when the paragraph is a list item, else null. */
+  list: { num: number; level: number } | null;
+};
+
 export type SessionState = {
   version: number;
   text: string;
@@ -68,6 +89,9 @@ export type SessionState = {
   selection?: SelectionGeom;
   /** Active character formatting at the caret, for the toolbar. */
   format?: FormatState;
+  /** Paragraph formatting at the caret (alignment, spacing, indents, list, style),
+   *  for the Paragraph dialog pre-fill and the ribbon's active-state. */
+  paragraph?: ParagraphState | null;
   /** Ids of commands the engine reports disabled in the current state (the
    *  disabled subset), so the ribbon can grey them out live. */
   commandsDisabled?: string[];

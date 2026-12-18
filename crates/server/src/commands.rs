@@ -108,6 +108,65 @@ impl DocCtx {
             .map_err(|e| CommandError::Failed(e.to_string()))
     }
 
+    /// Paragraph-level formatting at the caret, resolved through the style chain:
+    /// alignment, line spacing, indents, spacing, list membership and the active
+    /// style. `format.state` covers character marks and the style *name*, but not
+    /// the paragraph geometry the Paragraph dialog pre-fills from and the ribbon's
+    /// alignment/list buttons reflect. Reads the session's cached layout — the
+    /// same resolved props the renderer uses — like `geometry`, so it is cheap and
+    /// reflects style-inherited values, not just directly-set ones. `Null` when
+    /// the focus has no paragraph (e.g. an empty document part).
+    pub fn paragraph_state(&self) -> Result<Value, CommandError> {
+        use wordcraft_doc::props::{Align, LineSpacing};
+
+        let mut session = self.lock()?;
+        let focus = session.sel.focus.clone();
+        let lay = session.layout();
+        let page = lay.caret(&focus).map(|c| c.page).unwrap_or(0);
+        let Some(rp) = lay.para_props_at(&focus, page).cloned() else {
+            return Ok(Value::Null);
+        };
+        drop(lay);
+
+        let style_name = session
+            .doc
+            .styles
+            .get(&rp.style)
+            .map(|st| st.name.clone())
+            .unwrap_or_else(|| rp.style.clone());
+
+        let align = match rp.align {
+            Align::Left => "left",
+            Align::Center => "center",
+            Align::Right => "right",
+            Align::Justify => "justify",
+            Align::Distribute => "distribute",
+        };
+        let line_spacing = match rp.line_spacing {
+            LineSpacing::Multiple(m) => json!({ "rule": "multiple", "value": m }),
+            LineSpacing::AtLeast(p) => json!({ "rule": "atLeast", "value": p }),
+            LineSpacing::Exactly(p) => json!({ "rule": "exactly", "value": p }),
+        };
+        let list = rp
+            .numbering
+            .map(|n| json!({ "num": n.num, "level": n.level }));
+
+        Ok(json!({
+            "style": rp.style,
+            "styleName": style_name,
+            "align": align,
+            "lineSpacing": line_spacing,
+            "indentLeft": rp.indent_left,
+            "indentRight": rp.indent_right,
+            "indentFirst": rp.indent_first,
+            "spaceBefore": rp.space_before,
+            "spaceAfter": rp.space_after,
+            "contextualSpacing": rp.contextual_spacing,
+            "outlineLevel": rp.outline_level,
+            "list": list,
+        }))
+    }
+
     /// The ids of commands the engine reports as disabled in the current session
     /// state (selection, caret, document), so the UI can grey out the matching
     /// ribbon buttons live. Computed by the engine itself — each command's own
@@ -400,6 +459,51 @@ mod tests {
         assert!(
             rects[0]["w"].as_f64().unwrap_or(0.0) > 0.0,
             "a highlight rect has width"
+        );
+    }
+
+    #[tokio::test]
+    async fn paragraph_state_reports_alignment_and_style() {
+        // The Paragraph dialog pre-fills and the ribbon's alignment buttons light
+        // up from this, so it must track the engine's resolved paragraph props —
+        // not readable by inspection. A fresh paragraph is left-aligned in the
+        // "Normal" style; aligning it centre must show through here.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "text.insert", "params": { "text": "A paragraph" } }),
+            true,
+        )
+        .await
+        .expect("insert");
+
+        let before = ctx.paragraph_state().expect("paragraph_state");
+        assert_eq!(before["align"], json!("left"), "defaults to left");
+        assert!(
+            before["styleName"].as_str().is_some(),
+            "a paragraph always resolves to a style"
+        );
+        assert_eq!(
+            before["lineSpacing"]["rule"],
+            json!("multiple"),
+            "default line spacing is a multiple"
+        );
+
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "para.align", "params": { "value": "center" } }),
+            true,
+        )
+        .await
+        .expect("align");
+        let after = ctx.paragraph_state().expect("paragraph_state");
+        assert_eq!(
+            after["align"],
+            json!("center"),
+            "centring the paragraph shows through the state"
         );
     }
 

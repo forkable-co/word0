@@ -63,6 +63,9 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
     let selection = handle.ctx.geometry().map_err(map_cmd_err)?;
     // Active character formatting at the caret, so the toolbar can reflect it.
     let format = handle.ctx.format_state().map_err(map_cmd_err)?;
+    // Paragraph formatting at the caret (alignment, spacing, indents, list, style)
+    // so the Paragraph dialog can pre-fill and the ribbon can show active state.
+    let paragraph = handle.ctx.paragraph_state().map_err(map_cmd_err)?;
     // Commands the engine reports disabled in the current state, so the ribbon
     // can grey them out live (the disabled subset — usually small).
     let commands_disabled = handle.ctx.commands_disabled().map_err(map_cmd_err)?;
@@ -73,6 +76,7 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
         "words": words,
         "selection": selection,
         "format": format,
+        "paragraph": paragraph,
         "commandsDisabled": commands_disabled,
     });
     if let Some(r) = result {
