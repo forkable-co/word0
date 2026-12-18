@@ -257,7 +257,7 @@ function SymbolGridButton({
 
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
-export type DialogName = "font" | "paragraph" | "link";
+export type DialogName = "font" | "paragraph" | "link" | "tabs" | "bordersShading";
 export type PaneName = "comments" | "styles";
 
 export function Ribbon({
@@ -847,6 +847,24 @@ function FormatBar({
               busy={busy}
               onPick={(params) => onCommand("para.lineSpacing", params)}
             />
+            <button
+              className="fb-btn"
+              title="Borders and Shading"
+              aria-label="Borders and Shading"
+              disabled={busy}
+              onClick={() => onOpenDialog("bordersShading")}
+            >
+              {iconForCommand("borders") ? <Icon name="borders" /> : <span>▦</span>}
+            </button>
+            <button
+              className="fb-btn"
+              title="Tabs"
+              aria-label="Tabs"
+              disabled={busy}
+              onClick={() => onOpenDialog("tabs")}
+            >
+              <span>↹</span>
+            </button>
           </div>
         </div>
         <div className="ribbon-group-name">

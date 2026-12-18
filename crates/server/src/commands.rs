@@ -168,6 +168,7 @@ impl DocCtx {
             "keepLines": rp.keep_lines,
             "pageBreakBefore": rp.page_break_before,
             "widowControl": rp.widow_control,
+            "tabs": serde_json::to_value(&rp.tabs).unwrap_or_else(|_| Value::Array(Vec::new())),
         }))
     }
 
@@ -603,6 +604,10 @@ mod tests {
                 && before["keepNext"].is_boolean()
                 && before["pageBreakBefore"].is_boolean(),
             "line-and-page-break flags are present for the Paragraph dialog"
+        );
+        assert!(
+            before["tabs"].is_array(),
+            "tab stops are present for the Tabs dialog"
         );
 
         reg.dispatch(

@@ -26,7 +26,14 @@ import {
 } from "./api";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
-import { FontDialog, ParagraphDialog, LinkDialog, NewStyleDialog } from "./dialogs";
+import {
+  FontDialog,
+  ParagraphDialog,
+  LinkDialog,
+  NewStyleDialog,
+  TabsDialog,
+  BordersShadingDialog,
+} from "./dialogs";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -248,7 +255,9 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
-  const [dialog, setDialog] = useState<"font" | "paragraph" | "link" | "newStyle" | null>(null);
+  const [dialog, setDialog] = useState<
+    "font" | "paragraph" | "link" | "newStyle" | "tabs" | "bordersShading" | null
+  >(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [styles, setStyles] = useState<StyleInfo[]>([]);
@@ -686,6 +695,12 @@ function Editor({
           onCreated={reloadStyles}
           onClose={() => setDialog(null)}
         />
+      )}
+      {dialog === "tabs" && doc && (
+        <TabsDialog paragraph={doc.paragraph} runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "bordersShading" && doc && (
+        <BordersShadingDialog runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
     </div>
   );
