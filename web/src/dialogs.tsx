@@ -1154,3 +1154,147 @@ export function ModifyStyleDialog({
     </Modal>
   );
 }
+
+const BULLET_CHARS = ["•", "◦", "▪", "‣", "–", "»", "★", "✓"];
+
+/** Define New Bullet (Home › Paragraph › Bullets › Define New). Creates a bullet
+ *  list on the selected paragraphs with a chosen glyph and formatting, via
+ *  `para.defineBullet`. */
+export function DefineBulletDialog({
+  fonts,
+  runSeq,
+  onClose,
+}: {
+  fonts?: string[];
+  runSeq: RunSeq;
+  onClose: () => void;
+}) {
+  const [char, setChar] = useState("•");
+  const [font, setFont] = useState("");
+  const [size, setSize] = useState("");
+  const [b, setB] = useState(false);
+  const [i, setI] = useState(false);
+  const [color, setColor] = useState("auto");
+  const families = fonts && fonts.length ? fonts : DIALOG_FONTS;
+
+  const apply = () => {
+    const params: Record<string, unknown> = { char: char || "•" };
+    if (font) params.font = font;
+    if (size.trim() !== "") params.size = Number(size);
+    if (b) params.bold = true;
+    if (i) params.italic = true;
+    if (color !== "auto") params.color = color;
+    void runSeq([{ command: "para.defineBullet", params }]).then(onClose);
+  };
+
+  return (
+    <Modal title="Define New Bullet" onClose={onClose} onOk={apply} okLabel="OK">
+      <div className="dlg-row">
+        <label className="dlg-field dlg-field-sm">
+          <span>Bullet</span>
+          <input type="text" maxLength={2} value={char} onChange={(e) => setChar(e.target.value)} />
+        </label>
+        <div className="dlg-bullets">
+          {BULLET_CHARS.map((c) => (
+            <button
+              type="button"
+              key={c}
+              className={`dlg-bullet${char === c ? " active" : ""}`}
+              onClick={() => setChar(c)}
+              aria-label={`Bullet ${c}`}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="dlg-row">
+        <label className="dlg-field">
+          <span>Font</span>
+          <select value={font} onChange={(e) => setFont(e.target.value)}>
+            <option value="">(text's font)</option>
+            {families.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Size (pt)</span>
+          <input type="number" min="1" step="1" value={size} placeholder="—" onChange={(e) => setSize(e.target.value)} />
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Colour</span>
+          <input
+            type="color"
+            value={color === "auto" ? "#000000" : `#${color}`}
+            onChange={(e) => setColor(e.target.value.slice(1).toUpperCase())}
+          />
+        </label>
+      </div>
+      <fieldset className="dlg-effects">
+        <legend>Effects</legend>
+        <label className="dlg-check">
+          <input type="checkbox" checked={b} onChange={(e) => setB(e.target.checked)} />
+          Bold
+        </label>
+        <label className="dlg-check">
+          <input type="checkbox" checked={i} onChange={(e) => setI(e.target.checked)} />
+          Italic
+        </label>
+      </fieldset>
+      <p className="dlg-preview" style={{ fontFamily: font || "inherit", fontWeight: b ? 700 : 400, fontStyle: i ? "italic" : "normal", color: color === "auto" ? "var(--ink)" : `#${color}` }}>
+        {char || "•"} List item
+      </p>
+    </Modal>
+  );
+}
+
+const NUMBER_FORMATS = [
+  { label: "1, 2, 3, …", value: "decimal" },
+  { label: "I, II, III, …", value: "upperRoman" },
+  { label: "i, ii, iii, …", value: "lowerRoman" },
+  { label: "A, B, C, …", value: "upperLetter" },
+  { label: "a, b, c, …", value: "lowerLetter" },
+];
+
+/** Define New Number Format (Home › Paragraph › Numbering › Define New). Creates
+ *  a numbered list on the selection with a chosen format, number text and start,
+ *  via `para.defineNumber`. The `%1` in the text is replaced by the number. */
+export function DefineNumberDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [format, setFormat] = useState("decimal");
+  const [text, setText] = useState("%1.");
+  const [start, setStart] = useState("1");
+
+  const apply = () => {
+    const params: Record<string, unknown> = { format, text: text || "%1." };
+    if (start.trim() !== "") params.start = Number(start);
+    void runSeq([{ command: "para.defineNumber", params }]).then(onClose);
+  };
+
+  return (
+    <Modal title="Define New Number Format" onClose={onClose} onOk={apply} okLabel="OK">
+      <label className="dlg-field dlg-field-wide">
+        <span>Number style</span>
+        <select value={format} onChange={(e) => setFormat(e.target.value)}>
+          {NUMBER_FORMATS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="dlg-row">
+        <label className="dlg-field">
+          <span>Number format (%1 = the number)</span>
+          <input type="text" value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Start at</span>
+          <input type="number" min="1" step="1" value={start} onChange={(e) => setStart(e.target.value)} />
+        </label>
+      </div>
+    </Modal>
+  );
+}

@@ -269,7 +269,9 @@ export type DialogName =
   | "lineNumbers"
   | "hyphenation"
   | "wordCount"
-  | "goto";
+  | "goto"
+  | "defineBullet"
+  | "defineNumber";
 export type PaneName = "comments" | "styles";
 
 export function Ribbon({
@@ -873,6 +875,24 @@ function FormatBar({
           <div className="fb-row">
             {action("para.bullets", "Bullets", "•")}
             {action("para.numbering", "Numbering", "1.")}
+            <button
+              className="fb-btn"
+              title="Define New Bullet"
+              aria-label="Define New Bullet"
+              disabled={busy}
+              onClick={() => onOpenDialog("defineBullet")}
+            >
+              <span>•+</span>
+            </button>
+            <button
+              className="fb-btn"
+              title="Define New Number Format"
+              aria-label="Define New Number Format"
+              disabled={busy}
+              onClick={() => onOpenDialog("defineNumber")}
+            >
+              <span>1+</span>
+            </button>
           </div>
           <div className="fb-row">
             {toggle(align === "left", "para.alignLeft", "Align left", "⬅")}

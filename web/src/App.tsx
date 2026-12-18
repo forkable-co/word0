@@ -40,6 +40,8 @@ import {
   GoToDialog,
   LineNumbersDialog,
   HyphenationDialog,
+  DefineBulletDialog,
+  DefineNumberDialog,
 } from "./dialogs";
 
 export function App() {
@@ -275,6 +277,8 @@ function Editor({
     | "goto"
     | "lineNumbers"
     | "hyphenation"
+    | "defineBullet"
+    | "defineNumber"
     | null
   >(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -755,6 +759,12 @@ function Editor({
       )}
       {dialog === "hyphenation" && doc && (
         <HyphenationDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "defineBullet" && doc && (
+        <DefineBulletDialog fonts={fonts} runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "defineNumber" && doc && (
+        <DefineNumberDialog runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
     </div>
   );
