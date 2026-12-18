@@ -201,6 +201,53 @@ mod tests {
     /// image/krilla pins (the same reason the PDF route has its own smoke). A
     /// reader can't confirm by inspection that these pins render here, so the
     /// test earns its place.
+    // Where the page-render time goes: parse vs. layout vs. rasterize.
+    // cargo test -p word0-server page_render_breakdown -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn page_render_breakdown() {
+        use std::time::Instant;
+        let text = (0..40)
+            .map(|i| format!("Sample paragraph {i} with some words to lay out on the page."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let doc0 = Document::from_text(&text);
+        let bytes = wordcraft_docx::write(&doc0).unwrap();
+        let iters = 20u32;
+        let bench = |label: &str, f: &dyn Fn()| {
+            let t = Instant::now();
+            for _ in 0..iters {
+                f();
+            }
+            println!("  {label:<26} {:8.2} ms", t.elapsed().as_secs_f64() * 1000.0 / iters as f64);
+        };
+        println!("--- page render pipeline ({} paragraphs) ---", 40);
+        bench("docx parse (read)", &|| {
+            let _ = wordcraft_docx::read(&bytes).unwrap();
+        });
+        let doc = wordcraft_docx::read(&bytes).unwrap();
+        bench("layout (paginate)", &|| {
+            let _ = paginate(&doc);
+        });
+        let lay = paginate(&doc);
+        println!("  ({} pages)", lay.pages.len());
+        bench("render page0 raster only", &|| {
+            let _ = render_page(&doc, &lay.pages[0], 2.0, &RenderOptions::default());
+        });
+        let raster = render_page(&doc, &lay.pages[0], 2.0, &RenderOptions::default());
+        // Rasterize + PNG-encode dominates (~115ms); encode alone is ~70ms and the
+        // engine's encoder beats the `image` crate's fast settings, so the lever is
+        // rendering fewer pages per edit, not faster encoding.
+        bench("to_png (encode) @2.0", &|| {
+            let _ = raster.to_png();
+        });
+        bench("full: parse+layout+raster", &|| {
+            let d = wordcraft_docx::read(&bytes).unwrap();
+            let l = paginate(&d);
+            let _ = render_page(&d, &l.pages[0], 2.0, &RenderOptions::default()).to_png();
+        });
+    }
+
     #[test]
     fn a_page_renders_to_a_png() {
         let mut doc = Document::new();
