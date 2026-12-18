@@ -7,10 +7,12 @@
 //! document), per-page rasters can later carry a caret/selection overlay and
 //! hit-testing, which is why the editor renders these rather than the PDF.
 //!
-//! Both handlers are stateless and read the *stored* document (every live-session
-//! write already persists, bumping the version), so any viewer — not only the
-//! editing session — can render. Authorization matches the rest of the resource:
-//! `view`, with 404 hiding a non-viewable document.
+//! Both handlers render from the document's *live session* (shared with the
+//! editing path), so they reuse the engine's incremental layout cache — only the
+//! paragraph an edit touched is re-shaped, never the whole document. A viewer who
+//! has only `view` still ensures/shares that session (opening one is not an edit).
+//! Authorization matches the rest of the resource: `view`, with 404 hiding a
+//! non-viewable document.
 
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
@@ -19,15 +21,16 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
+use std::sync::atomic::Ordering;
 use wordcraft_doc::Document;
-use wordcraft_layout::{LayoutCache, LayoutOptions, layout};
-use wordcraft_render::{RenderOptions, render_page};
 use zero_authz::ObjectRef;
 
 use crate::auth::require_user;
 use crate::authz;
 use crate::error::{AppError, Result};
 use crate::routes::AppState;
+use crate::routes::commands::map_cmd_err;
+use crate::routes::live::ensure_handle;
 
 /// Load the stored document and its version, after a `view` check (404 if the
 /// caller can't see it or it doesn't exist).
@@ -55,11 +58,6 @@ async fn load_viewable(
     Ok((doc, version))
 }
 
-/// Lay the document out in print view (paginated pages).
-fn paginate(doc: &Document) -> wordcraft_layout::DocLayout {
-    layout(doc, &mut LayoutCache::new(), &LayoutOptions::default())
-}
-
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct PageInfo {
     /// Number of laid-out pages (at least 1 for a non-empty document).
@@ -84,8 +82,16 @@ pub async fn page_info(
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<PageInfo>> {
     let user = require_user(&session).await?;
-    let (doc, version) = load_viewable(&st, &user, id).await?;
-    let count = paginate(&doc).pages.len();
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
+    tx.commit().await?;
+    let count = handle.ctx.page_count().map_err(map_cmd_err)?;
+    let version = handle.version.load(Ordering::SeqCst);
     Ok(axum::Json(PageInfo { count, version }))
 }
 
@@ -126,22 +132,29 @@ pub async fn page_png(
     Query(q): Query<PageQuery>,
 ) -> Result<impl IntoResponse> {
     let user = require_user(&session).await?;
-    let (doc, _version) = load_viewable(&st, &user, id).await?;
-
-    let lay = paginate(&doc);
-    let p = lay.pages.get(page).ok_or(AppError::NotFound)?;
-
     let scale = q
         .scale
         .filter(|s| s.is_finite())
         .unwrap_or(DEFAULT_SCALE)
         .clamp(MIN_SCALE, MAX_SCALE);
-    let png = render_page(&doc, p, scale, &RenderOptions::default()).to_png();
-    if png.is_empty() {
-        return Err(AppError::Internal(anyhow::anyhow!(
-            "page render produced no image"
-        )));
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
     }
+    let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
+    tx.commit().await?;
+
+    // Render from the live session's cached (incremental) layout, not a fresh
+    // layout of the stored bytes. A page index past the end is 404, matching the
+    // old out-of-range behaviour.
+    let png = handle
+        .ctx
+        .render_page_png(page, scale)
+        .map_err(map_cmd_err)?
+        .ok_or(AppError::NotFound)?;
 
     Ok((
         [
@@ -195,6 +208,15 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use wordcraft_doc::{Block, CharProps, Paragraph};
+    use wordcraft_layout::{LayoutCache, LayoutOptions, layout};
+    use wordcraft_render::{RenderOptions, render_page};
+
+    /// Lay the document out in print view (paginated pages), from scratch — the
+    /// render handlers use the live session's cached layout, but these pipeline
+    /// smokes exercise a standalone layout+raster.
+    fn paginate(doc: &Document) -> wordcraft_layout::DocLayout {
+        layout(doc, &mut LayoutCache::new(), &LayoutOptions::default())
+    }
 
     /// The whole layout+render pipeline must actually produce a PNG raster in
     /// this build — it exercises WordCraft's layout, the renderer, and their
