@@ -2290,7 +2290,13 @@ function CanvasEditor({
     api
       .objectLayout(id)
       .then((o) => {
-        if (!cancelled) setObjects(o);
+        if (!cancelled) {
+          setObjects(o);
+          // Fresh geometry has arrived (e.g. after a move/resize/rotate commit):
+          // drop any drag preview so the box shows the committed result, not the
+          // pre-drag geometry.
+          setPreview(null);
+        }
       })
       .catch(() => {
         /* object layer is best-effort */
@@ -2556,23 +2562,29 @@ function CanvasEditor({
       }
       const pt = pointFromClient(e.clientX, e.clientY);
       const g = pt ? dragGeom(d, { x: pt.x, y: pt.y }, e.shiftKey) : preview;
-      setPreview(null);
-      if (!g) return;
-      if (d.mode === "rotate") {
-        if (Math.abs(g.deg - d.startDeg) > 0.05) enqueue("arrange.rotation", { degrees: g.deg });
-      } else if (d.mode === "resize") {
-        if (Math.abs(g.rect.w - d.startRect.w) > 0.01 || Math.abs(g.rect.h - d.startRect.h) > 0.01) {
-          enqueue("arrange.bounds", {
-            x: g.rect.x,
-            y: g.rect.y,
-            width: g.rect.w,
-            height: g.rect.h,
-            page: d.page,
-          });
+      // Keep showing `g` (the result) until the committed write bumps the version
+      // and the object layout refetches with the new geometry — then the effect
+      // clears the preview. Clearing it here would snap the box back to the old
+      // geometry for the round-trip, which looked like a glitch.
+      let committed = false;
+      if (g) {
+        if (d.mode === "rotate") {
+          if (Math.abs(g.deg - d.startDeg) > 0.05) {
+            enqueue("arrange.rotation", { degrees: g.deg });
+            committed = true;
+          }
+        } else if (d.mode === "resize") {
+          if (Math.abs(g.rect.w - d.startRect.w) > 0.01 || Math.abs(g.rect.h - d.startRect.h) > 0.01) {
+            enqueue("arrange.bounds", { x: g.rect.x, y: g.rect.y, width: g.rect.w, height: g.rect.h, page: d.page });
+            committed = true;
+          }
+        } else if (Math.abs(g.rect.x - d.startRect.x) > 0.01 || Math.abs(g.rect.y - d.startRect.y) > 0.01) {
+          enqueue("arrange.bounds", { x: g.rect.x, y: g.rect.y, page: d.page });
+          committed = true;
         }
-      } else if (Math.abs(g.rect.x - d.startRect.x) > 0.01 || Math.abs(g.rect.y - d.startRect.y) > 0.01) {
-        enqueue("arrange.bounds", { x: g.rect.x, y: g.rect.y, page: d.page });
       }
+      // No real change (or geometry unknown): drop the preview now.
+      if (!committed) setPreview(null);
       return;
     }
     if (!dragging.current) return;
@@ -2940,6 +2952,12 @@ function PagePaper({
 }) {
   // Natural page size in layout points (image is rendered at RENDER_SCALE).
   const [pts, setPts] = useState<{ w: number; h: number } | null>(null);
+  // Double-buffer the page raster: `shownSrc` is the last fully-decoded image,
+  // kept on screen while the new version's image loads underneath it, so an edit
+  // never blanks or flashes the page (the server renders each page to PNG in
+  // ~170ms; without this the page goes white for that long on every change).
+  const src = api.pageUrl(id, page, version, RENDER_SCALE);
+  const [shownSrc, setShownSrc] = useState(src);
 
   return (
     <div
@@ -2947,15 +2965,20 @@ function PagePaper({
       data-page={page}
       style={pts ? { width: pts.w * zoom, height: pts.h * zoom } : undefined}
     >
+      {shownSrc !== src && (
+        <img className="paper-img" src={shownSrc} alt="" aria-hidden draggable={false} />
+      )}
       <img
         className="paper-img"
-        src={api.pageUrl(id, page, version, RENDER_SCALE)}
+        src={src}
         alt={`Page ${page + 1} of ${count}`}
         draggable={false}
+        style={shownSrc !== src ? { position: "absolute", inset: 0 } : undefined}
         onLoad={(e) => {
           const w = e.currentTarget.naturalWidth / RENDER_SCALE;
           setPts({ w, h: e.currentTarget.naturalHeight / RENDER_SCALE });
           onMeasure?.(w);
+          setShownSrc(src);
         }}
       />
       {rects.map((r, k) => (
