@@ -36,7 +36,7 @@ export type RibbonItemDef = {
     | "wordCount"
     | "goto";
   /** When set, the button toggles a side pane instead of running its command. */
-  pane?: "comments" | "review";
+  pane?: "comments" | "review" | "restrict";
 };
 
 export type RibbonGroupDef = { name: string; items: RibbonItemDef[] };
@@ -327,7 +327,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Protect",
         items: [
           { label: "Block Authors", command: "review.blockAuthors", icon: "blockAuthors" },
-          { label: "Restrict Editing", command: "review.restrict", icon: "restrict" },
+          { label: "Restrict Editing", command: "review.restrict", icon: "restrict", pane: "restrict" },
         ],
       },
     ],

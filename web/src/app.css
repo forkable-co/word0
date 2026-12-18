@@ -1827,3 +1827,28 @@ button.link:hover {
   display: flex;
   flex: none;
 }
+
+/* Restrict Editing pane (Review › Protect). */
+.restrict-pane {
+  width: 280px;
+  flex: none;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.restrict-body {
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  overflow-y: auto;
+}
+.restrict-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+.restrict-actions .btn {
+  flex: 1;
+}
