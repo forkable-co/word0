@@ -1084,3 +1084,73 @@ export function HyphenationDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose
     </Modal>
   );
 }
+
+/** The Modify Style dialog (Styles pane › Modify). Renames a style, sets the
+ *  "style for following paragraph", and can update the style to match the current
+ *  selection's formatting — the clean engine primitives (`styles.modify`,
+ *  `styles.updateToMatch`), rather than a full in-dialog property editor. */
+export function ModifyStyleDialog({
+  style,
+  styles,
+  runSeq,
+  onDone,
+  onClose,
+}: {
+  style: StyleInfo;
+  styles: StyleInfo[];
+  runSeq: RunSeq;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(style.name);
+  const [next, setNext] = useState(style.next ?? "");
+  const [updateToMatch, setUpdateToMatch] = useState(false);
+  const others = styles.filter((s) => s.kind === "paragraph");
+
+  const apply = () => {
+    const cmds: { command: string; params: unknown }[] = [];
+    const n = name.trim();
+    if (n && n !== style.name) cmds.push({ command: "styles.modify", params: { style: style.id, name: n } });
+    if (next && next !== (style.next ?? ""))
+      cmds.push({ command: "styles.modify", params: { style: style.id, next } });
+    if (updateToMatch) cmds.push({ command: "styles.updateToMatch", params: { style: style.id } });
+    void runSeq(cmds).then(() => {
+      onDone();
+      onClose();
+    });
+  };
+
+  return (
+    <Modal title={`Modify Style — ${style.name}`} onClose={onClose} onOk={apply} okLabel="Apply">
+      <label className="dlg-field dlg-field-wide">
+        <span>Name</span>
+        <input
+          type="text"
+          value={name}
+          disabled={style.builtin}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      {style.builtin && <span className="dlg-hint">Built-in styles can't be renamed.</span>}
+      <label className="dlg-field dlg-field-wide">
+        <span>Style for following paragraph</span>
+        <select value={next} onChange={(e) => setNext(e.target.value)}>
+          <option value="">(unchanged)</option>
+          {others.map((s) => (
+            <option key={s.id} value={s.name}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="dlg-check">
+        <input
+          type="checkbox"
+          checked={updateToMatch}
+          onChange={(e) => setUpdateToMatch(e.target.checked)}
+        />
+        Update the style to match the current selection's formatting
+      </label>
+    </Modal>
+  );
+}
