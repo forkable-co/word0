@@ -33,6 +33,8 @@ import {
   NewStyleDialog,
   TabsDialog,
   BordersShadingDialog,
+  PageSetupDialog,
+  ColumnsDialog,
 } from "./dialogs";
 
 export function App() {
@@ -256,7 +258,15 @@ function Editor({
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
   const [dialog, setDialog] = useState<
-    "font" | "paragraph" | "link" | "newStyle" | "tabs" | "bordersShading" | null
+    | "font"
+    | "paragraph"
+    | "link"
+    | "newStyle"
+    | "tabs"
+    | "bordersShading"
+    | "pageSetup"
+    | "columns"
+    | null
   >(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
@@ -701,6 +711,12 @@ function Editor({
       )}
       {dialog === "bordersShading" && doc && (
         <BordersShadingDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "pageSetup" && doc && (
+        <PageSetupDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "columns" && doc && (
+        <ColumnsDialog runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
     </div>
   );

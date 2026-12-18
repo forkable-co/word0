@@ -654,3 +654,152 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
     </Modal>
   );
 }
+
+const MARGIN_PRESETS = [
+  { label: "Normal", value: "normal" },
+  { label: "Narrow", value: "narrow" },
+  { label: "Moderate", value: "moderate" },
+  { label: "Wide", value: "wide" },
+  { label: "Mirrored", value: "mirrored" },
+];
+const PAPER_SIZES = ["Letter", "Legal", "Tabloid", "A3", "A4", "A5", "Executive"];
+
+/** The Page Setup dialog (Layout › Page Setup). Opt-in like the Paragraph
+ *  dialog: OK applies only the sections the user actually set — a margins preset
+ *  or custom margins, an orientation, and/or a paper size — so it never clobbers
+ *  settings left as "unchanged". */
+export function PageSetupDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [preset, setPreset] = useState("");
+  const [top, setTop] = useState("");
+  const [bottom, setBottom] = useState("");
+  const [left, setLeft] = useState("");
+  const [right, setRight] = useState("");
+  const [orientation, setOrientation] = useState("");
+  const [size, setSize] = useState("");
+
+  const apply = () => {
+    const cmds: { command: string; params: unknown }[] = [];
+    if (size) cmds.push({ command: "layout.size", params: { name: size } });
+    if (orientation) cmds.push({ command: "layout.orientation", params: { value: orientation } });
+    if (preset) {
+      cmds.push({ command: "layout.margins", params: { preset } });
+    } else {
+      const m: Record<string, number> = {};
+      if (top !== "") m.top = Number(top);
+      if (bottom !== "") m.bottom = Number(bottom);
+      if (left !== "") m.left = Number(left);
+      if (right !== "") m.right = Number(right);
+      if (Object.keys(m).length) cmds.push({ command: "layout.margins", params: m });
+    }
+    void runSeq(cmds).then(onClose);
+  };
+
+  const num = (label: string, v: string, set: (s: string) => void) => (
+    <label className="dlg-field dlg-field-sm">
+      <span>{label}</span>
+      <input
+        type="number"
+        step="1"
+        value={v}
+        placeholder="—"
+        disabled={!!preset}
+        onChange={(e) => set(e.target.value)}
+      />
+    </label>
+  );
+
+  return (
+    <Modal title="Page Setup" onClose={onClose} onOk={apply} okLabel="Apply">
+      <div className="dlg-row">
+        <label className="dlg-field">
+          <span>Orientation</span>
+          <select value={orientation} onChange={(e) => setOrientation(e.target.value)}>
+            <option value="">(unchanged)</option>
+            <option value="portrait">Portrait</option>
+            <option value="landscape">Landscape</option>
+          </select>
+        </label>
+        <label className="dlg-field">
+          <span>Paper size</span>
+          <select value={size} onChange={(e) => setSize(e.target.value)}>
+            <option value="">(unchanged)</option>
+            {PAPER_SIZES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <fieldset className="dlg-effects">
+        <legend>Margins</legend>
+        <label className="dlg-field">
+          <span>Preset</span>
+          <select value={preset} onChange={(e) => setPreset(e.target.value)}>
+            <option value="">(custom below)</option>
+            {MARGIN_PRESETS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </fieldset>
+      <fieldset className="dlg-effects">
+        <legend>Custom margins (points)</legend>
+        {num("Top", top, setTop)}
+        {num("Bottom", bottom, setBottom)}
+        {num("Left", left, setLeft)}
+        {num("Right", right, setRight)}
+      </fieldset>
+    </Modal>
+  );
+}
+
+/** The Columns dialog (Layout › Page Setup › More Columns). Sets the column
+ *  count, the space between columns, and an optional line between, via
+ *  `layout.columns`. Equal-width columns; unequal widths are a later step. */
+export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () => void }) {
+  const [count, setCount] = useState("1");
+  const [space, setSpace] = useState("36");
+  const [separator, setSeparator] = useState(false);
+
+  const apply = () => {
+    const n = Math.max(1, Math.min(12, Number(count) || 1));
+    const params: Record<string, unknown> = { count: n, separator };
+    if (space.trim() !== "") params.space = Number(space);
+    void runSeq([{ command: "layout.columns", params }]).then(onClose);
+  };
+
+  return (
+    <Modal title="Columns" onClose={onClose} onOk={apply} okLabel="Apply">
+      <div className="dlg-row">
+        <label className="dlg-field dlg-field-sm">
+          <span>Number of columns</span>
+          <input
+            type="number"
+            min="1"
+            max="12"
+            step="1"
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+          />
+        </label>
+        <label className="dlg-field dlg-field-sm">
+          <span>Spacing (points)</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={space}
+            onChange={(e) => setSpace(e.target.value)}
+          />
+        </label>
+      </div>
+      <label className="dlg-check">
+        <input type="checkbox" checked={separator} onChange={(e) => setSeparator(e.target.checked)} />
+        Line between columns
+      </label>
+    </Modal>
+  );
+}

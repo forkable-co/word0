@@ -257,7 +257,14 @@ function SymbolGridButton({
 
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
-export type DialogName = "font" | "paragraph" | "link" | "tabs" | "bordersShading";
+export type DialogName =
+  | "font"
+  | "paragraph"
+  | "link"
+  | "tabs"
+  | "bordersShading"
+  | "pageSetup"
+  | "columns";
 export type PaneName = "comments" | "styles";
 
 export function Ribbon({
