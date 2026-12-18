@@ -286,6 +286,7 @@ function Editor({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [restrictOpen, setRestrictOpen] = useState(false);
   const [changes, setChanges] = useState<ChangesState>({ changes: [], tracking: false, showMarkup: true });
   const [styles, setStyles] = useState<StyleInfo[]>([]);
   const [modifyStyle, setModifyStyle] = useState<StyleInfo | null>(null);
@@ -544,6 +545,7 @@ function Editor({
             if (name === "comments") setCommentsOpen((o) => !o);
             else if (name === "styles") setStylesOpen((o) => !o);
             else if (name === "review") setReviewOpen((o) => !o);
+            else if (name === "restrict") setRestrictOpen((o) => !o);
           }}
         />
       ) : (
@@ -658,6 +660,17 @@ function Editor({
               { command: "review.reject", params: {} },
             ])}
             onClose={() => setReviewOpen(false)}
+          />
+        )}
+
+        {restrictOpen && id && doc && (
+          <RestrictPane
+            busy={busy}
+            onEnforce={(params) => void run("review.restrict", params)}
+            onStop={(password) =>
+              void run("review.restrict", password ? { stop: true, password } : { stop: true })
+            }
+            onClose={() => setRestrictOpen(false)}
           />
         )}
       </div>
@@ -993,6 +1006,82 @@ function ReviewPane({
           ))
         )}
       </ul>
+    </aside>
+  );
+}
+
+const RESTRICT_MODES = [
+  { label: "No changes (read only)", value: "readOnly" },
+  { label: "Tracked changes", value: "trackedChanges" },
+  { label: "Comments", value: "comments" },
+  { label: "Filling in forms", value: "forms" },
+  { label: "No editing restriction", value: "none" },
+];
+
+// The Restrict Editing pane (Review › Protect › Restrict Editing): choose an
+// editing restriction and optional formatting limit, then enforce it (with an
+// optional password) or stop protection. Apply-oriented — it sets protection
+// rather than reflecting current state, which word0 doesn't read back yet.
+function RestrictPane({
+  busy,
+  onEnforce,
+  onStop,
+  onClose,
+}: {
+  busy: boolean;
+  onEnforce: (params: Record<string, unknown>) => void;
+  onStop: (password: string) => void;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState("readOnly");
+  const [formatting, setFormatting] = useState(false);
+  const [password, setPassword] = useState("");
+
+  const enforce = () => {
+    const params: Record<string, unknown> = { mode, formatting };
+    if (password.trim() !== "") params.password = password;
+    onEnforce(params);
+  };
+
+  return (
+    <aside className="restrict-pane" aria-label="Restrict editing">
+      <div className="review-head">
+        <span>Restrict Editing</span>
+        <button className="modal-x" onClick={onClose} aria-label="Close restrict editing">
+          ×
+        </button>
+      </div>
+      <div className="restrict-body">
+        <fieldset className="dlg-effects">
+          <legend>Editing restrictions</legend>
+          <label className="dlg-field dlg-field-wide">
+            <span>Allow only this kind of editing</span>
+            <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              {RESTRICT_MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </fieldset>
+        <label className="dlg-check">
+          <input type="checkbox" checked={formatting} onChange={(e) => setFormatting(e.target.checked)} />
+          Limit formatting to a selection of styles
+        </label>
+        <label className="dlg-field dlg-field-wide">
+          <span>Password (optional)</span>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="restrict-actions">
+          <button className="btn primary" disabled={busy} onClick={enforce}>
+            Start enforcing
+          </button>
+          <button className="btn" disabled={busy} onClick={() => onStop(password)}>
+            Stop protection
+          </button>
+        </div>
+      </div>
     </aside>
   );
 }
