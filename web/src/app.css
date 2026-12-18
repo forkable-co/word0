@@ -1852,3 +1852,73 @@ button.link:hover {
 .restrict-actions .btn {
   flex: 1;
 }
+
+/* Accessibility pane (Review › Proofing › Check Accessibility). */
+.a11y-pane {
+  width: 280px;
+  flex: none;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.a11y-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+}
+.a11y-item {
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--r-sm);
+  padding: 0.5rem 0.6rem;
+}
+.a11y-error {
+  border-left-color: var(--danger, #c0392b);
+}
+.a11y-warning {
+  border-left-color: #c08a00;
+}
+.a11y-tip {
+  border-left-color: var(--line-strong);
+}
+.a11y-main {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+}
+.a11y-badge {
+  flex: none;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.05rem 0.3rem;
+  border-radius: var(--r-sm);
+  background: var(--line);
+  color: var(--ink);
+}
+.a11y-badge-error {
+  background: var(--danger, #c0392b);
+  color: #fff;
+}
+.a11y-issue {
+  font-size: 0.88rem;
+}
+.a11y-fix {
+  margin: 0.3rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-subtle, var(--ink));
+  opacity: 0.85;
+}
+.a11y-item-actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+}

@@ -228,6 +228,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(DocumentWordCount));
     r.register(Arc::new(DocumentPageSetup));
     r.register(Arc::new(DocumentChanges));
+    r.register(Arc::new(DocumentAccessibility));
     r
 }
 
@@ -548,6 +549,33 @@ impl Command<DocCtx> for DocumentChanges {
     }
 }
 
+/// `document.accessibility` — the accessibility checker's findings, for the
+/// Accessibility pane. A **read** (writes = false) over the engine's pure
+/// `file.accessibility` (the Check Accessibility analysis — despite its name it
+/// touches no filesystem). word0's `engine.execute` refuses `file.*`, so this
+/// dedicated command reaches it directly. Returns `{ ok, issues }`, each issue
+/// `{ kind, rule, issue, fix, where?, pos?, select?, action? }`.
+struct DocumentAccessibility;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentAccessibility {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.accessibility",
+            "Accessibility checker findings (for the Accessibility pane).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        session
+            .run("file.accessibility", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -701,6 +729,22 @@ mod tests {
             !out["changes"].as_array().expect("changes array").is_empty(),
             "a tracked insert shows as a change"
         );
+    }
+
+    #[tokio::test]
+    async fn document_accessibility_reports_findings_as_a_read() {
+        // The Accessibility pane reads this. It must return the checker's shape
+        // ({ ok, issues: [...] }) and run with can_edit=false (a read), even
+        // though the underlying engine command is named file.accessibility
+        // (which engine.execute refuses).
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        let out = reg
+            .dispatch(&ctx, "document.accessibility", json!({}), false)
+            .await
+            .expect("document.accessibility runs without edit");
+        assert!(out["ok"].is_boolean(), "reports an overall ok flag");
+        assert!(out["issues"].is_array(), "returns an issues array");
     }
 
     #[tokio::test]

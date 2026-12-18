@@ -113,6 +113,21 @@ export type StyleInfo = {
   next: string | null;
 };
 
+/** One accessibility finding (`document.accessibility`). `select` is a range to
+ *  jump to the issue; `action` is a one-click fix (an engine command). */
+export type A11yIssue = {
+  kind: "error" | "warning" | "tip";
+  rule: string;
+  issue: string;
+  fix?: string;
+  pos?: Pos;
+  select?: { anchor: Pos; focus: Pos };
+  action?: { label: string; command: string; params?: unknown };
+};
+
+/** The accessibility checker's report (`document.accessibility`). */
+export type AccessibilityReport = { ok: boolean; issues: A11yIssue[] };
+
 /** One tracked change (`document.changes`). `start`/`end` are opaque positions
  *  read from the server and passed back (e.g. to select the change). */
 export type ChangeInfo = {
@@ -404,6 +419,14 @@ export const api = {
   async pageSetup(id: string): Promise<PageSetupInfo> {
     const res = await api.runSession(id, "document.pageSetup");
     return (res.result ?? {}) as PageSetupInfo;
+  },
+
+  /** Accessibility checker findings, for the Accessibility pane. A non-writing
+   *  read (over the engine's `file.accessibility` analysis). */
+  async accessibility(id: string): Promise<AccessibilityReport> {
+    const res = await api.runSession(id, "document.accessibility");
+    const r = (res.result ?? {}) as { ok?: unknown; issues?: unknown };
+    return { ok: r.ok === true, issues: Array.isArray(r.issues) ? (r.issues as A11yIssue[]) : [] };
   },
 
   /** Tracked changes plus the tracking/markup flags, for the Reviewing pane. A
