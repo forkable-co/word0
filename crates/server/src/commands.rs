@@ -164,6 +164,10 @@ impl DocCtx {
             "contextualSpacing": rp.contextual_spacing,
             "outlineLevel": rp.outline_level,
             "list": list,
+            "keepNext": rp.keep_next,
+            "keepLines": rp.keep_lines,
+            "pageBreakBefore": rp.page_break_before,
+            "widowControl": rp.widow_control,
         }))
     }
 
@@ -544,6 +548,12 @@ mod tests {
             before["lineSpacing"]["rule"],
             json!("multiple"),
             "default line spacing is a multiple"
+        );
+        assert!(
+            before["widowControl"].is_boolean()
+                && before["keepNext"].is_boolean()
+                && before["pageBreakBefore"].is_boolean(),
+            "line-and-page-break flags are present for the Paragraph dialog"
         );
 
         reg.dispatch(

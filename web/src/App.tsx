@@ -458,6 +458,7 @@ function Editor({
         <Ribbon
           busy={busy}
           format={doc?.format}
+          paragraph={doc?.paragraph}
           cmdMeta={cmdMeta}
           disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {
@@ -637,7 +638,7 @@ function Editor({
         <FontDialog format={doc.format} fonts={fonts} runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
       {dialog === "paragraph" && doc && (
-        <ParagraphDialog runSeq={runSeq} onClose={() => setDialog(null)} />
+        <ParagraphDialog paragraph={doc.paragraph} runSeq={runSeq} onClose={() => setDialog(null)} />
       )}
       {dialog === "link" && doc && (
         <LinkDialog
