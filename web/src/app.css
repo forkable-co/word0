@@ -1419,8 +1419,59 @@ button.link:hover {
   box-sizing: border-box;
   border: 1.5px solid var(--accent, #2563eb);
   outline: 1px solid rgba(255, 255, 255, 0.7);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: move;
   transform-origin: center center;
+  touch-action: none;
+}
+.object-box.dragging {
+  outline: none;
+}
+/* Resize + rotate handles. Positioned on the box edges/corners; they rotate
+   with the box (it carries the transform). The drag math uses page-space pointer
+   coordinates, so the rotated handle position doesn't affect it. */
+.obj-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -5px 0 0 -5px;
+  background: #fff;
+  border: 1.5px solid var(--accent, #2563eb);
+  border-radius: 2px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.obj-handle-nw { left: 0; top: 0; cursor: nwse-resize; }
+.obj-handle-n  { left: 50%; top: 0; cursor: ns-resize; }
+.obj-handle-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.obj-handle-e  { left: 100%; top: 50%; cursor: ew-resize; }
+.obj-handle-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.obj-handle-s  { left: 50%; top: 100%; cursor: ns-resize; }
+.obj-handle-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.obj-handle-w  { left: 0; top: 50%; cursor: ew-resize; }
+.obj-rotate {
+  position: absolute;
+  left: 50%;
+  top: -22px;
+  width: 11px;
+  height: 11px;
+  margin-left: -6px;
+  background: #fff;
+  border: 1.5px solid var(--accent, #2563eb);
+  border-radius: 50%;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.obj-rotate::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 11px;
+  width: 1.5px;
+  height: 11px;
+  margin-left: -0.75px;
+  background: var(--accent, #2563eb);
 }
 
 /* Right-click context menu */
