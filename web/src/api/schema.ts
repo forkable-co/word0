@@ -525,6 +525,13 @@ export interface components {
             /** @description Number of laid-out pages (at least 1 for a non-empty document). */
             count: number;
             /**
+             * @description A content fingerprint per page (index-aligned, `count` entries). The canvas
+             *     keys each page image URL on its own fingerprint, so an edit refetches only
+             *     the page(s) it reflowed — unchanged pages keep an identical URL and are
+             *     served from cache.
+             */
+            keys: string[];
+            /**
              * Format: int64
              * @description The document version these pages were laid out from; the canvas uses it to
              *     cache-bust the page images.
