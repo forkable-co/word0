@@ -229,6 +229,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(DocumentPageSetup));
     r.register(Arc::new(DocumentChanges));
     r.register(Arc::new(DocumentAccessibility));
+    r.register(Arc::new(DocumentProofing));
     r
 }
 
@@ -576,6 +577,33 @@ impl Command<DocCtx> for DocumentAccessibility {
     }
 }
 
+/// `document.proofing` — the spelling/grammar issues in the document, each with
+/// its suggestions, for the Proofing pane. A **read** (writes = false) over the
+/// engine's pure `review.issues`. English spelling is embedded in every engine
+/// build, so this works without an installed proofing pack. Applying a
+/// suggestion / ignoring / adding to the dictionary is a separate write.
+struct DocumentProofing;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentProofing {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.proofing",
+            "Spelling and grammar issues with suggestions (for the Proofing pane).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        let mut session = ctx.lock()?;
+        let issues = session
+            .run("review.issues", &json!({}))
+            .map_err(|e| CommandError::Failed(e.to_string()))?;
+        Ok(json!({ "issues": issues }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -745,6 +773,32 @@ mod tests {
             .expect("document.accessibility runs without edit");
         assert!(out["ok"].is_boolean(), "reports an overall ok flag");
         assert!(out["issues"].is_array(), "returns an issues array");
+    }
+
+    #[tokio::test]
+    async fn document_proofing_flags_a_misspelling_as_a_read() {
+        // The Proofing pane reads this. English spelling is embedded, so a clear
+        // misspelling must be flagged (kind "spelling"). Dispatched with
+        // can_edit=false it proves a read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "text.insert", "params": { "text": "a mispeld wrrd here" } }),
+            true,
+        )
+        .await
+        .expect("insert");
+        let out = reg
+            .dispatch(&ctx, "document.proofing", json!({}), false)
+            .await
+            .expect("document.proofing runs without edit");
+        let issues = out["issues"].as_array().expect("issues array");
+        assert!(
+            issues.iter().any(|i| i["kind"] == json!("spelling")),
+            "a misspelling is flagged as a spelling issue"
+        );
     }
 
     #[tokio::test]
