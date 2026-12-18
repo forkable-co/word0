@@ -34,7 +34,8 @@ export type RibbonItemDef = {
     | "lineNumbers"
     | "hyphenation"
     | "wordCount"
-    | "goto";
+    | "goto"
+    | "compare";
   /** When set, the button toggles a side pane instead of running its command. */
   pane?: "comments" | "review" | "restrict" | "a11y" | "proofing";
 };
@@ -322,7 +323,10 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
       },
       {
         name: "Compare",
-        items: [{ label: "Compare", command: "review.compare", icon: "compare", big: true }],
+        items: [
+          { label: "Compare", command: "review.compare", icon: "compare", big: true, dialog: "compare" },
+          { label: "Combine", command: "review.combine", icon: "compare", dialog: "compare" },
+        ],
       },
       {
         name: "Protect",

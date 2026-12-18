@@ -17,6 +17,20 @@ export type CreatedDocument = components["schemas"]["CreatedDocument"];
 export type CommandMeta = components["schemas"]["CommandMetaDoc"];
 export type CommandResult = components["schemas"]["CommandResult"];
 export type PageInfo = components["schemas"]["PageInfo"];
+export type CompareReq = components["schemas"]["CompareReq"];
+export type CompareResult = components["schemas"]["CompareResult"];
+export type CompareMode = components["schemas"]["CompareMode"];
+
+/** Compare/Combine options shared by the pick-a-document and upload paths. */
+export type CompareOptions = {
+  mode?: CompareMode;
+  title?: string;
+  author?: string;
+  caseChanges?: boolean;
+  whiteSpace?: boolean;
+  formatting?: boolean;
+  level?: "word" | "character";
+};
 
 /** A document position: story, paragraph path, and character offset. Opaque to
  *  the client — read from the server and passed straight back. */
@@ -333,6 +347,45 @@ export const api = {
       body: await file.arrayBuffer(),
     });
     return parse<CreatedDocument>(r);
+  },
+
+  /** Compare/Combine the document `id` (the original) against another stored
+   *  document (`revisedId`), storing the tracked-changes result as a new
+   *  document the caller owns. Word's "new third document". */
+  compare: (id: string, revisedId: string, opts: CompareOptions = {}) =>
+    json<CompareResult>("POST", `/v1/documents/${id}/compare`, {
+      revised_id: revisedId,
+      mode: opts.mode,
+      title: opts.title,
+      author: opts.author,
+      case_changes: opts.caseChanges,
+      white_space: opts.whiteSpace,
+      formatting: opts.formatting,
+      level: opts.level,
+    }),
+
+  /** Like `compare`, but the revised side is an uploaded `.docx` file (Word's
+   *  "browse to a file"); options ride in the query string. */
+  async compareUpload(
+    id: string,
+    file: File,
+    opts: CompareOptions = {},
+  ): Promise<CompareResult> {
+    const q = new URLSearchParams();
+    if (opts.mode) q.set("mode", opts.mode);
+    if (opts.title) q.set("title", opts.title);
+    if (opts.author) q.set("author", opts.author);
+    if (opts.caseChanges !== undefined) q.set("case_changes", String(opts.caseChanges));
+    if (opts.whiteSpace !== undefined) q.set("white_space", String(opts.whiteSpace));
+    if (opts.formatting !== undefined) q.set("formatting", String(opts.formatting));
+    if (opts.level) q.set("level", opts.level);
+    const r = await fetch(`/v1/documents/${id}/compare/upload?${q}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/octet-stream" },
+      body: await file.arrayBuffer(),
+    });
+    return parse<CompareResult>(r);
   },
 
   /** URL of the document rendered to PDF (same-origin; the cookie flows). The

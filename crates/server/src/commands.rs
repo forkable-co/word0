@@ -46,6 +46,51 @@ impl DocCtx {
             .map_err(|e| CommandError::Failed(format!("docx write failed: {e:?}")))
     }
 
+    /// Compare or combine this document (the *original*) against a *revised*
+    /// `.docx` given as bytes, turning this session's document into the
+    /// tracked-changes result — the engine's `review.compare` / `review.combine`,
+    /// which Word presents as a new "third" document. `combine` selects Combine
+    /// over Compare (both share the engine's diff). Options mirror Word's `More >>`
+    /// settings; `author` labels the changes (default: the session author).
+    /// Returns the engine's own result (`changes`, `author`, `notHonoured`, …).
+    ///
+    /// The engine reads the revised side from a file path while the server holds
+    /// it as bytes (a stored document or an upload), so the bytes are written to a
+    /// short-lived temp `.docx` removed as soon as the command returns. The path
+    /// read is unconfined here (the server installs no automation roots), so any
+    /// readable path is accepted.
+    pub fn compare_into(
+        &self,
+        revised: &[u8],
+        combine: bool,
+        opts: &CompareOpts,
+    ) -> Result<Value, CommandError> {
+        let tmp = TempDocx::write(revised)?;
+        let mut params = json!({ "path": tmp.path_str(), "showIn": "original" });
+        if let Some(a) = opts.author.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+            params["author"] = json!(a);
+        }
+        if let Some(b) = opts.case_changes {
+            params["caseChanges"] = json!(b);
+        }
+        if let Some(b) = opts.white_space {
+            params["whiteSpace"] = json!(b);
+        }
+        if let Some(b) = opts.formatting {
+            params["formatting"] = json!(b);
+        }
+        if let Some(l) = opts.level.as_deref().filter(|l| !l.is_empty()) {
+            params["level"] = json!(l);
+        }
+        let id = if combine { "review.combine" } else { "review.compare" };
+        let out = {
+            let mut session = self.lock()?;
+            session.run(id, &params).map_err(|e| CommandError::Failed(e.to_string()))?
+        };
+        drop(tmp);
+        Ok(out)
+    }
+
     /// A plain-text snapshot of the body (text, paragraph count, word count), for
     /// the editing UI to show without a separate command round-trip.
     pub fn snapshot(&self) -> Result<(String, usize, usize), CommandError> {
@@ -214,6 +259,50 @@ impl DocCtx {
 /// mirroring the engine control-protocol's `author` handling.
 fn normalize_author(name: &str) -> String {
     name.trim().chars().take(200).collect()
+}
+
+/// Word's `More >>` Compare/Combine settings, as [`DocCtx::compare_into`] takes
+/// them. `None` leaves the engine's default (all comparisons on, word level).
+#[derive(Default)]
+pub struct CompareOpts {
+    /// Label the tracked changes with this author (default: the session author).
+    pub author: Option<String>,
+    /// Count letter-case-only differences as changes.
+    pub case_changes: Option<bool>,
+    /// Count white-space-only differences as changes.
+    pub white_space: Option<bool>,
+    /// Turn formatting differences into tracked formatting changes.
+    pub formatting: Option<bool>,
+    /// `"word"` (default) or `"character"` granularity.
+    pub level: Option<String>,
+}
+
+/// A revised `.docx` written to a uniquely-named temp file for the engine to
+/// open by path, removed on drop. The engine has no bytes-input for
+/// `review.compare`/`review.combine` (unlike `file.open`'s `data`), so the
+/// server's in-memory bytes take this short round-trip through disk.
+struct TempDocx {
+    path: std::path::PathBuf,
+}
+
+impl TempDocx {
+    fn write(bytes: &[u8]) -> Result<Self, CommandError> {
+        let path = std::env::temp_dir()
+            .join(format!("word0-compare-{}.docx", uuid::Uuid::new_v4()));
+        std::fs::write(&path, bytes)
+            .map_err(|e| CommandError::Failed(format!("temp docx write failed: {e}")))?;
+        Ok(Self { path })
+    }
+
+    fn path_str(&self) -> String {
+        self.path.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for TempDocx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// Build the document-command registry.
@@ -1082,5 +1171,36 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, CommandError::BadParams(_)));
+    }
+
+    #[tokio::test]
+    async fn compare_into_turns_the_document_into_tracked_changes() {
+        // The original says one thing; the revised (a real .docx) says another.
+        // Comparing must report at least one change and leave the session holding
+        // the result as tracked revisions — the engine's own `review.compare`,
+        // which the Compare/Combine routes serialize into a new document.
+        let revised = wordcraft_docx::write(&Document::from_text("the revised body text"))
+            .expect("write revised .docx");
+        let ctx = DocCtx::new(Document::from_text("the original body text"));
+        let out = ctx
+            .compare_into(&revised, false, &CompareOpts { author: Some("Reviewer".into()), ..Default::default() })
+            .expect("compare runs");
+        assert!(out["changes"].as_u64().unwrap_or(0) >= 1, "at least one change: {out}");
+        assert_eq!(out["author"], json!("Reviewer"));
+        // The result round-trips to a .docx carrying tracked revisions.
+        let bytes = ctx.serialize_docx().expect("serialize result");
+        let result = wordcraft_docx::read(&bytes).expect("re-read result");
+        assert!(!result.revisions.is_empty(), "result carries tracked revisions");
+    }
+
+    #[tokio::test]
+    async fn combine_runs_the_engine_combine_variant() {
+        let revised = wordcraft_docx::write(&Document::from_text("combined revision"))
+            .expect("write revised .docx");
+        let ctx = DocCtx::new(Document::from_text("base text"));
+        let out = ctx
+            .compare_into(&revised, true, &CompareOpts::default())
+            .expect("combine runs");
+        assert!(out.get("changes").is_some(), "combine returns a result: {out}");
     }
 }

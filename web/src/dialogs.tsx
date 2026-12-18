@@ -7,7 +7,17 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
-import type { FormatState, ParagraphState, StyleInfo, TabStop, WordCount } from "./api";
+import type {
+  CompareMode,
+  CompareOptions,
+  CompareResult,
+  DocumentSummary,
+  FormatState,
+  ParagraphState,
+  StyleInfo,
+  TabStop,
+  WordCount,
+} from "./api";
 import { addRecentFont, getRecentFonts } from "./recentFonts";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
@@ -1295,6 +1305,223 @@ export function DefineNumberDialog({ runSeq, onClose }: { runSeq: RunSeq; onClos
           <input type="number" min="1" step="1" value={start} onChange={(e) => setStart(e.target.value)} />
         </label>
       </div>
+    </Modal>
+  );
+}
+
+/** Compare / Combine (Review › Compare). The live session holds one document, so
+ *  the revised side is supplied either by picking another of the user's
+ *  documents or by uploading a `.docx` — Word's two "revised document" sources.
+ *  The tracked-changes result is a new document the user owns; on success we
+ *  show the change count (and any options the engine couldn't honour) and open
+ *  it. `id` is the original document. */
+export function CompareDialog({
+  id,
+  onClose,
+  onOpen,
+}: {
+  id: string;
+  onClose: () => void;
+  onOpen: (id: string) => void;
+}) {
+  const [docs, setDocs] = useState<DocumentSummary[]>([]);
+  const [source, setSource] = useState<"pick" | "upload">("pick");
+  const [mode, setMode] = useState<CompareMode>("compare");
+  const [revisedId, setRevisedId] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [caseChanges, setCaseChanges] = useState(true);
+  const [whiteSpace, setWhiteSpace] = useState(true);
+  const [formatting, setFormatting] = useState(true);
+  const [level, setLevel] = useState<"word" | "character">("word");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<CompareResult | null>(null);
+
+  useEffect(() => {
+    void api.listDocuments().then(
+      (all) => setDocs(all.filter((d) => d.id !== id)),
+      () => setError("Could not list your documents to choose from."),
+    );
+  }, [id]);
+
+  const verb = mode === "combine" ? "Combine" : "Compare";
+
+  const submit = () => {
+    if (busy) return;
+    setError(null);
+    const opts: CompareOptions = {
+      mode,
+      title: title.trim() || undefined,
+      caseChanges,
+      whiteSpace,
+      formatting,
+      level,
+    };
+    let run: Promise<CompareResult> | null = null;
+    if (source === "upload") {
+      if (!file) {
+        setError("Choose a .docx file to compare against.");
+        return;
+      }
+      run = api.compareUpload(id, file, opts);
+    } else {
+      if (!revisedId) {
+        setError("Choose a document to compare against.");
+        return;
+      }
+      run = api.compare(id, revisedId, opts);
+    }
+    setBusy(true);
+    void run.then(
+      (r) => {
+        setResult(r);
+        setBusy(false);
+      },
+      (e) => {
+        setError(e instanceof Error ? e.message : "Comparison failed.");
+        setBusy(false);
+      },
+    );
+  };
+
+  if (result) {
+    return (
+      <Modal
+        title={`${verb} — result`}
+        onClose={onClose}
+        okLabel="Open result"
+        onOk={() => {
+          onOpen(result.id);
+          onClose();
+        }}
+      >
+        <p className="dlg-stats">
+          {result.changes === 0
+            ? "No differences found."
+            : `${result.changes} change${result.changes === 1 ? "" : "s"} tracked, labelled “${result.author}”.`}
+        </p>
+        {result.not_honoured.length > 0 && (
+          <p className="dlg-hint">Not compared yet: {result.not_honoured.join(", ")}.</p>
+        )}
+        <p className="dlg-hint">Saved as a new document, “{result.title}”.</p>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title="Compare / Combine"
+      onClose={onClose}
+      okLabel={busy ? "Comparing…" : verb}
+      onOk={submit}
+    >
+      <fieldset className="dlg-effects dlg-stack">
+        <legend>Operation</legend>
+        <label className="dlg-check">
+          <input
+            type="radio"
+            name="cmp-mode"
+            checked={mode === "compare"}
+            onChange={() => setMode("compare")}
+          />
+          Compare — show the differences between two drafts as tracked changes
+        </label>
+        <label className="dlg-check">
+          <input
+            type="radio"
+            name="cmp-mode"
+            checked={mode === "combine"}
+            onChange={() => setMode("combine")}
+          />
+          Combine — merge two reviewers’ tracked changes into one
+        </label>
+      </fieldset>
+
+      <fieldset className="dlg-effects dlg-stack">
+        <legend>Revised document</legend>
+        <label className="dlg-check">
+          <input
+            type="radio"
+            name="cmp-src"
+            checked={source === "pick"}
+            onChange={() => setSource("pick")}
+          />
+          Choose from my documents
+        </label>
+        {source === "pick" && (
+          <label className="dlg-field">
+            <span>Document</span>
+            <select value={revisedId} onChange={(e) => setRevisedId(e.target.value)}>
+              <option value="">Select a document…</option>
+              {docs.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="dlg-check">
+          <input
+            type="radio"
+            name="cmp-src"
+            checked={source === "upload"}
+            onChange={() => setSource("upload")}
+          />
+          Upload a .docx file
+        </label>
+        {source === "upload" && (
+          <label className="dlg-field">
+            <span>File</span>
+            <input
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+        )}
+      </fieldset>
+
+      <details className="dlg-more">
+        <summary>More options</summary>
+        <label className="dlg-check">
+          <input type="checkbox" checked={caseChanges} onChange={(e) => setCaseChanges(e.target.checked)} />
+          Count case-only changes
+        </label>
+        <label className="dlg-check">
+          <input type="checkbox" checked={whiteSpace} onChange={(e) => setWhiteSpace(e.target.checked)} />
+          Count white-space-only changes
+        </label>
+        <label className="dlg-check">
+          <input type="checkbox" checked={formatting} onChange={(e) => setFormatting(e.target.checked)} />
+          Track formatting differences
+        </label>
+        <div className="dlg-row">
+          <label className="dlg-field">
+            <span>Granularity</span>
+            <select value={level} onChange={(e) => setLevel(e.target.value as "word" | "character")}>
+              <option value="word">Word level</option>
+              <option value="character">Character level</option>
+            </select>
+          </label>
+          <label className="dlg-field">
+            <span>Result title (optional)</span>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={`${verb}: …`}
+            />
+          </label>
+        </div>
+      </details>
+
+      {error && (
+        <p className="dlg-hint" role="alert">
+          {error}
+        </p>
+      )}
     </Modal>
   );
 }

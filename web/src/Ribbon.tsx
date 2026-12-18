@@ -271,7 +271,8 @@ export type DialogName =
   | "wordCount"
   | "goto"
   | "defineBullet"
-  | "defineNumber";
+  | "defineNumber"
+  | "compare";
 export type PaneName = "comments" | "styles" | "review" | "restrict" | "a11y" | "proofing";
 
 export function Ribbon({
