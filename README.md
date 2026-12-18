@@ -100,8 +100,13 @@ views remain as alternates. Edits carry the optimistic-concurrency `version` wit
 `openapi.json`**, so the types are checked against the Rust handlers, not
 hand-restated.
 
-The canvas renders pages server-side as images; a client-side caret/selection
-overlay and in-canvas hit-testing are the next steps toward direct editing.
+The canvas is **directly editable**: clicking hit-tests through the engine
+(`DocLayout::hit`) to place the caret, shift-click and drag extend the selection,
+and double/triple-click select the word/paragraph; typing and the navigation keys
+route to the live session. Each command returns caret/selection geometry in layout
+points, which a client overlay draws over the page images (a blinking caret and
+per-line highlight rects). Editing is server-authoritative and ordered through one
+coalescing queue, so fast typing and drags collapse to a couple of round-trips.
 
 **Dev** (two origins, Vite proxies the API):
 
@@ -132,11 +137,6 @@ is absent, `/app` just 404s and the API is unaffected.
   is a member acting within the granting tenant, so end-to-end two-user sharing
   can't be driven over HTTP yet (the authz decision itself is unit- and
   integration-tested). Group (`userset`) grants and folders also land here.
-- Direct editing on the canvas: the rendered page canvas is display-only today —
-  edits go through the ribbon and the composer, not by clicking into the page. A
-  client-side caret/selection overlay, keyboard entry routed to the session, and
-  in-canvas hit-testing (mapping a click to a document position) are the next
-  steps. The engine's layout already returns the position index needed for this.
 - Adopting the platform design system (`@0/ui` / `@0/tokens`): the SPA uses plain
   CSS for now; swapping in the shared components/tokens is a clean follow-up.
 - Real-time collaboration (CRDT/yrs + websockets) — greenfield; deferred. This
