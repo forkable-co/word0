@@ -1412,6 +1412,16 @@ button.link:hover {
   pointer-events: none;
   animation: caret-blink 1.06s steps(1) infinite;
 }
+/* Selection box drawn over the currently-selected drawing (Tier C). Rotated
+   about its centre to match the object's spin; C2 adds drag/resize handles. */
+.object-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent, #2563eb);
+  outline: 1px solid rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+  transform-origin: center center;
+}
 
 /* Right-click context menu */
 .ctx-overlay {

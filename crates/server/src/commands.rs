@@ -188,6 +188,44 @@ impl DocCtx {
         }))
     }
 
+    /// Every laid-out drawing frame (picture, shape, text box, chart) with its
+    /// page geometry, for in-canvas selection (Tier C). A non-writing read over
+    /// the cached layout: per object its `page`, unrotated `rect` (layout points,
+    /// the same space as `geometry`), `spin` (clockwise degrees + mirror flags),
+    /// `story`, its text-box story id if any, its text-wrap, and a `select` range
+    /// over the object's placeholder. The web hit-tests clicks against these
+    /// rects, selects the object with `select.range`, and draws the selection box
+    /// over it. Body and header/footer items are included; a drawing canvas is
+    /// one frame (its members are not enumerated separately).
+    pub fn object_layout(&self) -> Result<Value, CommandError> {
+        use wordcraft_doc::Pos;
+        use wordcraft_doc::para::OBJ;
+        use wordcraft_layout::Placed;
+
+        let mut session = self.lock()?;
+        let lay = session.layout();
+        let mut objects = Vec::new();
+        for (page, p) in lay.pages.iter().enumerate() {
+            for it in p.items.iter().chain(p.header.iter()).chain(p.footer.iter()) {
+                let Placed::Object { rect, spin, story, path, off, text_box, wrap, .. } = it else {
+                    continue;
+                };
+                let anchor = Pos::new(*story, path.clone(), *off);
+                let focus = Pos::new(*story, path.clone(), off + OBJ.len_utf8());
+                objects.push(json!({
+                    "page": page,
+                    "rect": { "x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h },
+                    "spin": { "deg": spin.deg, "flipH": spin.flip_h, "flipV": spin.flip_v },
+                    "story": serde_json::to_value(story).unwrap_or(Value::Null),
+                    "textBox": text_box,
+                    "wrap": format!("{wrap:?}"),
+                    "select": { "anchor": anchor, "focus": focus },
+                }));
+            }
+        }
+        Ok(json!({ "objects": objects }))
+    }
+
     /// The active character formatting at the caret/selection (bold, italic,
     /// underline, strike, font, size, colour, style…), so the formatting toolbar
     /// can show which marks are on. This is the engine's own `format.state` (a
@@ -381,6 +419,7 @@ pub fn registry() -> Registry<DocCtx> {
     r.register(Arc::new(DocumentAccessibility));
     r.register(Arc::new(DocumentProofing));
     r.register(Arc::new(DocumentObjects));
+    r.register(Arc::new(DocumentObjectLayout));
     r
 }
 
@@ -707,6 +746,26 @@ impl Command<DocCtx> for DocumentChanges {
 /// touches no filesystem). word0's `engine.execute` refuses `file.*`, so this
 /// dedicated command reaches it directly. Returns `{ ok, issues }`, each issue
 /// `{ kind, rule, issue, fix, where?, pos?, select?, action? }`.
+/// `document.objectLayout` — laid-out drawing frames with page geometry, for
+/// in-canvas object selection (see [`DocCtx::object_layout`]). A non-writing read.
+struct DocumentObjectLayout;
+
+#[async_trait]
+impl Command<DocCtx> for DocumentObjectLayout {
+    fn meta(&self) -> CommandMeta {
+        doc_meta(
+            "document.objectLayout",
+            "Laid-out drawing frames with page geometry (for in-canvas selection).",
+            "{}",
+            false,
+        )
+    }
+
+    async fn run(&self, ctx: &DocCtx, _params: Value) -> Result<Value, CommandError> {
+        ctx.object_layout()
+    }
+}
+
 /// `document.objects` — the body's drawings and their alt text, for the
 /// Alt-Text pane. A non-writing read (see [`DocCtx::document_objects`]).
 struct DocumentObjects;
@@ -1333,5 +1392,40 @@ mod tests {
             .await
             .expect("re-read");
         assert_eq!(after["objects"][0]["description"], json!("A blue ellipse"));
+    }
+
+    #[tokio::test]
+    async fn document_object_layout_reports_page_geometry_as_a_read() {
+        // The in-canvas selection layer reads this: a drawing is reported with a
+        // page, a rect, a spin, and a select range to pass to select.range.
+        // Dispatched can_edit=false it proves a read.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "insert.shape", "params": { "kind": "ellipse" } }),
+            true,
+        )
+        .await
+        .expect("insert a shape");
+
+        let out = reg
+            .dispatch(&ctx, "document.objectLayout", json!({}), false)
+            .await
+            .expect("document.objectLayout runs without edit");
+        let objs = out["objects"].as_array().expect("objects array");
+        assert_eq!(objs.len(), 1, "one drawing frame: {out}");
+        let o = &objs[0];
+        assert!(o["page"].as_u64().is_some(), "a page index: {o}");
+        for k in ["x", "y", "w", "h"] {
+            assert!(o["rect"][k].as_f64().is_some(), "rect.{k}: {o}");
+        }
+        assert!(o["rect"]["w"].as_f64().unwrap_or(0.0) > 0.0, "a non-empty frame: {o}");
+        assert!(o["spin"]["deg"].as_f64().is_some(), "a spin: {o}");
+        assert!(
+            o["select"]["anchor"].is_object() && o["select"]["focus"].is_object(),
+            "a select range: {o}"
+        );
     }
 }
