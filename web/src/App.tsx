@@ -2619,6 +2619,10 @@ function CanvasEditor({
   // Drag extend: replace a pending extend's target with the latest point.
   const extendTo = useCallback(
     (page: number, x: number, y: number) => {
+      // Like typeText, this bypasses `enqueue` to coalesce the drag — so apply the
+      // extend to the client engine here too, or its selection stays at the anchor
+      // and a later delete only removes one character locally.
+      engine?.apply("caret.set", { page, x, y, extend: true });
       const q = queue.current;
       const tail = q[q.length - 1];
       if (tail && tail.command === "caret.set" && tail.params.extend === true) {
@@ -2628,7 +2632,7 @@ function CanvasEditor({
       }
       pump();
     },
-    [pump],
+    [engine, pump],
   );
 
   // Find the page under a client point and the point within it, in layout points.
