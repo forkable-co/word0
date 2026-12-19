@@ -361,6 +361,14 @@ export const api = {
   listDocuments: () => json<DocumentSummary[]>("GET", "/v1/documents"),
   getDocument: (id: string) => json<DocumentSummary>("GET", `/v1/documents/${id}`),
 
+  /** The stored document's raw .docx bytes — used to seed the client-side engine
+   *  (and the open-format export). */
+  async rawDoc(id: string): Promise<Uint8Array> {
+    const r = await fetch(`/v1/documents/${id}/raw`, { credentials: "include" });
+    if (!r.ok) throw new ApiError(r.status, `failed to load document bytes (${r.status})`);
+    return new Uint8Array(await r.arrayBuffer());
+  },
+
   /** Upload raw .docx bytes; the caller becomes the document's owner. */
   async createDocument(file: File, title?: string): Promise<CreatedDocument> {
     const r = await fetch("/v1/documents", {

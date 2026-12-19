@@ -799,6 +799,47 @@
         }
       }
     },
+    "/v1/documents/{id}/raw": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/raw` — the stored document's raw `.docx` bytes, if the\ncaller may view it. The SPA uses this to seed the client-side (WASM) engine; it\nalso doubles as the open-format export (no lock-in). Flushes the live session\nfirst so the bytes reflect unsaved edits (write-behind). 404 hides a\nnon-viewable document, matching `get_one`/`get_pdf`.",
+        "operationId": "get_raw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored .docx bytes",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not viewable by the caller"
+          }
+        }
+      }
+    },
     "/v1/documents/{id}/session/close": {
       "post": {
         "tags": [

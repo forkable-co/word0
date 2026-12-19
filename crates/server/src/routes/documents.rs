@@ -260,6 +260,52 @@ pub async fn get_pdf(
     ))
 }
 
+/// `GET /v1/documents/{id}/raw` — the stored document's raw `.docx` bytes, if the
+/// caller may view it. The SPA uses this to seed the client-side (WASM) engine; it
+/// also doubles as the open-format export (no lock-in). Flushes the live session
+/// first so the bytes reflect unsaved edits (write-behind). 404 hides a
+/// non-viewable document, matching `get_one`/`get_pdf`.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/raw", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "The stored .docx bytes",
+            content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            body = Vec<u8>),
+        (status = 404, description = "Not found, or not viewable by the caller"),
+    ),
+)]
+pub async fn get_raw(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+    // Seed / export at the document's current state (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    let row = sqlx::query("select bytes from documents where id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let bytes: Vec<u8> = row.get("bytes");
+    Ok((
+        [(
+            CONTENT_TYPE,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+        )],
+        bytes,
+    ))
+}
+
 /// A safe ASCII `name.pdf` for the Content-Disposition header (no quotes, control
 /// chars or path separators that could break the header or escape a directory).
 fn pdf_filename(title: &str) -> String {

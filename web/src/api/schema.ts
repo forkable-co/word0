@@ -320,6 +320,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /v1/documents/{id}/raw` — the stored document's raw `.docx` bytes, if the
+         *     caller may view it. The SPA uses this to seed the client-side (WASM) engine; it
+         *     also doubles as the open-format export (no lock-in). Flushes the live session
+         *     first so the bytes reflect unsaved edits (write-behind). 404 hides a
+         *     non-viewable document, matching `get_one`/`get_pdf`.
+         */
+        get: operations["get_raw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}/session/close": {
         parameters: {
             query?: never;
@@ -1231,6 +1254,36 @@ export interface operations {
             };
             /** @description The document could not be rendered */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_raw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Document id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored .docx bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": number[];
+                };
+            };
+            /** @description Not found, or not viewable by the caller */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

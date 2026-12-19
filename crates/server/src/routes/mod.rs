@@ -113,6 +113,7 @@ pub fn router(
         )
         .route("/v1/documents/{id}", get(documents::get_one))
         .route("/v1/documents/{id}/pdf", get(documents::get_pdf))
+        .route("/v1/documents/{id}/raw", get(documents::get_raw))
         .route("/v1/documents/{id}/compare", post(documents::compare))
         .route(
             "/v1/documents/{id}/compare/upload",
