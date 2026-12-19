@@ -18,6 +18,7 @@ mod error;
 mod live;
 mod openapi;
 mod render_cache;
+mod render_pool;
 mod routes;
 
 use anyhow::Context;

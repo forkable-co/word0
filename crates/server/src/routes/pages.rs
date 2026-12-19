@@ -199,9 +199,17 @@ pub async fn page_png(
         // the old out-of-range behaviour. Key the insert on the fingerprint the
         // render was actually taken from (the same locked snapshot), so a
         // concurrent edit can never leave a stale entry.
-        let (rendered_fp, png) = handle
-            .ctx
-            .render_page_png(page, scale)
+        //
+        // Run the ~100 ms raster+encode through the render pool: off the async
+        // workers (via the blocking pool) and bounded in concurrency, so a burst
+        // of misses queues instead of oversubscribing the CPU and starving the
+        // editing path.
+        let ctx = handle.ctx.clone();
+        let (rendered_fp, png) = st
+            .render_pool
+            .run(move || ctx.render_page_png(page, scale))
+            .await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("render pool: {e}")))?
             .map_err(map_cmd_err)?
             .ok_or(AppError::NotFound)?;
         let arc = Arc::new(png);

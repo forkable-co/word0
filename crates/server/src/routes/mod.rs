@@ -35,6 +35,10 @@ pub struct AppState {
     /// all viewers of a document (they share one live session, so one fingerprint
     /// per page), so a page is rendered once and served to everyone.
     pub render_cache: crate::render_cache::RenderCache,
+    /// Bounded executor for page renders: runs them off the async workers and
+    /// caps how many execute at once, so a reflow burst degrades gracefully
+    /// instead of oversubscribing the CPU and starving the editing path.
+    pub render_pool: crate::render_pool::RenderPool,
 }
 
 /// Build the session-manager layer.
@@ -57,6 +61,9 @@ pub fn router(
         pool,
         live,
         render_cache: crate::render_cache::RenderCache::new(RENDER_CACHE_BYTES),
+        render_pool: crate::render_pool::RenderPool::new(
+            crate::render_pool::default_concurrency(),
+        ),
     };
 
     // The built SPA under /app: real files in /app/assets/* are served from disk;
