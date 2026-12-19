@@ -59,6 +59,14 @@ async fn load_viewable(
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
+pub struct PageSize {
+    /// Page width in layout points.
+    pub w: f32,
+    /// Page height in layout points.
+    pub h: f32,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct PageInfo {
     /// Number of laid-out pages (at least 1 for a non-empty document).
     pub count: usize,
@@ -70,6 +78,11 @@ pub struct PageInfo {
     /// the page(s) it reflowed — unchanged pages keep an identical URL and are
     /// served from cache.
     pub keys: Vec<String>,
+    /// Each page's dimensions in layout points (index-aligned). The canvas sizes a
+    /// page's placeholder from these *before* its image loads, so it can render
+    /// only the pages in view and leave the rest as correctly-sized blanks —
+    /// keeping render load independent of document length.
+    pub sizes: Vec<PageSize>,
 }
 
 /// `GET /v1/documents/{id}/pages` — how many pages the document lays out to.
@@ -95,9 +108,16 @@ pub async fn page_info(
     }
     let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
     tx.commit().await?;
-    let keys = handle.ctx.page_keys().map_err(map_cmd_err)?;
+    let descriptors = handle.ctx.page_descriptors().map_err(map_cmd_err)?;
     let version = handle.version.load(Ordering::SeqCst);
-    Ok(axum::Json(PageInfo { count: keys.len(), version, keys }))
+    let count = descriptors.len();
+    let mut keys = Vec::with_capacity(count);
+    let mut sizes = Vec::with_capacity(count);
+    for (key, w, h) in descriptors {
+        keys.push(key);
+        sizes.push(PageSize { w, h });
+    }
+    Ok(axum::Json(PageInfo { count, version, keys, sizes }))
 }
 
 #[derive(Deserialize)]

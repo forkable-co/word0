@@ -1232,7 +1232,8 @@
         "required": [
           "count",
           "version",
-          "keys"
+          "keys",
+          "sizes"
         ],
         "properties": {
           "count": {
@@ -1247,10 +1248,36 @@
             },
             "description": "A content fingerprint per page (index-aligned, `count` entries). The canvas\nkeys each page image URL on its own fingerprint, so an edit refetches only\nthe page(s) it reflowed — unchanged pages keep an identical URL and are\nserved from cache."
           },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageSize"
+            },
+            "description": "Each page's dimensions in layout points (index-aligned). The canvas sizes a\npage's placeholder from these *before* its image loads, so it can render\nonly the pages in view and leave the rest as correctly-sized blanks —\nkeeping render load independent of document length."
+          },
           "version": {
             "type": "integer",
             "format": "int64",
             "description": "The document version these pages were laid out from; the canvas uses it to\ncache-bust the page images."
+          }
+        }
+      },
+      "PageSize": {
+        "type": "object",
+        "required": [
+          "w",
+          "h"
+        ],
+        "properties": {
+          "h": {
+            "type": "number",
+            "format": "float",
+            "description": "Page height in layout points."
+          },
+          "w": {
+            "type": "number",
+            "format": "float",
+            "description": "Page width in layout points."
           }
         }
       },
