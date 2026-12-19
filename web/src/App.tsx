@@ -200,10 +200,10 @@ function Uploader({
   const [busy, setBusy] = useState(false);
   return (
     <label className={`upload ${busy ? "busy" : ""}`}>
-      {busy ? "Uploading…" : "+ Upload .docx"}
+      {busy ? "Uploading…" : "+ Upload document"}
       <input
         type="file"
-        accept=".docx"
+        accept=".docx,.md,.markdown,.txt,.text,.rtf,.odt,.tex,.latex,.html,.htm"
         hidden
         disabled={busy}
         onChange={async (e) => {
@@ -211,7 +211,10 @@ function Uploader({
           if (!file) return;
           setBusy(true);
           try {
-            const created = await api.createDocument(file, file.name.replace(/\.docx$/i, ""));
+            const created = await api.createDocument(
+              file,
+              file.name.replace(/\.[^.]+$/, ""),
+            );
             onCreated(created.id);
           } catch (err) {
             onError(err instanceof ApiError ? err.message : "Upload failed");
@@ -1485,6 +1488,27 @@ function ThemeToggle() {
 // Backstage — the File menu (Info / New / Export / Print / Open)
 // ---------------------------------------------------------------------------
 
+// Formats a document can be downloaded / saved as (PDF is handled separately via
+// the render endpoint). Order matches the "Save a copy as" list.
+const DOWNLOAD_FORMATS: { ext: string; label: string }[] = [
+  { ext: "docx", label: "Word (.docx)" },
+  { ext: "md", label: "Markdown (.md)" },
+  { ext: "txt", label: "Plain text (.txt)" },
+  { ext: "rtf", label: "Rich text (.rtf)" },
+  { ext: "odt", label: "OpenDocument (.odt)" },
+  { ext: "tex", label: "LaTeX (.tex)" },
+];
+
+/** A human label for a stored file-format token. */
+function formatLabel(fmt: string): string {
+  const f = fmt.toLowerCase();
+  return (
+    DOWNLOAD_FORMATS.find((d) => d.ext === f)?.label ??
+    ({ html: "HTML (.html)", htm: "HTML (.html)" } as Record<string, string>)[f] ??
+    fmt.toUpperCase()
+  );
+}
+
 // One comment (or reply) from the engine's `review.comments`.
 type DocComment = {
   id: number;
@@ -1651,6 +1675,10 @@ function Backstage({
   }, [onClose]);
 
   const pdfHref = id && doc ? api.pdfUrl(id, doc.version) : null;
+  // The open document's stored file format + lossiness, from its list entry.
+  const current = id ? docs.find((d) => d.id === id) : undefined;
+  const storedFormat = current?.format ?? "docx";
+  const storedLossy = current?.lossy ?? false;
 
   return (
     <div className="backstage">
@@ -1667,6 +1695,11 @@ function Backstage({
         <button className={pane === "open" ? "on" : ""} onClick={() => setPane("open")}>
           Open
         </button>
+        {id && (
+          <a className="backstage-link" href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>
+            Download
+          </a>
+        )}
         {pdfHref && (
           <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
             Export PDF
@@ -1684,16 +1717,49 @@ function Backstage({
           <div className="backstage-pane">
             <h1>{title}</h1>
             {doc ? (
-              <dl className="info-grid">
-                <dt>Words</dt>
-                <dd>{doc.words}</dd>
-                <dt>Paragraphs</dt>
-                <dd>{doc.paragraphs}</dd>
-                <dt>Version</dt>
-                <dd>{doc.version}</dd>
-                <dt>Tenant</dt>
-                <dd className="mono">{user.tenant_id}</dd>
-              </dl>
+              <>
+                <dl className="info-grid">
+                  <dt>Format</dt>
+                  <dd>{formatLabel(storedFormat)}</dd>
+                  <dt>Words</dt>
+                  <dd>{doc.words}</dd>
+                  <dt>Paragraphs</dt>
+                  <dd>{doc.paragraphs}</dd>
+                  <dt>Version</dt>
+                  <dd>{doc.version}</dd>
+                  <dt>Tenant</dt>
+                  <dd className="mono">{user.tenant_id}</dd>
+                </dl>
+                {storedLossy && (
+                  <p className="muted" role="note">
+                    This is a {formatLabel(storedFormat)} file: saving keeps text and basic
+                    structure only — rich formatting (fonts, colours, page layout) isn't stored in
+                    this format. Download a copy as Word (.docx) to keep everything.
+                  </p>
+                )}
+                {id && (
+                  <div className="backstage-downloads">
+                    <h2>Save a copy as</h2>
+                    <div className="download-formats">
+                      {DOWNLOAD_FORMATS.map((f) => (
+                        <a
+                          key={f.ext}
+                          className="backstage-link"
+                          href={api.downloadUrl(id, f.ext)}
+                          download={`${title}.${f.ext}`}
+                        >
+                          {f.label}
+                        </a>
+                      ))}
+                      {pdfHref && (
+                        <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
+                          PDF (.pdf)
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             ) : (
               <p className="muted">No document open.</p>
             )}
@@ -1702,7 +1768,10 @@ function Backstage({
         {pane === "new" && (
           <div className="backstage-pane">
             <h1>New document</h1>
-            <p className="muted">Upload a Word document (.docx) to start editing.</p>
+            <p className="muted">
+              Upload a document — Word (.docx), Markdown (.md), plain text (.txt), rich text (.rtf),
+              OpenDocument (.odt) or LaTeX (.tex) — to start editing.
+            </p>
             <Uploader onCreated={onUpload} onError={onError} />
           </div>
         )}

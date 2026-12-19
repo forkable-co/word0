@@ -370,6 +370,27 @@ button.link:hover {
 .backstage-link:hover {
   background: rgba(255, 255, 255, 0.15);
 }
+.backstage-downloads {
+  margin-top: 1.5rem;
+}
+.backstage-downloads h2 {
+  font-size: 0.95rem;
+  margin: 0 0 0.6rem;
+}
+.download-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+/* In the light Info pane (not the dark nav), the download links need body colours. */
+.download-formats .backstage-link {
+  color: var(--accent);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.download-formats .backstage-link:hover {
+  background: var(--bg);
+}
 .backstage-nav button.on {
   background: rgba(255, 255, 255, 0.22);
   font-weight: 600;

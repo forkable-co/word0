@@ -369,18 +369,28 @@ export const api = {
     return new Uint8Array(await r.arrayBuffer());
   },
 
-  /** Upload raw .docx bytes; the caller becomes the document's owner. */
+  /** Upload a document; the caller becomes its owner. The file's name is sent so
+   *  the server can detect its format (docx, md, txt, rtf, odt, latex, html). */
   async createDocument(file: File, title?: string): Promise<CreatedDocument> {
     const r = await fetch("/v1/documents", {
       method: "POST",
       credentials: "include",
       headers: {
         "content-type": "application/octet-stream",
+        "x-filename": file.name,
         ...(title ? { "x-title": title } : {}),
       },
       body: await file.arrayBuffer(),
     });
     return parse<CreatedDocument>(r);
+  },
+
+  /** Download the document in a given format (or its stored format when omitted).
+   *  Returns the URL to navigate/anchor to; the browser handles the download. */
+  downloadUrl(id: string, format?: string): string {
+    return format
+      ? `/v1/documents/${id}/download?format=${encodeURIComponent(format)}`
+      : `/v1/documents/${id}/download`;
   },
 
   /** Compare/Combine the document `id` (the original) against another stored
