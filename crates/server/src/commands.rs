@@ -72,20 +72,40 @@ impl DocCtx {
     /// cheap `Arc` clone) and a snapshot of the document the rasterizer reads for
     /// media and page colours; the raster itself runs without the lock, so a
     /// render never blocks a concurrent edit for its full (~100 ms) cost.
-    /// `Ok(None)` if `page` is past the last laid-out page.
-    pub fn render_page_png(&self, page: usize, scale: f32) -> Result<Option<Vec<u8>>, CommandError> {
-        let (lay, doc) = {
+    /// `Ok(None)` if `page` is past the last laid-out page. Returns the page's
+    /// content fingerprint alongside the PNG, taken from the *same* locked
+    /// snapshot as the render, so the fingerprint always matches the bytes — the
+    /// render cache keys an entry on it, so an entry can never be stale.
+    pub fn render_page_png(
+        &self,
+        page: usize,
+        scale: f32,
+    ) -> Result<Option<(String, Vec<u8>)>, CommandError> {
+        let (lay, salt, doc) = {
             let mut session = self.lock()?;
-            (session.layout(), session.doc.clone())
+            (session.layout(), render_inputs_salt(&session.doc), session.doc.clone())
         };
         let Some(p) = lay.pages.get(page) else {
             return Ok(None);
         };
+        let fp = page_fp(salt, p);
         let png = render_page(&doc, p, scale, &RenderOptions::default()).to_png();
         if png.is_empty() {
             return Err(CommandError::Failed("page render produced no image".into()));
         }
-        Ok(Some(png))
+        Ok(Some((fp, png)))
+    }
+
+    /// The content fingerprint of one page, from the cached layout, without
+    /// cloning the document or rendering — cheap enough to compute on every page
+    /// request to look the render cache up before deciding to render. `Ok(None)`
+    /// if `page` is past the last laid-out page.
+    pub fn page_fingerprint(&self, page: usize) -> Result<Option<String>, CommandError> {
+        let (lay, salt) = {
+            let mut session = self.lock()?;
+            (session.layout(), render_inputs_salt(&session.doc))
+        };
+        Ok(lay.pages.get(page).map(|p| page_fp(salt, p)))
     }
 
     /// Per page, its `(content fingerprint, width, height)` — the fingerprint is
@@ -114,11 +134,7 @@ impl DocCtx {
         Ok(lay
             .pages
             .iter()
-            .map(|p| {
-                let mut h = DefaultHasher::new();
-                (salt, page_content_key(p)).hash(&mut h);
-                (format!("{:016x}", h.finish()), p.w, p.h)
-            })
+            .map(|p| (page_fp(salt, p), p.w, p.h))
             .collect())
     }
 
@@ -504,6 +520,16 @@ fn page_content_key(page: &Page) -> u64 {
         }
     }
     h.finish()
+}
+
+/// The page's full content fingerprint as a hex string: the document-wide render
+/// inputs ([`render_inputs_salt`]) folded with the page's laid-out content
+/// ([`page_content_key`]). Stable across renders while the content is unchanged,
+/// so it is both the client's per-page cache-buster and the render cache's key.
+fn page_fp(salt: u64, page: &Page) -> String {
+    let mut h = DefaultHasher::new();
+    (salt, page_content_key(page)).hash(&mut h);
+    format!("{:016x}", h.finish())
 }
 
 /// Fingerprint of the document-wide inputs that change how any page rasterizes
@@ -1093,6 +1119,22 @@ mod tests {
             before[before.len() - 1],
             "an unedited page keeps its key, so the canvas won't refetch it"
         );
+    }
+
+    #[tokio::test]
+    async fn render_png_fingerprint_matches_page_fingerprint() {
+        // The page route looks the render cache up by `page_fingerprint`, then
+        // inserts under the fingerprint `render_page_png` reports. With no
+        // concurrent edit the two must be equal, or every request would miss the
+        // entry it had just stored. Out-of-range pages are a clean `None` (→ 404),
+        // never a panic.
+        let ctx = DocCtx::new(Document::from_text("Hello world.\nSecond paragraph."));
+        let fp = ctx.page_fingerprint(0).expect("fp").expect("page 0 exists");
+        let (rendered_fp, png) = ctx.render_page_png(0, 2.0).expect("render").expect("page 0");
+        assert_eq!(fp, rendered_fp, "lookup and insert fingerprints match");
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']), "output is a PNG");
+        assert!(ctx.page_fingerprint(999).expect("fp").is_none());
+        assert!(ctx.render_page_png(999, 2.0).expect("render").is_none());
     }
 
     #[tokio::test]

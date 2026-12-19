@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use wordcraft_doc::Document;
 use zero_authz::ObjectRef;
@@ -29,6 +30,7 @@ use crate::auth::require_user;
 use crate::authz;
 use crate::error::{AppError, Result};
 use crate::routes::AppState;
+use crate::render_cache::RenderKey;
 use crate::routes::commands::map_cmd_err;
 use crate::routes::live::ensure_handle;
 
@@ -174,25 +176,52 @@ pub async fn page_png(
     let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
     tx.commit().await?;
 
-    // Render from the live session's cached (incremental) layout, not a fresh
-    // layout of the stored bytes. A page index past the end is 404, matching the
-    // old out-of-range behaviour.
-    let png = handle
+    // Look the render cache up by the page's current content fingerprint before
+    // rendering: all viewers of a document share one live session (and so one
+    // fingerprint per page), so a page rendered for anyone is reused here. The
+    // fingerprint is cheap (no doc clone, no raster); only a miss renders.
+    let fp = handle
         .ctx
-        .render_page_png(page, scale)
+        .page_fingerprint(page)
         .map_err(map_cmd_err)?
         .ok_or(AppError::NotFound)?;
+    let scale_bits = scale.to_bits();
+    let bytes = if let Some(hit) = st.render_cache.get(&RenderKey {
+        doc: id,
+        page,
+        fingerprint: fp,
+        scale_bits,
+    }) {
+        hit
+    } else {
+        // Render from the live session's cached (incremental) layout, not a fresh
+        // layout of the stored bytes. A page index past the end is 404, matching
+        // the old out-of-range behaviour. Key the insert on the fingerprint the
+        // render was actually taken from (the same locked snapshot), so a
+        // concurrent edit can never leave a stale entry.
+        let (rendered_fp, png) = handle
+            .ctx
+            .render_page_png(page, scale)
+            .map_err(map_cmd_err)?
+            .ok_or(AppError::NotFound)?;
+        let arc = Arc::new(png);
+        st.render_cache.insert(
+            RenderKey { doc: id, page, fingerprint: rendered_fp, scale_bits },
+            arc.clone(),
+        );
+        arc
+    };
 
     Ok((
         [
             (CONTENT_TYPE, "image/png".to_string()),
-            // Immutable per (version, scale): the canvas cache-busts via `?v=`.
+            // Immutable per fingerprint+scale: the canvas cache-busts via `?v=`.
             (
                 CACHE_CONTROL,
                 "private, max-age=31536000, immutable".to_string(),
             ),
         ],
-        png,
+        bytes.to_vec(),
     ))
 }
 
