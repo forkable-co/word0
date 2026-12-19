@@ -100,7 +100,15 @@ pub fn router(
         .route("/health", get(|| async { "ok" }))
         // `/` redirects to the SPA; its hashed assets come from disk.
         .route("/", get(|| async { Redirect::temporary("/app/") }))
-        .nest_service("/app/assets", ServeDir::new(format!("{web_dist}/assets")))
+        // Serve a precompressed `.br`/`.gz` sibling when the browser accepts it (the
+        // production build writes them, see web/scripts/compress-dist.sh) — the ~60 MB
+        // wasm engine ships to the client as ~10 MB brotli. Falls back to the raw file.
+        .nest_service(
+            "/app/assets",
+            ServeDir::new(format!("{web_dist}/assets"))
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         .route("/v1/auth/signup", post(crate::auth::signup))
         .route("/v1/auth/login", post(crate::auth::login))
         .route("/v1/auth/logout", post(crate::auth::logout))

@@ -19,11 +19,7 @@ echo "generating bindings → $out"
 rm -rf "$out"
 wasm-bindgen "$wasm" --out-dir "$out" --target web
 
-if command -v wasm-opt >/dev/null 2>&1; then
-  echo "optimising with wasm-opt…"
-  wasm-opt -Oz "$out/word0_wasm_bg.wasm" -o "$out/word0_wasm_bg.wasm"
-else
-  echo "wasm-opt not found — skipping size optimisation (install binaryen to shrink the bundle)"
-fi
-
-echo "done: $(du -h "$out/word0_wasm_bg.wasm" | cut -f1) wasm"
+# Size optimisation (strip the debug/name + producers sections) is a separate,
+# opt-in step so `pnpm dev` stays fast; the production `build` script runs it via
+# `optimise-wasm.sh`. Kept out of here deliberately.
+echo "done: $(du -h "$out/word0_wasm_bg.wasm" | cut -f1) wasm (unoptimised; run optimise-wasm.sh for release)"
