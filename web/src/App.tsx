@@ -2388,7 +2388,25 @@ function CanvasEditor({
     const t = setTimeout(() => setRenderVersion(version), 300);
     return () => clearTimeout(t);
   }, [version]);
-  const caretPage = selection?.caret?.page ?? -1;
+  // Client-side (WASM) rendering + caret/selection overlay. When the in-browser
+  // engine is loaded AND reports the document font-covered (`engine.covered`, the
+  // parity gate), the client engine is the single interactive authority: every
+  // on-screen page is drawn from it into a <canvas>, and the caret/selection
+  // overlay is driven by its own geometry — both updating the instant an edit
+  // applies, with no server round-trip and no image swap. When it isn't
+  // ready/covered (engine never loaded, or a font the client can't match — a
+  // CJK/complex-script face, say), every page falls back to the server PNG and the
+  // server's selection state, so nothing ever renders or overlays misaligned.
+  const [localReady, setLocalReady] = useState((engine?.ready && engine?.covered) ?? false);
+  // The engine's own caret/selection geometry, refreshed on every local edit. The
+  // overlay prefers it over the server's `selection` prop: same engine + command
+  // stream, so they agree, but this one has no network latency — the caret moves
+  // with the keystroke. Null before the first local edit (or when the engine isn't
+  // the authority), and then the server's geometry drives, exactly as before.
+  const [localSel, setLocalSel] = useState<SelectionGeom | null>(null);
+  const effSel = localReady && localSel ? localSel : selection;
+
+  const caretPage = effSel?.caret?.page ?? -1;
   // Off-caret pages follow this debounced snapshot of the per-page keys.
   const [deferredKeys, setDeferredKeys] = useState<string[]>(info?.keys ?? []);
   useEffect(() => {
@@ -2396,52 +2414,82 @@ function CanvasEditor({
     return () => clearTimeout(t);
   }, [info?.keys]);
 
-  // Client-side (WASM) rendering of the active page. When the in-browser engine is
-  // loaded, the caret's page is drawn to a <canvas> from it and re-rendered on
-  // every local edit — instant, with no server round-trip and no image swap. Other
-  // pages stay server-rendered images. If the engine never loads, `localReady`
-  // stays false and every page uses the server image (graceful fallback).
-  //
-  // The engine must also report the document font-covered (`engine.covered`): the
-  // parity gate. Only when every font resolves to the same face the server would
-  // pick do the client canvas and the server-drawn caret/selection geometry line
-  // up. A document that uses a font the client can't match (a CJK/complex-script
-  // face, say) stays fully server-rendered rather than render misaligned.
-  const caretCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [localReady, setLocalReady] = useState((engine?.ready && engine?.covered) ?? false);
-
-  const redrawActivePage = useCallback(() => {
-    const cv = caretCanvasRef.current;
-    if (engine && cv && caretPage >= 0) engine.renderInto(cv, caretPage, RENDER_SCALE);
-  }, [engine, caretPage]);
+  // Each on-screen page's client-render <canvas>, keyed by page index. A redraw
+  // re-runs the engine's (incremental) layout + rasteriser for that page; only
+  // pages in view hold a canvas, so a keystroke repaints ~a windowful of pages,
+  // never the whole document.
+  const localCanvases = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const redrawLocalPage = useCallback(
+    (p: number) => {
+      const cv = localCanvases.current.get(p);
+      if (engine && cv) engine.renderInto(cv, p, RENDER_SCALE);
+    },
+    [engine],
+  );
+  const redrawAllLocal = useCallback(() => {
+    if (!engine) return;
+    for (const [p, cv] of localCanvases.current) engine.renderInto(cv, p, RENDER_SCALE);
+  }, [engine]);
+  // Repaint the on-screen pages other than the caret's on a short debounce, so an
+  // edit that reflows following pages coalesces into one burst once typing pauses
+  // and never makes every visible page re-rasterise on each keystroke (which would
+  // compete with the caret page). This is the client-side twin of the server's
+  // deferred off-caret page keys. The caret's own page always paints immediately.
+  const deferredRedraw = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleDeferredRedraw = useCallback(() => {
+    if (deferredRedraw.current != null) clearTimeout(deferredRedraw.current);
+    deferredRedraw.current = setTimeout(() => {
+      deferredRedraw.current = null;
+      redrawAllLocal();
+    }, 150);
+  }, [redrawAllLocal]);
 
   // The engine calls `onApplied` after loading and after every applied edit (from
-  // the canvas or the ribbon); reflect readiness and redraw the active page.
+  // the canvas or the ribbon): refresh readiness, pull the fresh local geometry for
+  // the overlay, repaint the caret's page at once and schedule the rest.
   useEffect(() => {
     if (!engine) return;
-    engine.onApplied = () => {
-      setLocalReady(engine.ready && engine.covered);
-      redrawActivePage();
+    const sync = () => {
+      const ok = engine.ready && engine.covered;
+      setLocalReady(ok);
+      const g = ok ? engine.geometry() : null;
+      setLocalSel(g);
+      const cp = g?.caret?.page ?? -1;
+      if (ok && cp >= 0) redrawLocalPage(cp);
+      scheduleDeferredRedraw();
     };
-    setLocalReady(engine.ready && engine.covered);
+    engine.onApplied = sync;
+    sync();
     return () => {
       engine.onApplied = null;
+      if (deferredRedraw.current != null) clearTimeout(deferredRedraw.current);
     };
-  }, [engine, redrawActivePage]);
+  }, [engine, redrawLocalPage, scheduleDeferredRedraw]);
 
-  // Redraw when the active page or readiness changes (caret moved to a new page,
-  // or the engine finished loading).
+  // New document: drop the previous document's predicted geometry, so the server's
+  // opened-session caret drives until the first local edit re-seeds it.
   useEffect(() => {
-    if (localReady) redrawActivePage();
-  }, [localReady, caretPage, redrawActivePage]);
+    setLocalSel(null);
+  }, [id]);
 
-  // Register the active page's canvas and draw into it as soon as it mounts.
-  const setCaretCanvas = useCallback(
-    (el: HTMLCanvasElement | null) => {
-      caretCanvasRef.current = el;
-      if (el) redrawActivePage();
+  // Repaint on readiness change (engine finished loading); the set of mounted page
+  // canvases may also have shifted as pages scrolled in and out.
+  useEffect(() => {
+    if (localReady) redrawAllLocal();
+  }, [localReady, redrawAllLocal]);
+
+  // Register (or drop) a page's client-render canvas, painting into it on mount so
+  // a page scrolling into view shows at once, not only on the next edit.
+  const setLocalCanvas = useCallback(
+    (p: number, el: HTMLCanvasElement | null) => {
+      if (el) {
+        localCanvases.current.set(p, el);
+        redrawLocalPage(p);
+      } else {
+        localCanvases.current.delete(p);
+      }
     },
-    [redrawActivePage],
+    [redrawLocalPage],
   );
 
   // Viewport virtualization: only pages in (or near) the scroll viewport mount a
@@ -2562,8 +2610,8 @@ function CanvasEditor({
   // off-screen, paging). Scrolls only the canvas container — never the window —
   // and only when the caret is actually outside the viewport (plus a margin), so
   // ordinary editing within view doesn't jump.
-  const caretKey = selection?.caret
-    ? `${selection.caret.page}:${selection.caret.x}:${selection.caret.top}`
+  const caretKey = effSel?.caret
+    ? `${effSel.caret.page}:${effSel.caret.x}:${effSel.caret.top}`
     : null;
   useEffect(() => {
     const canvas = rootRef.current;
@@ -2634,7 +2682,7 @@ function CanvasEditor({
   const enqueue = useCallback(
     (command: string, params: Record<string, unknown> = {}, after?: (s: SessionState) => void) => {
       // Apply to the client engine first so the active page redraws this keystroke
-      // instantly (engine.onApplied → redrawActivePage); the server runs the same
+      // instantly (engine.onApplied repaints the caret page); the server runs the same
       // command for persistence. No-op if the engine isn't loaded (server render).
       engine?.apply(command, params);
       queue.current.push({ command, params, after });
@@ -2648,7 +2696,7 @@ function CanvasEditor({
   // one). Cut also deletes the selection server-side (bumps the version).
   const clipboardCopy = useCallback(
     (cut: boolean) => {
-      if (!selection || selection.collapsed) return;
+      if (!effSel || effSel.collapsed) return;
       enqueue(cut ? "edit.cut" : "edit.copy", {}, (state) => {
         const text = (state.result as { text?: string } | undefined)?.text;
         if (text && navigator.clipboard?.writeText) {
@@ -2658,7 +2706,7 @@ function CanvasEditor({
         }
       });
     },
-    [selection, enqueue, onError],
+    [effSel, enqueue, onError],
   );
 
   // Paste: read the OS clipboard (the keydown is the user gesture) and insert it
@@ -2870,7 +2918,7 @@ function CanvasEditor({
     e.preventDefault();
     // Keep an existing selection (so Cut/Copy act on it); otherwise place the
     // caret where the user right-clicked (so Paste lands there).
-    if (selection?.collapsed !== false)
+    if (effSel?.collapsed !== false)
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
     setMenu({ x: e.clientX, y: e.clientY });
     rootRef.current?.focus();
@@ -2992,8 +3040,8 @@ function CanvasEditor({
 
   if (!info) return <div className="center muted">Rendering…</div>;
 
-  const caret = selection?.caret ?? null;
-  const rects = selection?.rects ?? [];
+  const caret = effSel?.caret ?? null;
+  const rects = effSel?.rects ?? [];
   const selectedObject = objects.find((o) => objectKey(o) === selectedKey) ?? null;
   // What the selection box draws: the object's geometry, overridden live by an
   // in-progress drag's preview.
@@ -3041,15 +3089,15 @@ function CanvasEditor({
           objectBox={displayBox && displayBox.page === i ? displayBox : null}
           onObjectPointerDown={startObjectDrag}
           onMeasure={i === 0 ? setPageWidthPt : undefined}
-          localRender={localReady && i === caretPage}
-          localCanvasRef={localReady && i === caretPage ? setCaretCanvas : undefined}
+          localRender={localReady && (activePages.has(i) || i === caretPage)}
+          localCanvasRef={setLocalCanvas}
         />
       ))}
       {menu && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          hasSelection={selection?.collapsed === false}
+          hasSelection={effSel?.collapsed === false}
           onClose={() => setMenu(null)}
           onCut={() => clipboardCopy(true)}
           onCopy={() => clipboardCopy(false)}
@@ -3236,10 +3284,12 @@ function PagePaper({
   onObjectPointerDown: (e: React.PointerEvent, mode: "move" | "resize" | "rotate", handle: ResizeHandle | null) => void;
   onMeasure?: (widthPt: number) => void;
   /** When true, this page is drawn from the client engine into a <canvas> instead
-   *  of fetching the server image (the active page under client-side rendering). */
+   *  of fetching the server image (every on-screen page under client-side
+   *  rendering). */
   localRender?: boolean;
-  /** Receives the <canvas> element so the parent can draw into it. */
-  localCanvasRef?: (el: HTMLCanvasElement | null) => void;
+  /** Receives this page's <canvas> element (with its page index) so the parent can
+   *  register it and draw into it. */
+  localCanvasRef?: (page: number, el: HTMLCanvasElement | null) => void;
 }) {
   // Double-buffer the page raster: `shownSrc` is the last fully-decoded image,
   // kept on screen while the new image loads underneath it, so an edit never
@@ -3262,10 +3312,10 @@ function PagePaper({
   // page's width once (the ruler needs it; the image path gets it from onLoad).
   const canvasRef = useCallback(
     (el: HTMLCanvasElement | null) => {
-      localCanvasRef?.(el);
+      localCanvasRef?.(page, el);
       if (el) onMeasure?.(widthPt);
     },
-    [localCanvasRef, onMeasure, widthPt],
+    [localCanvasRef, onMeasure, widthPt, page],
   );
 
   return (

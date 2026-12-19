@@ -124,6 +124,47 @@ impl Editor {
         })
     }
 
+    /// The caret + selection geometry for the live session, in layout points — the
+    /// SAME shape and space as the server's `geometry()` (`{anchor, focus, collapsed,
+    /// caret, rects}`), as a JSON string. This lets the SPA draw the caret/selection
+    /// overlay from the local engine the instant an edit applies, with no server
+    /// round-trip; the server's own geometry reconciles it later (identical engine +
+    /// command stream, so they agree). Mirrors `commands.rs::geometry` byte-for-byte.
+    pub fn geometry(&mut self) -> String {
+        let lay = self.session.layout();
+        let sel = self.session.sel.clone();
+
+        let caret = lay.caret(&sel.focus).map(|c| {
+            serde_json::json!({ "page": c.page, "x": c.x, "top": c.top, "height": c.height, "width": c.width })
+        });
+
+        let rects: Vec<Value> = if sel.is_collapsed() {
+            Vec::new()
+        } else {
+            let (a, b) = sel.ordered();
+            let hint = caret
+                .as_ref()
+                .and_then(|c| c["page"].as_u64())
+                .map(|p| p as usize)
+                .unwrap_or(0);
+            lay.selection_rects(&self.session.doc, &a, &b, hint)
+                .into_iter()
+                .map(|(page, r)| {
+                    serde_json::json!({ "page": page, "x": r.x, "y": r.y, "w": r.w, "h": r.h })
+                })
+                .collect()
+        };
+
+        serde_json::json!({
+            "anchor": serde_json::to_value(&sel.anchor).unwrap_or(Value::Null),
+            "focus": serde_json::to_value(&sel.focus).unwrap_or(Value::Null),
+            "collapsed": sel.is_collapsed(),
+            "caret": caret,
+            "rects": rects,
+        })
+        .to_string()
+    }
+
     /// Rasterise one page locally to straight RGBA. `None` if the page is out of
     /// range. Reuses the incremental layout, so only an edited paragraph re-shapes.
     #[wasm_bindgen(js_name = renderPage)]

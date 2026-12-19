@@ -8,6 +8,7 @@
 
 import init, { Editor, type PageImage } from "./wasm/word0_wasm.js";
 import wasmUrl from "./wasm/word0_wasm_bg.wasm?url";
+import type { SelectionGeom } from "./api";
 
 let ready: Promise<void> | null = null;
 
@@ -124,6 +125,21 @@ export class ClientEngine {
 
   pageCount(): number {
     return this.editor?.pageCount() ?? 0;
+  }
+
+  /** The caret + selection geometry from the local engine, in layout points — the
+   *  same shape and space as the server's `geometry()`. Lets the canvas draw the
+   *  caret/selection overlay the instant an edit applies, with no server round-trip
+   *  (the client engine is the single interactive authority; the server reconciles
+   *  via persistence). Returns null if the engine is unavailable or the geometry
+   *  can't be read, so callers fall back to the server's selection state. */
+  geometry(): SelectionGeom | null {
+    if (!this.editor) return null;
+    try {
+      return JSON.parse(this.editor.geometry()) as SelectionGeom;
+    } catch {
+      return null;
+    }
   }
 
   /** Invalidate without freeing wasm (e.g. on id change before the next load). */
