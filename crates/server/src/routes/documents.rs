@@ -139,7 +139,7 @@ pub async fn list(
     let user = require_user(&session).await?;
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let rows = sqlx::query(
         "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
          from documents order by created_at desc",
@@ -178,7 +178,7 @@ pub async fn get_one(
     let user = require_user(&session).await?;
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -220,7 +220,7 @@ pub async fn get_pdf(
     let user = require_user(&session).await?;
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -374,7 +374,7 @@ pub async fn compare(
     // the CPU-bound compare, which touches no DB.
     let (orig_title, orig_bytes, rev_bytes) = {
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-        let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+        let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
         for did in [id, req.revised_id] {
             let obj = ObjectRef::new(authz::DOCUMENT, did);
             if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
@@ -435,7 +435,7 @@ pub async fn compare_upload(
 
     let (orig_title, orig_bytes) = {
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-        let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+        let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
         let obj = ObjectRef::new(authz::DOCUMENT, id);
         if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
             return Err(AppError::NotFound);
@@ -588,6 +588,9 @@ pub async fn add_grant(
     )
     .await?;
     tx.commit().await?;
+    // The grant set changed, so any cached permission engine for this tenant is
+    // stale — drop it so the new share takes effect on the next check.
+    st.authz.invalidate(user.tenant_id);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -614,6 +617,8 @@ pub async fn remove_grant(
     require_manage(&mut tx, &user, id).await?;
     authz::revoke_user(&mut tx, authz::DOCUMENT, id, &req.relation, req.user_id).await?;
     tx.commit().await?;
+    // The grant set changed, so drop any cached permission engine for this tenant.
+    st.authz.invalidate(user.tenant_id);
     Ok(Json(json!({ "ok": true })))
 }
 

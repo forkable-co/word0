@@ -130,7 +130,7 @@ pub async fn run_command(
 
     // Authorize: `view` to run anything (404 hides non-viewable docs), `edit` for
     // a writing command.
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);

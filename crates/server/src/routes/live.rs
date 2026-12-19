@@ -101,7 +101,7 @@ pub async fn open(
 ) -> Result<Json<Value>> {
     let user = require_user(&session).await?;
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -152,14 +152,52 @@ pub async fn run(
 ) -> Result<Json<Value>> {
     let user = require_user(&session).await?;
     let reg = registry();
+    // Marked `writes` only means the command *may* change the document; whether it
+    // actually did is decided by comparing the engine revision across the dispatch
+    // (`engine.execute` carries caret moves and real edits alike). An unknown
+    // command is rejected before any session or DB work.
     let writes = reg
         .get(&req.command)
         .map(|c| c.meta().writes)
         .ok_or(AppError::BadRequest("unknown command"))?;
-
-    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
+
+    // Fast path: an already-open session whose tenant permissions are cached runs
+    // entirely in memory — no tenant transaction, no grant reload. This is the
+    // per-keystroke path (caret moves, selection, and the common case of typing).
+    // A tenant transaction is opened lazily, below, only if the command actually
+    // mutated the document and so must be persisted — so a caret move or a read
+    // never touches Postgres.
+    if let (Some(handle), Some(engine)) =
+        (st.live.get((user.tenant_id, id)), st.authz.get(user.tenant_id))
+    {
+        if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+            return Err(AppError::NotFound);
+        }
+        let can_edit = engine.check(user.tenant_id, user.user_id, authz::EDIT, &obj);
+        if writes && !can_edit {
+            return Err(AppError::Forbidden);
+        }
+        let rev_before = handle.ctx.doc_rev().map_err(map_cmd_err)?;
+        let result = reg
+            .dispatch(handle.ctx.as_ref(), &req.command, req.params, can_edit)
+            .await
+            .map_err(map_cmd_err)?;
+        let mutated = writes && handle.ctx.doc_rev().map_err(map_cmd_err)? != rev_before;
+        if mutated {
+            let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+            persist_write(&st, &mut tx, (user.tenant_id, id), &handle, req.expected_version)
+                .await?;
+            tx.commit().await?;
+        }
+        return state(&handle, Some(result));
+    }
+
+    // Slow path: the session isn't open yet, or the tenant's permissions aren't
+    // cached (first use, or the TTL lapsed). Open a tenant transaction, load+cache
+    // the engine, and ensure the session (which reads the stored document).
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
     }
@@ -169,60 +207,64 @@ pub async fn run(
     }
 
     let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
-
-    // The engine's document revision before the command: comparing it afterwards
-    // tells a command that actually changed the document from one that didn't.
-    // `engine.execute` is marked `writes` because it *can* write, but most calls
-    // through it are pure caret/selection moves; persisting (and bumping the
-    // version) on those made every click re-serialize the whole .docx and forced
-    // the client to re-render every page. Only a real change persists now.
     let rev_before = handle.ctx.doc_rev().map_err(map_cmd_err)?;
-
-    // Run against the persistent session: the caret/selection it left after the
-    // last call are still in place, so edits compound.
     let result = reg
         .dispatch(handle.ctx.as_ref(), &req.command, req.params, can_edit)
         .await
         .map_err(map_cmd_err)?;
-
     let mutated = writes && handle.ctx.doc_rev().map_err(map_cmd_err)? != rev_before;
 
     if mutated {
-        let base = handle.version.load(Ordering::SeqCst);
-        if req.expected_version.is_some_and(|ev| ev != base) {
-            // Another writer moved the stored version; the live doc is now ahead of
-            // a document it no longer matches. Drop it so the next open reloads.
-            st.live.remove((user.tenant_id, id));
-            return Err(AppError::Conflict(
-                "document was modified by another write; reopen the session",
-            ));
-        }
-        let (_, _, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
-        let out = handle.ctx.serialize_docx().map_err(map_cmd_err)?;
-        let new_version: Option<i64> = sqlx::query_scalar(
-            "update documents set bytes = $1, byte_len = $2, word_count = $3, \
-             version = version + 1, updated_at = now() where id = $4 and version = $5 \
-             returning version",
-        )
-        .bind(&out)
-        .bind(out.len() as i32)
-        .bind(words as i32)
-        .bind(id)
-        .bind(base)
-        .fetch_optional(&mut *tx)
-        .await?;
-        match new_version {
-            Some(v) => handle.version.store(v, Ordering::SeqCst),
-            None => {
-                st.live.remove((user.tenant_id, id));
-                return Err(AppError::Conflict(
-                    "document was modified by another write; reopen the session",
-                ));
-            }
-        }
+        persist_write(&st, &mut tx, (user.tenant_id, id), &handle, req.expected_version).await?;
     }
     tx.commit().await?;
     state(&handle, Some(result))
+}
+
+/// Persist the live document to Postgres under the optimistic-concurrency guard,
+/// bumping its version. On a version mismatch (another writer moved the stored
+/// document) the live session is dropped and a `Conflict` returned, so the next
+/// open reloads a consistent document.
+async fn persist_write(
+    st: &AppState,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: crate::live::Key,
+    handle: &Handle,
+    expected_version: Option<i64>,
+) -> Result<()> {
+    let base = handle.version.load(Ordering::SeqCst);
+    if expected_version.is_some_and(|ev| ev != base) {
+        st.live.remove(key);
+        return Err(AppError::Conflict(
+            "document was modified by another write; reopen the session",
+        ));
+    }
+    let (_, _, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
+    let out = handle.ctx.serialize_docx().map_err(map_cmd_err)?;
+    let new_version: Option<i64> = sqlx::query_scalar(
+        "update documents set bytes = $1, byte_len = $2, word_count = $3, \
+         version = version + 1, updated_at = now() where id = $4 and version = $5 \
+         returning version",
+    )
+    .bind(&out)
+    .bind(out.len() as i32)
+    .bind(words as i32)
+    .bind(key.1)
+    .bind(base)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match new_version {
+        Some(v) => {
+            handle.version.store(v, Ordering::SeqCst);
+            Ok(())
+        }
+        None => {
+            st.live.remove(key);
+            Err(AppError::Conflict(
+                "document was modified by another write; reopen the session",
+            ))
+        }
+    }
 }
 
 /// `POST /v1/documents/{id}/session/close` — drop the live session (its last
