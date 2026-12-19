@@ -105,9 +105,11 @@ pub struct PageQuery {
     /// Device pixels per layout point. Clamped to a sane range; defaults to 1.5.
     #[serde(default)]
     scale: Option<f32>,
-    /// Cache-busting version marker; read by the browser, ignored by the server.
+    /// Cache-busting marker (the page's content fingerprint); changes the URL so
+    /// the browser refetches, but is read only by the cache — ignored by the
+    /// server. A string, since it carries the hex fingerprint, not the version.
     #[serde(default, rename = "v")]
-    _v: Option<i64>,
+    _v: Option<String>,
 }
 
 /// Lower/upper bounds on render scale, so a crafted query can't ask for a
@@ -302,6 +304,18 @@ mod tests {
             "output is a PNG"
         );
         assert!(png.len() > 1000, "a rendered page is a non-trivial image");
+    }
+
+    #[test]
+    fn page_png_accepts_a_hex_fingerprint_as_the_cache_buster() {
+        // Regression: the canvas cache-busts each page image with that page's hex
+        // content fingerprint (?v=1a2b…), not the numeric version. If `v` is typed
+        // as an integer the Query extractor rejects every page request with 400,
+        // and the canvas shows only broken images (alt text) instead of pages.
+        use axum::extract::Query;
+        let uri: axum::http::Uri = "/p?v=1a2b3c4d5e6f7a8b&scale=2".parse().unwrap();
+        let q: Query<PageQuery> = Query::try_from_uri(&uri).expect("a hex `v` must parse");
+        assert_eq!(q.0.scale, Some(2.0), "scale still parses alongside a string v");
     }
 
     #[test]
