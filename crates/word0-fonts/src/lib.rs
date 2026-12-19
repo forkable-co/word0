@@ -18,10 +18,20 @@
 //! metrics on both sides, overlays aligned. The faces are the metric twins the resolver already
 //! prefers, so registering them changes *which* substitute is chosen, not the resolution rules.
 //!
-//! The fonts are Red Hat's Liberation family (SIL OFL 1.1; see `fonts/LICENSE`): Liberation Sans /
-//! Serif / Mono are the de-facto open metric twins of Arial / Times New Roman / Courier New, and
-//! serve as the consistent — if not metric-identical — substitute for Calibri / Cambria until the
-//! closer twins (Carlito / Caladea) are added to the bundle.
+//! The bundle covers all five of WordCraft's core metric fonts
+//! ([`wordcraft_fonts::word::CORE_METRIC_FONTS`]) with true open metric twins (all SIL OFL 1.1;
+//! licences in `fonts/OFL-*.txt`), shipped unmodified:
+//!   - **Carlito** ↔ Calibri (Google; `fonts/OFL-Carlito.txt`)
+//!   - **Caladea** ↔ Cambria (Huerta Tipográfica; `fonts/OFL-Caladea.txt`)
+//!   - **Liberation Sans / Serif / Mono** ↔ Arial / Times New Roman / Courier New
+//!     (Red Hat; `fonts/OFL-Liberation.txt`)
+//!
+//! These are the faces WordCraft's resolver already prefers for those families (`metric_twins` /
+//! the front of its substitute lists), so registering them changes *which* substitute is chosen,
+//! not the resolution rules — and, being metric-compatible, they also keep Word's line breaks.
+//! Fonts for other scripts (CJK, Arabic, Thai, symbol fonts) are deliberately out of scope: they
+//! are a size/coverage axis, not metric substitution, and a document needing them is routed to
+//! server-side rendering by the client gate instead.
 
 #![forbid(unsafe_code)]
 
@@ -32,6 +42,14 @@ use wordcraft_fonts::FontDb;
 /// The bundled faces, in (family-grouping) order. Each is a complete TTF; `FontDb::add_font`
 /// enumerates its faces and skips any family+style already present, so repeated calls are cheap.
 const BUNDLED: &[&[u8]] = &[
+    include_bytes!("../fonts/Carlito-Regular.ttf"),
+    include_bytes!("../fonts/Carlito-Bold.ttf"),
+    include_bytes!("../fonts/Carlito-Italic.ttf"),
+    include_bytes!("../fonts/Carlito-BoldItalic.ttf"),
+    include_bytes!("../fonts/Caladea-Regular.ttf"),
+    include_bytes!("../fonts/Caladea-Bold.ttf"),
+    include_bytes!("../fonts/Caladea-Italic.ttf"),
+    include_bytes!("../fonts/Caladea-BoldItalic.ttf"),
     include_bytes!("../fonts/LiberationSans-Regular.ttf"),
     include_bytes!("../fonts/LiberationSans-Bold.ttf"),
     include_bytes!("../fonts/LiberationSans-Italic.ttf"),
@@ -46,10 +64,26 @@ const BUNDLED: &[&[u8]] = &[
     include_bytes!("../fonts/LiberationMono-BoldItalic.ttf"),
 ];
 
-/// The typographic families this crate guarantees on both the server and the client. A document
-/// whose every run resolves to one of these (or to a face WordCraft bundles itself) renders
-/// identically on both sides; the client gate uses this to decide when local rendering is safe.
-pub const PARITY_FAMILIES: &[&str] = &["Liberation Sans", "Liberation Serif", "Liberation Mono"];
+/// The typographic families that resolve to identical bytes on both the server and the client, so
+/// a run drawn in one of them lines up on both. It is this crate's bundled twins **plus**
+/// WordCraft's own compiled-in families (Inter — the preferred Aptos substitute — and JetBrains
+/// Mono), which are byte-identical in both builds. The client gate uses this to decide when local
+/// rendering is safe.
+///
+/// Deliberately excludes WordCraft's last-resort fallback (Source Sans 3 / Source Serif 4,
+/// [`wordcraft_fonts::FALLBACK_FAMILY`]): a run reaches those when *nothing* in its substitute
+/// list was available on the client, and there the server — with its system fonts — may pick a
+/// different, earlier face. Leaving them out makes such a document fail the gate and render
+/// server-side, where it can't misalign.
+pub const PARITY_FAMILIES: &[&str] = &[
+    "Carlito",
+    "Caladea",
+    "Liberation Sans",
+    "Liberation Serif",
+    "Liberation Mono",
+    "Inter",
+    "JetBrains Mono",
+];
 
 static REGISTERED: Once = Once::new();
 
