@@ -22,11 +22,19 @@ use tower_sessions::{MemoryStore, SessionManagerLayer};
 
 const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 
+/// Byte cap for the rendered-page cache. ~256 MiB holds a few thousand page
+/// PNGs; FIFO eviction past it only costs a re-render.
+const RENDER_CACHE_BYTES: usize = 256 * 1024 * 1024;
+
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
     /// Live, per-document editing sessions (caret/selection persist across calls).
     pub live: crate::live::LiveStore,
+    /// Cache of rendered page PNGs, keyed by content fingerprint; shared across
+    /// all viewers of a document (they share one live session, so one fingerprint
+    /// per page), so a page is rendered once and served to everyone.
+    pub render_cache: crate::render_cache::RenderCache,
 }
 
 /// Build the session-manager layer.
@@ -45,7 +53,11 @@ pub fn router(
     sessions: SessionManagerLayer<MemoryStore>,
     web_dist: &str,
 ) -> Router {
-    let state = AppState { pool, live };
+    let state = AppState {
+        pool,
+        live,
+        render_cache: crate::render_cache::RenderCache::new(RENDER_CACHE_BYTES),
+    };
 
     // The built SPA under /app: real files in /app/assets/* are served from disk;
     // any other /app path (the SPA's own client-side routes) serves index.html
