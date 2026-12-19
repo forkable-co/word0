@@ -285,6 +285,7 @@ export function Ribbon({
   paragraph,
   styles,
   fonts,
+  renderableFonts,
   cmdMeta,
   disabledCommands,
   busy,
@@ -307,6 +308,9 @@ export function Ribbon({
   styles?: StyleInfo[];
   /** Available font families from the engine catalog, for the font box. */
   fonts?: string[];
+  /** The subset of `fonts` that render identically in the client engine, shown first
+   *  in the font box so a WYSIWYG-live font is one click away. */
+  renderableFonts?: string[];
   /** Engine command catalog (labels/shortcuts) keyed by id. */
   cmdMeta: Map<string, EngineCommand>;
   /** Ids the engine reports disabled right now, for live grey-out. */
@@ -355,6 +359,7 @@ export function Ribbon({
           paragraph={paragraph}
           styles={styles}
           fonts={fonts}
+          renderableFonts={renderableFonts}
           busy={busy}
           enrich={enrich}
           onCommand={onCommand}
@@ -672,6 +677,7 @@ function FormatBar({
   paragraph,
   styles,
   fonts,
+  renderableFonts,
   busy,
   enrich,
   onCommand,
@@ -683,6 +689,7 @@ function FormatBar({
   paragraph?: ParagraphState | null;
   styles?: StyleInfo[];
   fonts?: string[];
+  renderableFonts?: string[];
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
@@ -699,7 +706,12 @@ function FormatBar({
   const fontBase = fonts && fonts.length ? fonts : FB_FONTS;
   const fontFamilies = font && !fontBase.includes(font) ? [font, ...fontBase] : fontBase;
   const fontRecents = getRecentFonts().filter((r) => fontFamilies.includes(r));
-  const fontRest = fontFamilies.filter((n) => !fontRecents.includes(n));
+  // After recents, the fonts that render live (identically) in the editor come first,
+  // then the rest — so a WYSIWYG-live font is near the top, not buried in the system list.
+  const renderableSet = new Set(renderableFonts ?? []);
+  const afterRecents = fontFamilies.filter((n) => !fontRecents.includes(n));
+  const fontRenderable = afterRecents.filter((n) => renderableSet.has(n));
+  const fontRest = afterRecents.filter((n) => !renderableSet.has(n));
   const applyFont = (name: string) => {
     if (!name) return;
     addRecentFont(name);
@@ -802,7 +814,16 @@ function FormatBar({
                   ))}
                 </optgroup>
               )}
-              <optgroup label="All fonts">
+              {fontRenderable.length > 0 && (
+                <optgroup label="Renders live">
+                  {fontRenderable.map((n) => (
+                    <option key={`live-${n}`} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={fontRenderable.length > 0 ? "Other fonts" : "All fonts"}>
                 {fontRest.map((n) => (
                   <option key={n} value={n}>
                     {n}

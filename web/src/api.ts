@@ -238,9 +238,17 @@ export type SessionState = {
   /** Ids of commands the engine reports disabled in the current state (the
    *  disabled subset), so the ribbon can grey them out live. */
   commandsDisabled?: string[];
+  /** The fonts the server draws in a substitute (its `missing_fonts`), each with the
+   *  family shown. The client compares this with its own bundle-only substitutions to
+   *  decide the parity gate: client-side rendering is safe only when the two match. */
+  fontSubst?: FontSubst[];
   /** The command's own return value, present on `run`. */
   result?: unknown;
 };
+
+/** One font the engine draws in a substitute: the requested name and the families it
+ *  is shown in (the primary substitute first, then fallback faces for missing chars). */
+export type FontSubst = { font: string; shownAs: string[] };
 
 /** One entry of the WordCraft engine's command catalog (`engine.commands`).
  *  `location` is a `Tab › Group › …` path (e.g. `"Home › Font"`) that the
@@ -577,13 +585,17 @@ export const api = {
     };
   },
 
-  /** The available font families, for the Font dialog and font picker. A
-   *  non-writing read (`document.fonts`), so it needs no edit and bumps no
-   *  version — unlike routing `font.list` through the write-gated engine bridge. */
-  async fontCatalog(id: string): Promise<string[]> {
+  /** The available font families for the Font dialog and font picker, plus the subset
+   *  that render identically in the client's bundle-only engine (`renderable`), so the
+   *  picker can surface those first. A non-writing read (`document.fonts`), so it needs
+   *  no edit and bumps no version — unlike routing `font.list` through the write-gated
+   *  engine bridge. */
+  async fontCatalog(id: string): Promise<{ families: string[]; renderable: string[] }> {
     const res = await api.runSession(id, "document.fonts");
-    const families = (res.result as { families?: unknown } | undefined)?.families;
-    return Array.isArray(families) ? (families.filter((f) => typeof f === "string") as string[]) : [];
+    const result = res.result as { families?: unknown; renderable?: unknown } | undefined;
+    const strs = (v: unknown): string[] =>
+      Array.isArray(v) ? (v.filter((f) => typeof f === "string") as string[]) : [];
+    return { families: strs(result?.families), renderable: strs(result?.renderable) };
   },
 
   /** Drop the live session (its last write is already persisted). Idempotent. */

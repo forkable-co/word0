@@ -8,7 +8,7 @@
 
 import init, { Editor, type PageImage } from "./wasm/word0_wasm.js";
 import wasmUrl from "./wasm/word0_wasm_bg.wasm?url";
-import type { SelectionGeom } from "./api";
+import type { SelectionGeom, FontSubst } from "./api";
 
 let ready: Promise<void> | null = null;
 
@@ -61,8 +61,17 @@ export class ClientEngine {
   ready = false;
   /** Whether the loaded document is safe to render client-side: every font it uses
    *  resolves to the same face the server would pick (font-parity gate). When false,
-   *  callers keep the server-rendered page images so nothing ever looks misaligned. */
+   *  callers keep the server-rendered page images so nothing ever looks misaligned.
+   *
+   *  This is NOT decided by the client alone — it can't be: only the server knows which
+   *  faces its host actually has. It is set by [`setServerSubst`] (and refreshed on each
+   *  edit) by comparing the client's own bundle-only substitutions with the server's.
+   *  False until the first server substitution set arrives, so a document server-renders
+   *  until parity is confirmed. */
   covered = false;
+  /** The server's last-known font-substitution set, normalised for comparison. Null
+   *  until the first session state carries one. */
+  private serverSubst: string | null = null;
   /** Set by the canvas: called after each applied edit so it can redraw. */
   onApplied: (() => void) | null = null;
 
@@ -85,12 +94,8 @@ export class ClientEngine {
       this.covered = false;
       return false;
     }
-    try {
-      this.covered = this.editor.fontsCovered();
-    } catch {
-      this.covered = false;
-    }
     this.ready = true;
+    this.recomputeCovered();
     this.onApplied?.();
     return true;
   }
@@ -105,6 +110,11 @@ export class ClientEngine {
     } catch {
       return false;
     }
+    // An edit can change which fonts are substituted (e.g. the user picks a new font).
+    // Re-decide parity against the last-known server set: a font the client now
+    // substitutes that the server didn't flips the doc to server-render at once, before
+    // the server's own response arrives.
+    this.recomputeCovered();
     this.onApplied?.();
     return true;
   }
@@ -125,6 +135,35 @@ export class ClientEngine {
 
   pageCount(): number {
     return this.editor?.pageCount() ?? 0;
+  }
+
+  /** The fonts this document asks for that the CLIENT (bundle-only) draws in a
+   *  substitute, each with the family shown — the same shape the server reports in
+   *  `fontSubst`. Empty if the engine is unavailable. */
+  missingFonts(): FontSubst[] {
+    if (!this.editor) return [];
+    try {
+      return JSON.parse(this.editor.missingFonts()) as FontSubst[];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Record the server's font-substitution set (session state `fontSubst`) and
+   *  re-decide the parity gate against it. Call whenever a fresh session state
+   *  arrives; pass undefined if the server didn't report one (keeps server-render). */
+  setServerSubst(subst: FontSubst[] | undefined): void {
+    this.serverSubst = subst === undefined ? null : normalizeSubst(subst);
+    this.recomputeCovered();
+  }
+
+  /** `covered` = the engine is ready AND the client's substitutions exactly match the
+   *  server's. Equal lists mean every font resolves to the same face on both sides;
+   *  any difference (a system face the server has and the client lacks) means the two
+   *  would diverge, so the document stays server-rendered. */
+  private recomputeCovered(): void {
+    this.covered =
+      this.ready && this.serverSubst !== null && normalizeSubst(this.missingFonts()) === this.serverSubst;
   }
 
   /** The caret + selection geometry from the local engine, in layout points — the
@@ -149,5 +188,19 @@ export class ClientEngine {
     this.editor = null;
     this.ready = false;
     this.covered = false;
+    this.serverSubst = null;
   }
+}
+
+/** Canonical string form of a substitution set, for order- and case-independent
+ *  equality: each font keyed by its name and primary substitute face, lower-cased,
+ *  sorted. The primary face (`shownAs[0]`) is what decides the visible letterforms;
+ *  fallback faces for the odd missing glyph are ignored so a rare symbol doesn't force
+ *  the whole document to server-render. */
+function normalizeSubst(subst: FontSubst[]): string {
+  const pairs = subst.map(
+    (s) => [s.font.trim().toLowerCase(), (s.shownAs[0] ?? "").trim().toLowerCase()] as const,
+  );
+  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  return JSON.stringify(pairs);
 }

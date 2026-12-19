@@ -35,9 +35,20 @@ use zero_command::{Command, CommandError, CommandMeta, Registry, Risk};
 /// most this interval, which is imperceptible for a toolbar.
 const DISABLED_THROTTLE: Duration = Duration::from_millis(250);
 
+/// How long a computed font-substitution set (for the client-render parity gate) is reused before
+/// recomputing. Like `commands_disabled`, it walks the laid-out pages, so recomputing it on every
+/// keystroke would put that cost on the hot path; it only changes when a font edit lands, which a
+/// short throttle surfaces within an imperceptible lag.
+const SUBST_THROTTLE: Duration = Duration::from_millis(250);
+
 struct DisabledCache {
     at: Instant,
     list: Vec<String>,
+}
+
+struct SubstCache {
+    at: Instant,
+    value: Value,
 }
 
 /// What a document command runs against: a headless engine session for one request.
@@ -46,6 +57,8 @@ pub struct DocCtx {
     /// Throttled cache of the last `commands_disabled` result (see
     /// `DISABLED_THROTTLE`).
     disabled_cache: Mutex<Option<DisabledCache>>,
+    /// Throttled cache of the last font-substitution set (see `SUBST_THROTTLE`).
+    subst_cache: Mutex<Option<SubstCache>>,
     /// The file format this document is stored as (`docx`, `md`, `rtf`, …).
     /// Write-behind serialises back to it; see `crate::doc_format`.
     format: String,
@@ -63,6 +76,7 @@ impl DocCtx {
         Self {
             session: Mutex::new(Session::new(doc)),
             disabled_cache: Mutex::new(None),
+            subst_cache: Mutex::new(None),
             format: crate::doc_format::normalize(format),
         }
     }
@@ -466,6 +480,44 @@ impl DocCtx {
         Ok(list)
     }
 
+    /// The fonts this document's text asks for that **the server** draws in a substitute, each with
+    /// the family it is shown in — the server's own `missing_fonts`, as a JSON array
+    /// `[{font, shownAs}]` (throttled; see `SUBST_THROTTLE`).
+    ///
+    /// This is the parity signal for client-side rendering. The client computes the *same* list over
+    /// its bundle-only font set and compares: a font the client substitutes that the server does not
+    /// (or substitutes to a different face) means the two would draw it differently, so the client
+    /// must fall back to the server-rendered page. Because the server has every system font and the
+    /// client only the bundled twins, the server's list is a subset of the client's; they are equal
+    /// exactly when every font resolves to the same face on both sides.
+    pub fn missing_fonts(&self) -> Result<Value, CommandError> {
+        {
+            let cache = self.subst_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(c) = cache.as_ref() {
+                if c.at.elapsed() < SUBST_THROTTLE {
+                    return Ok(c.value.clone());
+                }
+            }
+        }
+        let value = {
+            let mut session = self.lock()?;
+            let layout = session.layout();
+            let missing = wordcraft_engine::cmd::font::missing_fonts(&session.doc, &layout);
+            Value::Array(
+                missing
+                    .into_iter()
+                    .map(|m| json!({ "font": m.font, "shownAs": m.shown_as }))
+                    .collect(),
+            )
+        };
+        let mut cache = self.subst_cache.lock().unwrap_or_else(|e| e.into_inner());
+        *cache = Some(SubstCache {
+            at: Instant::now(),
+            value: value.clone(),
+        });
+        Ok(value)
+    }
+
     /// Sign this session's comments and tracked changes as `name`, so a
     /// multi-user document attributes edits to whoever made them. word0 sets
     /// this from the authenticated user (server-side) rather than trusting a
@@ -866,7 +918,27 @@ impl Command<DocCtx> for DocumentFonts {
             .get("families")
             .cloned()
             .unwrap_or_else(|| Value::Array(Vec::new()));
-        Ok(json!({ "families": families }))
+        // The families that render identically in the client's bundle-only engine, so the picker
+        // can surface them first: resolve each the way the server draws it and keep those whose
+        // drawn face is one the client also bundles (`word0_fonts::is_client_renderable`). A font
+        // installed only on the server (a system face the client lacks) resolves to itself and is
+        // left out; a core font with a bundled twin (Calibri → Carlito, Aptos → Inter) resolves
+        // into the renderable set and is kept.
+        let renderable: Vec<Value> = families
+            .as_array()
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter(|fam| {
+                let drawn = wordcraft_layout::para::substitute_face(&session.doc, fam)
+                    .map(|f| f.get().family.clone())
+                    .unwrap_or_else(|| (*fam).to_string());
+                word0_fonts::is_client_renderable(&drawn)
+            })
+            .map(|fam| Value::String(fam.to_string()))
+            .collect();
+        Ok(json!({ "families": families, "renderable": renderable }))
     }
 }
 
@@ -1198,6 +1270,7 @@ mod tests {
         // The Font dialog populates its family list from this. It must return a
         // non-empty array of family names, and — dispatched with can_edit=false —
         // prove it's a read (no edit permission, no version bump).
+        word0_fonts::register();
         let ctx = DocCtx::new(Document::new());
         let reg = registry();
         let out = reg
@@ -1213,6 +1286,43 @@ mod tests {
             families.iter().all(|f| f.is_string()),
             "every family is a string name"
         );
+        // The picker's "renders live" subset: a list of family names, each one also in
+        // `families`, each client-renderable, and including the bundled Carlito (so the
+        // ordering has something to surface). This drives the font box's top group.
+        let renderable = out["renderable"].as_array().expect("renderable is an array");
+        let fam_set: std::collections::HashSet<&str> =
+            families.iter().filter_map(|f| f.as_str()).collect();
+        for r in renderable {
+            let name = r.as_str().expect("renderable entry is a string");
+            assert!(fam_set.contains(name), "{name} is also an available family");
+            assert!(
+                word0_fonts::is_client_renderable(name),
+                "{name} is one the client bundles"
+            );
+        }
+        assert!(
+            renderable.iter().any(|r| r.as_str() == Some("Carlito")),
+            "the bundled Carlito is marked renders-live"
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_fonts_reports_the_substitution_set_for_the_parity_gate() {
+        // The client-render parity gate compares this with its own bundle-only set. For a
+        // plain document whose text uses installed/bundled fonts, nothing is substituted,
+        // so the set is empty; whatever it contains is always well-formed
+        // (`{font, shownAs:[...]}`), which is what the client's equality check relies on.
+        word0_fonts::register();
+        let ctx = DocCtx::new(Document::from_text("Hello world."));
+        let subst = ctx.missing_fonts().expect("missing_fonts runs");
+        let arr = subst.as_array().expect("fontSubst is an array");
+        for m in arr {
+            assert!(m["font"].is_string(), "each entry names the font");
+            assert!(
+                m["shownAs"].as_array().is_some_and(|a| a.iter().all(|s| s.is_string())),
+                "shownAs is an array of family names"
+            );
+        }
     }
 
     #[tokio::test]

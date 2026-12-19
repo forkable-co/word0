@@ -99,29 +99,25 @@ impl Editor {
         self.session.layout().pages.len()
     }
 
-    /// Whether this document is safe to render on the client (the parity gate).
+    /// The fonts this document asks for that **the client** (its bundle-only font set) draws in a
+    /// substitute, each with the family shown — the same `missing_fonts` the server computes, as a
+    /// JSON array `[{font, shownAs}]`.
     ///
-    /// Client rendering is only WYSIWYG-with-the-server when every font the document uses resolves
-    /// to the *same face* on both sides. That holds when a font is either drawn in a
-    /// metric-compatible substitute (the resolver's "line breaks don't move" case) or drawn in one
-    /// of word0's bundled parity families ([`word0_fonts::PARITY_FAMILIES`]) — both of which the
-    /// server has registered too, and registered faces win over its system catalog.
-    ///
-    /// A font that falls through to some other face (a CJK/complex-script font the client lacks the
-    /// glyphs for, say) returns `false`: the server, with its full font set, would draw it
-    /// differently, so the SPA keeps server-rendered pages for this document.
-    #[wasm_bindgen(js_name = fontsCovered)]
-    pub fn fonts_covered(&mut self) -> bool {
+    /// The SPA compares this with the server's list (session state `fontSubst`) to decide the parity
+    /// gate: client rendering is safe only when the two lists are equal, i.e. every font the client
+    /// substitutes the server substitutes identically. A font the client substitutes but the server
+    /// does not — a system face the server has and the client lacks — means the two would draw it
+    /// differently, so the SPA keeps the server-rendered page for this document. Deciding this on the
+    /// client alone is impossible: only the server knows which faces its host actually has.
+    #[wasm_bindgen(js_name = missingFonts)]
+    pub fn missing_fonts(&mut self) -> String {
         let layout = self.session.layout();
         let missing = wordcraft_engine::cmd::font::missing_fonts(&self.session.doc, &layout);
-        missing.iter().all(|m| {
-            m.metric_compatible
-                || m.shown_as.iter().all(|shown| {
-                    word0_fonts::PARITY_FAMILIES
-                        .iter()
-                        .any(|fam| fam.eq_ignore_ascii_case(shown))
-                })
-        })
+        let arr: Vec<Value> = missing
+            .into_iter()
+            .map(|m| serde_json::json!({ "font": m.font, "shownAs": m.shown_as }))
+            .collect();
+        Value::Array(arr).to_string()
     }
 
     /// The caret + selection geometry for the live session, in layout points — the

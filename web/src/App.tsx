@@ -17,6 +17,7 @@ import {
   type DocumentInspect,
   type DocumentSummary,
   type EngineCommand,
+  type FontSubst,
   type InspectBlock,
   type PageInfo,
   type SelRect,
@@ -317,6 +318,9 @@ function Editor({
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
   const [cmdMeta, setCmdMeta] = useState<Map<string, EngineCommand>>(new Map());
   const [fonts, setFonts] = useState<string[]>([]);
+  // The subset of `fonts` that render identically in the client engine, so the font
+  // picker can surface them first (the server decides this — see api.fontCatalog).
+  const [renderableFonts, setRenderableFonts] = useState<string[]>([]);
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -331,6 +335,7 @@ function Editor({
     setDoc(null);
     setCmdMeta(new Map());
     setFonts([]);
+    setRenderableFonts([]);
     setStyles([]);
     setModifyStyle(null);
     engineRef.current?.reset();
@@ -361,8 +366,11 @@ function Editor({
         // Load the font catalog for the Font dialog (non-fatal: the dialog falls
         // back to a small built-in list).
         try {
-          const families = await api.fontCatalog(id);
-          if (!cancelled) setFonts(families);
+          const cat = await api.fontCatalog(id);
+          if (!cancelled) {
+            setFonts(cat.families);
+            setRenderableFonts(cat.renderable);
+          }
         } catch {
           /* keep the built-in fallback list */
         }
@@ -616,6 +624,7 @@ function Editor({
           paragraph={doc?.paragraph}
           styles={styles}
           fonts={fonts}
+          renderableFonts={renderableFonts}
           cmdMeta={cmdMeta}
           disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {
@@ -675,6 +684,7 @@ function Editor({
                   id={id}
                   version={doc.version}
                   selection={doc.selection}
+                  fontSubst={doc.fontSubst}
                   zoom={zoom}
                   engine={engineRef.current}
                   onState={onCanvasState}
@@ -2285,6 +2295,7 @@ function CanvasEditor({
   id,
   version,
   selection,
+  fontSubst,
   zoom,
   engine,
   onState,
@@ -2295,6 +2306,7 @@ function CanvasEditor({
   id: string;
   version: number;
   selection?: SelectionGeom;
+  fontSubst?: FontSubst[];
   zoom: number;
   engine: ClientEngine | null;
   onState: (s: SessionState) => void;
@@ -2471,6 +2483,17 @@ function CanvasEditor({
   useEffect(() => {
     setLocalSel(null);
   }, [id]);
+
+  // The parity gate. Feed the engine the server's font-substitution set from each state
+  // and re-read coverage: the client may render locally only when its own substitutions
+  // match the server's exactly (every font resolves to the same face on both sides).
+  // A font the server has but the client lacks (a system face) makes them differ, so the
+  // document falls back to the correct server-rendered pages.
+  useEffect(() => {
+    if (!engine) return;
+    engine.setServerSubst(fontSubst);
+    setLocalReady(engine.ready && engine.covered);
+  }, [engine, fontSubst]);
 
   // Repaint on readiness change (engine finished loading); the set of mounted page
   // canvases may also have shifted as pages scrolled in and out.

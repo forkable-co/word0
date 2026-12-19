@@ -85,6 +85,38 @@ pub const PARITY_FAMILIES: &[&str] = &[
     "JetBrains Mono",
 ];
 
+/// Every typographic family the **client** can draw as itself: this crate's bundled twins plus
+/// WordCraft's own compiled-in families, including its last-resort fallback (Source Sans 3 /
+/// Source Serif 4). It is [`PARITY_FAMILIES`] plus Source, and is the set the server tests a
+/// document's (and the font picker's) *resolved* faces against to decide client-renderability.
+///
+/// Why Source is included here but excluded from [`PARITY_FAMILIES`]: the parity list is the
+/// client's own blind guess at render time, where reaching Source means "nothing matched" and the
+/// server might have picked an earlier system face — so it's excluded there to fail safe. This set
+/// is used the other way round: against the family the *server* actually resolved a font to. If the
+/// server itself drew a font in Source, the client (with fewer fonts) draws it in Source too — they
+/// agree — so Source is renderable here.
+pub const CLIENT_RENDERABLE_FAMILIES: &[&str] = &[
+    "Carlito",
+    "Caladea",
+    "Liberation Sans",
+    "Liberation Serif",
+    "Liberation Mono",
+    "Inter",
+    "JetBrains Mono",
+    "Source Sans 3",
+    "Source Serif 4",
+];
+
+/// Whether `family` is one the client bundles and can draw itself (see
+/// [`CLIENT_RENDERABLE_FAMILIES`]). Case- and surrounding-space-insensitive.
+pub fn is_client_renderable(family: &str) -> bool {
+    let family = family.trim();
+    CLIENT_RENDERABLE_FAMILIES
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(family))
+}
+
 static REGISTERED: Once = Once::new();
 
 /// Register the bundled faces into the process-global [`FontDb`]. Idempotent and safe to call from

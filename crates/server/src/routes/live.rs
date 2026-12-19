@@ -82,6 +82,9 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
     // Commands the engine reports disabled in the current state, so the ribbon
     // can grey them out live (the disabled subset — usually small).
     let commands_disabled = handle.ctx.commands_disabled().map_err(map_cmd_err)?;
+    // The server's font-substitution set, so the client can decide whether its local render matches
+    // the server's (the parity gate): it compares this with its own bundle-only substitutions.
+    let font_subst = handle.ctx.missing_fonts().map_err(map_cmd_err)?;
     let mut body = json!({
         "version": handle.version.load(Ordering::SeqCst),
         "text": text,
@@ -91,6 +94,7 @@ fn state(handle: &Handle, result: Option<Value>) -> Result<Json<Value>> {
         "format": format,
         "paragraph": paragraph,
         "commandsDisabled": commands_disabled,
+        "fontSubst": font_subst,
     });
     if let Some(r) = result {
         body["result"] = r;
