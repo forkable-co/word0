@@ -126,6 +126,11 @@ pub async fn run_command(
         .map(|c| c.meta().writes)
         .ok_or(AppError::BadRequest("unknown command"))?;
 
+    // If the document has a live editing session with unsaved edits, flush it
+    // first (write-behind) so this stateless command runs against the current
+    // document. Done before opening this handler's transaction, not nested in it.
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
 
     // Authorize: `view` to run anything (404 hides non-viewable docs), `edit` for

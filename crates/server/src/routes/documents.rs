@@ -177,6 +177,10 @@ pub async fn get_one(
 ) -> Result<Json<DocumentSummary>> {
     let user = require_user(&session).await?;
 
+    // Report counts/version at the document's current state, flushing any unsaved
+    // live edits first (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
@@ -218,6 +222,10 @@ pub async fn get_pdf(
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse> {
     let user = require_user(&session).await?;
+
+    // Export the document at its current state: flush unsaved live edits first so
+    // the PDF isn't rendered from a stale saved copy (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
@@ -370,6 +378,12 @@ pub async fn compare(
 ) -> Result<Json<CompareResult>> {
     let user = require_user(&session).await?;
 
+    // Both sides are read from the stored bytes, so flush any live edits first —
+    // a document being edited must compare at its current state, not its last
+    // saved one (write-behind means the two can differ).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, req.revised_id).await?;
+
     // Load both sides (view-checked) and release the tenant transaction before
     // the CPU-bound compare, which touches no DB.
     let (orig_title, orig_bytes, rev_bytes) = {
@@ -432,6 +446,9 @@ pub async fn compare_upload(
     body: Bytes,
 ) -> Result<Json<CompareResult>> {
     let user = require_user(&session).await?;
+
+    // Compare the original at its current (possibly unsaved) state.
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
 
     let (orig_title, orig_bytes) = {
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;

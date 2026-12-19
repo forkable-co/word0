@@ -257,6 +257,9 @@ pub async fn document_inspect(
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<serde_json::Value>> {
     let user = require_user(&session).await?;
+    // The read-model (and the a11y text built from it) must reflect unsaved live
+    // edits, so flush the live session first (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
     let (doc, _version) = load_viewable(&st, &user, id).await?;
     // document.inspect is a pure read; run it against a throwaway session on the
     // stored document (no live caret needed for the read-model's content).
