@@ -31,7 +31,7 @@ use crate::routes::commands::map_cmd_err;
 
 /// Get the live session for `(tenant, id)`, loading the document from the store
 /// (RLS-scoped) into a new one if none is live yet.
-async fn ensure_handle(
+pub(crate) async fn ensure_handle(
     st: &AppState,
     tenant: Uuid,
     id: Uuid,

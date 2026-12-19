@@ -18,6 +18,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use wordcraft_doc::{Block, CharProps, Document, Paragraph, StoryRef};
 use wordcraft_engine::Session;
+use wordcraft_render::{RenderOptions, render_page};
 use zero_command::{Command, CommandError, CommandMeta, Registry, Risk};
 
 /// What a document command runs against: a headless engine session for one request.
@@ -53,6 +54,39 @@ impl DocCtx {
         let session = self.lock()?;
         wordcraft_docx::write(&session.doc)
             .map_err(|e| CommandError::Failed(format!("docx write failed: {e:?}")))
+    }
+
+    /// Render page `page` (0-based) to a PNG at `scale` device pixels per layout
+    /// point, from the session's *cached* layout. The engine keeps that layout up
+    /// to date incrementally — only the paragraph an edit touched is re-shaped —
+    /// so a render after an edit no longer re-lays-out the whole document, which
+    /// is what the old stateless `/pages` path did (a fresh `LayoutCache` every
+    /// request). One shared layout cache behind both editing and painting is how
+    /// WordCraft's desktop app stays responsive.
+    ///
+    /// The session lock is held only long enough to take the cached layout (a
+    /// cheap `Arc` clone) and a snapshot of the document the rasterizer reads for
+    /// media and page colours; the raster itself runs without the lock, so a
+    /// render never blocks a concurrent edit for its full (~100 ms) cost.
+    /// `Ok(None)` if `page` is past the last laid-out page.
+    pub fn render_page_png(&self, page: usize, scale: f32) -> Result<Option<Vec<u8>>, CommandError> {
+        let (lay, doc) = {
+            let mut session = self.lock()?;
+            (session.layout(), session.doc.clone())
+        };
+        let Some(p) = lay.pages.get(page) else {
+            return Ok(None);
+        };
+        let png = render_page(&doc, p, scale, &RenderOptions::default()).to_png();
+        if png.is_empty() {
+            return Err(CommandError::Failed("page render produced no image".into()));
+        }
+        Ok(Some(png))
+    }
+
+    /// Number of pages the document currently lays out to, from the cached layout.
+    pub fn page_count(&self) -> Result<usize, CommandError> {
+        Ok(self.lock()?.layout().pages.len())
     }
 
     /// Compare or combine this document (the *original*) against a *revised*
