@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/server"]
+# word0-wasm is the client-side engine, built for wasm32 and consumed by web/.
+# It is its own workspace so the native server build/CI never touches it.
+exclude = ["crates/word0-wasm"]
 
 [workspace.package]
 version = "0.0.0"

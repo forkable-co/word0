@@ -1,0 +1,35 @@
+# word0's client-side engine: WordCraft's layout + rasteriser + stateful editing
+# session compiled to WebAssembly, so the SPA can lay out, render and edit the
+# active page locally (instant typing) with the server as persistence/export/a11y
+# authority. Built for wasm32 and consumed by web/; never by the native server
+# build — hence its own workspace and the parent's `exclude`.
+[package]
+name = "word0-wasm"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wordcraft-doc = { path = "../../../wordcraft/crates/doc" }
+wordcraft-docx = { path = "../../../wordcraft/crates/docx" }
+wordcraft-engine = { path = "../../../wordcraft/crates/engine" }
+wordcraft-layout = { path = "../../../wordcraft/crates/layout" }
+wordcraft-render = { path = "../../../wordcraft/crates/render" }
+wasm-bindgen = "=0.2.127"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+
+# craft-pdf (pulled in by wordcraft-engine's print/export path) requires WordCraft's
+# patched fork of krilla — the crates.io krilla lacks the `CRAFT_*` consts and the
+# metadata API it uses. Mirror word0's root patch, pinned to the one craft-libs rev
+# the engine crates use. Only krilla is needed (no PDF-reading/hayro or egui/UI path
+# is pulled in here), matching the server crate.
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "823197fcff9ec689f6e09abca9d6976f64f06f84" }
