@@ -532,11 +532,30 @@ export interface components {
              */
             keys: string[];
             /**
+             * @description Each page's dimensions in layout points (index-aligned). The canvas sizes a
+             *     page's placeholder from these *before* its image loads, so it can render
+             *     only the pages in view and leave the rest as correctly-sized blanks —
+             *     keeping render load independent of document length.
+             */
+            sizes: components["schemas"]["PageSize"][];
+            /**
              * Format: int64
              * @description The document version these pages were laid out from; the canvas uses it to
              *     cache-bust the page images.
              */
             version: number;
+        };
+        PageSize: {
+            /**
+             * Format: float
+             * @description Page height in layout points.
+             */
+            h: number;
+            /**
+             * Format: float
+             * @description Page width in layout points.
+             */
+            w: number;
         };
         RunReq: {
             /** @description Command id to run (see `GET /v1/commands`). */

@@ -2293,6 +2293,68 @@ function CanvasEditor({
     return () => clearTimeout(t);
   }, [info?.keys]);
 
+  // Viewport virtualization: only pages in (or near) the scroll viewport mount a
+  // page image; the rest are correctly-sized blank placeholders (sized from the
+  // server's per-page dimensions). So opening or editing a 200-page document
+  // renders ~a windowful of pages, not 200 — server render load is bounded by
+  // what's on screen, not by document length. Every page keeps a lightweight
+  // placeholder div so scroll height and hit-testing stay correct; off-screen
+  // images are let go (their URL is immutable + fingerprinted, so re-entering a
+  // page serves it from the browser/CDN cache, not a fresh server render).
+  const pageEls = useRef<Map<number, HTMLElement>>(new Map());
+  const observer = useRef<IntersectionObserver | null>(null);
+  const [activePages, setActivePages] = useState<Set<number>>(() => new Set([0, 1]));
+  const registerPageEl = useCallback((page: number, el: HTMLElement | null) => {
+    const prev = pageEls.current.get(page);
+    if (prev && prev !== el) observer.current?.unobserve(prev);
+    if (el) {
+      pageEls.current.set(page, el);
+      observer.current?.observe(el);
+    } else {
+      pageEls.current.delete(page);
+    }
+  }, []);
+  // Set up the observer once the canvas element actually exists. CanvasEditor
+  // early-returns a loader before `info` arrives, so on the first mount the
+  // `.canvas` scroll root isn't in the DOM yet; keying this on `info` being
+  // present re-runs it once the canvas (and the page placeholders) have rendered.
+  const canvasReady = info != null;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    // ~1000px of pre-render margin above and below, so a page is ready by the
+    // time it scrolls in and doesn't flash blank.
+    const io = new IntersectionObserver(
+      (entries) => {
+        setActivePages((prev) => {
+          const next = new Set(prev);
+          let changed = false;
+          for (const e of entries) {
+            const idx = Number((e.target as HTMLElement).dataset.page);
+            if (Number.isNaN(idx)) continue;
+            if (e.isIntersecting) {
+              if (!next.has(idx)) {
+                next.add(idx);
+                changed = true;
+              }
+            } else if (next.has(idx)) {
+              next.delete(idx);
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      },
+      { root, rootMargin: "1000px 0px" },
+    );
+    observer.current = io;
+    for (const el of pageEls.current.values()) io.observe(el);
+    return () => {
+      io.disconnect();
+      observer.current = null;
+    };
+  }, [canvasReady]);
+
   // The structured read-model (document.inspect), for the accessible-text layer
   // behind the rendered pages. Debounced (renderVersion): best-effort, not visual.
   useEffect(() => {
@@ -2792,6 +2854,10 @@ function CanvasEditor({
             (i === caretPage ? info.keys[i] : deferredKeys[i] ?? info.keys[i]) ?? version
           }
           zoom={zoom}
+          widthPt={info.sizes[i]?.w ?? 612}
+          heightPt={info.sizes[i]?.h ?? 792}
+          active={activePages.has(i) || i === caretPage}
+          registerEl={registerPageEl}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
           objectBox={displayBox && displayBox.page === i ? displayBox : null}
@@ -2963,6 +3029,10 @@ function PagePaper({
   count,
   imageKey,
   zoom,
+  widthPt,
+  heightPt,
+  active,
+  registerEl,
   caret,
   rects,
   objectBox,
@@ -2974,14 +3044,16 @@ function PagePaper({
   count: number;
   imageKey: string | number;
   zoom: number;
+  widthPt: number;
+  heightPt: number;
+  active: boolean;
+  registerEl: (page: number, el: HTMLElement | null) => void;
   caret: CaretRect | null;
   rects: SelRect[];
   objectBox: { rect: RectPt; deg: number; dragging: boolean } | null;
   onObjectPointerDown: (e: React.PointerEvent, mode: "move" | "resize" | "rotate", handle: ResizeHandle | null) => void;
   onMeasure?: (widthPt: number) => void;
 }) {
-  // Natural page size in layout points (image is rendered at RENDER_SCALE).
-  const [pts, setPts] = useState<{ w: number; h: number } | null>(null);
   // Double-buffer the page raster: `shownSrc` is the last fully-decoded image,
   // kept on screen while the new image loads underneath it, so an edit never
   // blanks or flashes the page (the server renders each page to PNG in ~170ms;
@@ -2991,36 +3063,48 @@ function PagePaper({
   const src = api.pageUrl(id, page, imageKey, RENDER_SCALE);
   const [shownSrc, setShownSrc] = useState(src);
 
+  // Size from the server's layout dimensions, so an off-screen page is a
+  // correctly-sized blank before (or without) its image ever loading — this is
+  // what lets us render only the pages in view.
+  const ref = useCallback(
+    (el: HTMLElement | null) => registerEl(page, el),
+    [registerEl, page],
+  );
+
   return (
     <div
       className="paper"
       data-page={page}
-      style={pts ? { width: pts.w * zoom, height: pts.h * zoom } : undefined}
+      ref={ref}
+      style={{ width: widthPt * zoom, height: heightPt * zoom }}
     >
-      {shownSrc !== src && (
-        <img className="paper-img" src={shownSrc} alt="" aria-hidden draggable={false} />
+      {!active ? null : (
+        <>
+          {shownSrc !== src && (
+            <img className="paper-img" src={shownSrc} alt="" aria-hidden draggable={false} />
+          )}
+          <img
+            className="paper-img"
+            src={src}
+            alt={`Page ${page + 1} of ${count}`}
+            draggable={false}
+            style={shownSrc !== src ? { position: "absolute", inset: 0 } : undefined}
+            onLoad={(e) => {
+              onMeasure?.(e.currentTarget.naturalWidth / RENDER_SCALE);
+              setShownSrc(src);
+            }}
+          />
+        </>
       )}
-      <img
-        className="paper-img"
-        src={src}
-        alt={`Page ${page + 1} of ${count}`}
-        draggable={false}
-        style={shownSrc !== src ? { position: "absolute", inset: 0 } : undefined}
-        onLoad={(e) => {
-          const w = e.currentTarget.naturalWidth / RENDER_SCALE;
-          setPts({ w, h: e.currentTarget.naturalHeight / RENDER_SCALE });
-          onMeasure?.(w);
-          setShownSrc(src);
-        }}
-      />
-      {rects.map((r, k) => (
+      {active &&
+        rects.map((r, k) => (
         <div
           key={k}
           className="sel-rect"
           style={{ left: r.x * zoom, top: r.y * zoom, width: r.w * zoom, height: r.h * zoom }}
         />
       ))}
-      {caret && (
+      {active && caret && (
         <div
           className="caret"
           style={{
@@ -3031,7 +3115,7 @@ function PagePaper({
           }}
         />
       )}
-      {objectBox && (
+      {active && objectBox && (
         <div
           className={`object-box${objectBox.dragging ? " dragging" : ""}`}
           style={{
