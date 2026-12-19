@@ -20,6 +20,10 @@ wordcraft-docx = { path = "../../../wordcraft/crates/docx" }
 wordcraft-engine = { path = "../../../wordcraft/crates/engine" }
 wordcraft-layout = { path = "../../../wordcraft/crates/layout" }
 wordcraft-render = { path = "../../../wordcraft/crates/render" }
+# word0's deterministic font bundle — the SAME faces the server registers, so the
+# client resolves every font to identical bytes (overlays line up). Path-dep into
+# word0's main workspace; builds fine for wasm32 (bundled TTFs, no system scan).
+word0-fonts = { path = "../word0-fonts" }
 wasm-bindgen = "=0.2.127"
 serde_json = "1"
 

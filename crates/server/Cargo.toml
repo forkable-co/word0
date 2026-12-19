@@ -24,6 +24,7 @@ wordcraft-engine.workspace = true
 wordcraft-pdf.workspace = true
 wordcraft-layout.workspace = true
 wordcraft-render.workspace = true
+word0-fonts.workspace = true
 axum.workspace = true
 tokio.workspace = true
 # Specified in full (not via workspace) so the `migrate` feature is on for the

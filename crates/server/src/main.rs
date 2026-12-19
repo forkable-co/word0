@@ -43,6 +43,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    // Register word0's bundled metric-compatible fonts into the process-global FontDb before any
+    // render runs, so the server draws (and measures caret/selection geometry) with the same faces
+    // the wasm client rasterises with — see `word0-fonts`.
+    word0_fonts::register();
+
     let cfg = config::Config::from_env()?;
 
     let pool = PgPoolOptions::new()

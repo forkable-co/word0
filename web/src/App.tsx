@@ -2328,8 +2328,14 @@ function CanvasEditor({
   // every local edit — instant, with no server round-trip and no image swap. Other
   // pages stay server-rendered images. If the engine never loads, `localReady`
   // stays false and every page uses the server image (graceful fallback).
+  //
+  // The engine must also report the document font-covered (`engine.covered`): the
+  // parity gate. Only when every font resolves to the same face the server would
+  // pick do the client canvas and the server-drawn caret/selection geometry line
+  // up. A document that uses a font the client can't match (a CJK/complex-script
+  // face, say) stays fully server-rendered rather than render misaligned.
   const caretCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [localReady, setLocalReady] = useState(engine?.ready ?? false);
+  const [localReady, setLocalReady] = useState((engine?.ready && engine?.covered) ?? false);
 
   const redrawActivePage = useCallback(() => {
     const cv = caretCanvasRef.current;
@@ -2341,10 +2347,10 @@ function CanvasEditor({
   useEffect(() => {
     if (!engine) return;
     engine.onApplied = () => {
-      setLocalReady(engine.ready);
+      setLocalReady(engine.ready && engine.covered);
       redrawActivePage();
     };
-    setLocalReady(engine.ready);
+    setLocalReady(engine.ready && engine.covered);
     return () => {
       engine.onApplied = null;
     };

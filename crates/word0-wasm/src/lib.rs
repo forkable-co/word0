@@ -55,6 +55,7 @@ impl Editor {
     /// Build an editor from stored `.docx` bytes (the document the server holds).
     #[wasm_bindgen(js_name = fromDocx)]
     pub fn from_docx(bytes: &[u8]) -> Result<Editor, JsError> {
+        word0_fonts::register();
         let doc = wordcraft_docx::read(bytes)
             .map_err(|e| JsError::new(&format!("could not parse .docx: {e:?}")))?;
         Ok(Editor {
@@ -65,6 +66,7 @@ impl Editor {
     /// Build an editor from plain text (for quick tests / empty documents).
     #[wasm_bindgen(js_name = fromText)]
     pub fn from_text(text: &str) -> Editor {
+        word0_fonts::register();
         Editor {
             session: Session::new(Document::from_text(text)),
         }
@@ -95,6 +97,31 @@ impl Editor {
     #[wasm_bindgen(js_name = pageCount)]
     pub fn page_count(&mut self) -> usize {
         self.session.layout().pages.len()
+    }
+
+    /// Whether this document is safe to render on the client (the parity gate).
+    ///
+    /// Client rendering is only WYSIWYG-with-the-server when every font the document uses resolves
+    /// to the *same face* on both sides. That holds when a font is either drawn in a
+    /// metric-compatible substitute (the resolver's "line breaks don't move" case) or drawn in one
+    /// of word0's bundled parity families ([`word0_fonts::PARITY_FAMILIES`]) — both of which the
+    /// server has registered too, and registered faces win over its system catalog.
+    ///
+    /// A font that falls through to some other face (a CJK/complex-script font the client lacks the
+    /// glyphs for, say) returns `false`: the server, with its full font set, would draw it
+    /// differently, so the SPA keeps server-rendered pages for this document.
+    #[wasm_bindgen(js_name = fontsCovered)]
+    pub fn fonts_covered(&mut self) -> bool {
+        let layout = self.session.layout();
+        let missing = wordcraft_engine::cmd::font::missing_fonts(&self.session.doc, &layout);
+        missing.iter().all(|m| {
+            m.metric_compatible
+                || m.shown_as.iter().all(|shown| {
+                    word0_fonts::PARITY_FAMILIES
+                        .iter()
+                        .any(|fam| fam.eq_ignore_ascii_case(shown))
+                })
+        })
     }
 
     /// Rasterise one page locally to straight RGBA. `None` if the page is out of

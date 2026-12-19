@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/server"]
+members = ["crates/server", "crates/word0-fonts"]
 # word0-wasm is the client-side engine, built for wasm32 and consumed by web/.
 # It is its own workspace so the native server build/CI never touches it.
 exclude = ["crates/word0-wasm"]
@@ -36,6 +36,12 @@ wordcraft-engine = { path = "../wordcraft/crates/engine" }
 wordcraft-pdf = { path = "../wordcraft/crates/pdf" }
 wordcraft-layout = { path = "../wordcraft/crates/layout" }
 wordcraft-render = { path = "../wordcraft/crates/render" }
+wordcraft-fonts = { path = "../wordcraft/crates/fonts" }
+
+# --- word0's own crates ---------------------------------------------------------
+# Deterministic metric-compatible font bundle, shared by the server and (by path,
+# from its own workspace) the wasm client, so both resolve fonts to identical bytes.
+word0-fonts = { path = "crates/word0-fonts" }
 
 # --- Third-party (versions aligned with 0-libs) ---------------------------------
 axum = "0.8"

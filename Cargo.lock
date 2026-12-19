@@ -4564,6 +4564,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
+name = "word0-fonts"
+version = "0.0.0"
+dependencies = [
+ "wordcraft-fonts",
+]
+
+[[package]]
 name = "word0-server"
 version = "0.0.0"
 dependencies = [
@@ -4580,6 +4587,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "uuid",
+ "word0-fonts",
  "wordcraft-doc",
  "wordcraft-docx",
  "wordcraft-engine",

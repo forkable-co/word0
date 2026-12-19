@@ -58,6 +58,10 @@ export class ClientEngine {
   /** Bumped on every id load so a late async load can't clobber a newer one. */
   private token = 0;
   ready = false;
+  /** Whether the loaded document is safe to render client-side: every font it uses
+   *  resolves to the same face the server would pick (font-parity gate). When false,
+   *  callers keep the server-rendered page images so nothing ever looks misaligned. */
+  covered = false;
   /** Set by the canvas: called after each applied edit so it can redraw. */
   onApplied: (() => void) | null = null;
 
@@ -77,7 +81,13 @@ export class ClientEngine {
     } catch {
       this.editor = null;
       this.ready = false;
+      this.covered = false;
       return false;
+    }
+    try {
+      this.covered = this.editor.fontsCovered();
+    } catch {
+      this.covered = false;
     }
     this.ready = true;
     this.onApplied?.();
@@ -122,5 +132,6 @@ export class ClientEngine {
     this.editor?.free();
     this.editor = null;
     this.ready = false;
+    this.covered = false;
   }
 }
