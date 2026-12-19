@@ -16,6 +16,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -25,15 +26,33 @@ use wordcraft_layout::{Page, Placed};
 use wordcraft_render::{RenderOptions, render_page};
 use zero_command::{Command, CommandError, CommandMeta, Registry, Risk};
 
+/// How long a computed `commands_disabled` set is reused before recomputing. The
+/// set drives greying-out of ribbon buttons; evaluating it walks every command's
+/// `enabled` predicate (the object/shape ones each scan the document), which costs
+/// tens of milliseconds on a multi-page document. Recomputing it on every live
+/// command — caret moves included — put that cost on the per-keystroke path. A
+/// short throttle keeps the hot path cheap; the greyed state lags reality by at
+/// most this interval, which is imperceptible for a toolbar.
+const DISABLED_THROTTLE: Duration = Duration::from_millis(250);
+
+struct DisabledCache {
+    at: Instant,
+    list: Vec<String>,
+}
+
 /// What a document command runs against: a headless engine session for one request.
 pub struct DocCtx {
     session: Mutex<Session>,
+    /// Throttled cache of the last `commands_disabled` result (see
+    /// `DISABLED_THROTTLE`).
+    disabled_cache: Mutex<Option<DisabledCache>>,
 }
 
 impl DocCtx {
     pub fn new(doc: Document) -> Self {
         Self {
             session: Mutex::new(Session::new(doc)),
+            disabled_cache: Mutex::new(None),
         }
     }
 
@@ -399,15 +418,33 @@ impl DocCtx {
     /// desktop ribbon uses — not reimplemented here. The list is the disabled
     /// subset (usually small) rather than a flag per command.
     pub fn commands_disabled(&self) -> Result<Vec<String>, CommandError> {
-        let session = self.lock()?;
-        let sess: &Session = &session;
-        Ok(sess
-            .registry
-            .all()
-            .iter()
-            .filter(|c| (c.enabled)(sess).is_some())
-            .map(|c| c.id.to_string())
-            .collect())
+        // Serve a recent result if one is still within the throttle window, so a
+        // burst of commands (typing, caret moves) doesn't re-walk every command's
+        // `enabled` predicate each time.
+        {
+            let cache = self.disabled_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(c) = cache.as_ref() {
+                if c.at.elapsed() < DISABLED_THROTTLE {
+                    return Ok(c.list.clone());
+                }
+            }
+        }
+        let list: Vec<String> = {
+            let session = self.lock()?;
+            let sess: &Session = &session;
+            sess.registry
+                .all()
+                .iter()
+                .filter(|c| (c.enabled)(sess).is_some())
+                .map(|c| c.id.to_string())
+                .collect()
+        };
+        let mut cache = self.disabled_cache.lock().unwrap_or_else(|e| e.into_inner());
+        *cache = Some(DisabledCache {
+            at: Instant::now(),
+            list: list.clone(),
+        });
+        Ok(list)
     }
 
     /// Sign this session's comments and tracked changes as `name`, so a
@@ -1701,6 +1738,48 @@ mod tests {
         assert!(
             o["select"]["anchor"].is_object() && o["select"]["focus"].is_object(),
             "a select range: {o}"
+        );
+    }
+
+    #[test]
+    fn commands_disabled_is_throttled() {
+        // The disabled set is expensive to compute, so within the throttle window
+        // a cached result is served rather than recomputed — that's what keeps it
+        // off the per-keystroke path. Verified white-box: a sentinel planted in the
+        // cache is returned while fresh, and recomputed (sentinel gone) once its
+        // timestamp is older than the throttle.
+        let ctx = DocCtx::new(Document::from_text("Hello world."));
+        let real = ctx.commands_disabled().expect("computes");
+        assert!(
+            !real.iter().any(|c| c == "__sentinel__"),
+            "the real set has no sentinel"
+        );
+
+        // Plant a fresh sentinel; a call within the window must return it verbatim.
+        {
+            let mut cache = ctx.disabled_cache.lock().unwrap();
+            *cache = Some(DisabledCache {
+                at: Instant::now(),
+                list: vec!["__sentinel__".to_string()],
+            });
+        }
+        assert_eq!(
+            ctx.commands_disabled().unwrap(),
+            vec!["__sentinel__".to_string()],
+            "a fresh cache entry is served, not recomputed"
+        );
+
+        // Age the sentinel past the throttle; the next call must recompute.
+        {
+            let mut cache = ctx.disabled_cache.lock().unwrap();
+            if let Some(c) = cache.as_mut() {
+                c.at = Instant::now() - DISABLED_THROTTLE - Duration::from_millis(1);
+            }
+        }
+        assert_eq!(
+            ctx.commands_disabled().unwrap(),
+            real,
+            "a stale cache entry is recomputed to the real set"
         );
     }
 
