@@ -42,7 +42,7 @@ async fn load_viewable(
     id: Uuid,
 ) -> Result<(Document, i64)> {
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -103,7 +103,7 @@ pub async fn page_info(
 ) -> Result<axum::Json<PageInfo>> {
     let user = require_user(&session).await?;
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -168,7 +168,7 @@ pub async fn page_png(
         .clamp(MIN_SCALE, MAX_SCALE);
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -257,6 +257,9 @@ pub async fn document_inspect(
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<serde_json::Value>> {
     let user = require_user(&session).await?;
+    // The read-model (and the a11y text built from it) must reflect unsaved live
+    // edits, so flush the live session first (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
     let (doc, _version) = load_viewable(&st, &user, id).await?;
     // document.inspect is a pure read; run it against a throwaway session on the
     // stored document (no live caret needed for the read-model's content).

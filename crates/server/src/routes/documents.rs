@@ -139,7 +139,7 @@ pub async fn list(
     let user = require_user(&session).await?;
 
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let rows = sqlx::query(
         "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
          from documents order by created_at desc",
@@ -177,8 +177,12 @@ pub async fn get_one(
 ) -> Result<Json<DocumentSummary>> {
     let user = require_user(&session).await?;
 
+    // Report counts/version at the document's current state, flushing any unsaved
+    // live edits first (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -219,8 +223,12 @@ pub async fn get_pdf(
 ) -> Result<impl IntoResponse> {
     let user = require_user(&session).await?;
 
+    // Export the document at its current state: flush unsaved live edits first so
+    // the PDF isn't rendered from a stale saved copy (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -370,11 +378,17 @@ pub async fn compare(
 ) -> Result<Json<CompareResult>> {
     let user = require_user(&session).await?;
 
+    // Both sides are read from the stored bytes, so flush any live edits first —
+    // a document being edited must compare at its current state, not its last
+    // saved one (write-behind means the two can differ).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, req.revised_id).await?;
+
     // Load both sides (view-checked) and release the tenant transaction before
     // the CPU-bound compare, which touches no DB.
     let (orig_title, orig_bytes, rev_bytes) = {
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-        let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+        let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
         for did in [id, req.revised_id] {
             let obj = ObjectRef::new(authz::DOCUMENT, did);
             if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
@@ -433,9 +447,12 @@ pub async fn compare_upload(
 ) -> Result<Json<CompareResult>> {
     let user = require_user(&session).await?;
 
+    // Compare the original at its current (possibly unsaved) state.
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
     let (orig_title, orig_bytes) = {
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-        let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+        let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
         let obj = ObjectRef::new(authz::DOCUMENT, id);
         if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
             return Err(AppError::NotFound);
@@ -588,6 +605,9 @@ pub async fn add_grant(
     )
     .await?;
     tx.commit().await?;
+    // The grant set changed, so any cached permission engine for this tenant is
+    // stale — drop it so the new share takes effect on the next check.
+    st.authz.invalidate(user.tenant_id);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -614,6 +634,8 @@ pub async fn remove_grant(
     require_manage(&mut tx, &user, id).await?;
     authz::revoke_user(&mut tx, authz::DOCUMENT, id, &req.relation, req.user_id).await?;
     tx.commit().await?;
+    // The grant set changed, so drop any cached permission engine for this tenant.
+    st.authz.invalidate(user.tenant_id);
     Ok(Json(json!({ "ok": true })))
 }
 

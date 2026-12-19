@@ -56,19 +56,21 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("running migrations")?;
 
-    // Live editing sessions, with a sweeper that evicts idle ones (writes already
-    // persist, so eviction is lossless).
+    // Live editing sessions, with a sweeper that flushes then evicts idle ones.
+    // Write-behind means an idle session may still hold unsaved edits, so the
+    // sweeper flushes each before removing it (bare eviction would be lossy).
     let live = live::LiveStore::new();
     {
         let live = live.clone();
+        let pool = pool.clone();
         tokio::spawn(async move {
             let ttl = std::time::Duration::from_secs(900);
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
                 tick.tick().await;
-                let n = live.sweep(ttl);
+                let n = routes::live::flush_and_evict_idle(&pool, &live, ttl).await;
                 if n > 0 {
-                    tracing::debug!("swept {n} idle editing session(s)");
+                    tracing::debug!("flushed and swept {n} idle editing session(s)");
                 }
             }
         });

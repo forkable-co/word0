@@ -15,8 +15,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::Row;
+use sqlx::{PgPool, Row};
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use tower_sessions::Session;
 use uuid::Uuid;
 use zero_authz::ObjectRef;
@@ -25,9 +26,18 @@ use crate::auth::require_user;
 use crate::authz;
 use crate::commands::{DocCtx, registry};
 use crate::error::{AppError, Result};
-use crate::live::Handle;
+use crate::live::{Handle, LiveStore};
 use crate::routes::AppState;
 use crate::routes::commands::map_cmd_err;
+use zero_command::Registry;
+
+/// How long after the last edit a live session is persisted to Postgres. Edits
+/// apply to the in-memory session instantly and return; this debounce coalesces a
+/// burst of keystrokes into one write-behind flush, so a document is serialized
+/// and written to the database at most about once per second of active typing
+/// instead of on every character. A crash loses at most this window of edits —
+/// standard autosave behaviour. `close` and idle-eviction flush synchronously.
+const FLUSH_DEBOUNCE: Duration = Duration::from_millis(1000);
 
 /// Get the live session for `(tenant, id)`, loading the document from the store
 /// (RLS-scoped) into a new one if none is live yet.
@@ -101,7 +111,7 @@ pub async fn open(
 ) -> Result<Json<Value>> {
     let user = require_user(&session).await?;
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
@@ -152,77 +162,183 @@ pub async fn run(
 ) -> Result<Json<Value>> {
     let user = require_user(&session).await?;
     let reg = registry();
+    // Marked `writes` only means the command *may* change the document; whether it
+    // actually did is decided by comparing the engine revision across the dispatch
+    // (`engine.execute` carries caret moves and real edits alike). An unknown
+    // command is rejected before any session or DB work.
     let writes = reg
         .get(&req.command)
         .map(|c| c.meta().writes)
         .ok_or(AppError::BadRequest("unknown command"))?;
-
-    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
+
+    // Fast path: an already-open session whose tenant permissions are cached runs
+    // entirely in memory — no tenant transaction, no grant reload, and (thanks to
+    // write-behind) no synchronous persist even for a write. This is the
+    // per-keystroke path: caret moves, selection, and typing.
+    if let (Some(handle), Some(engine)) =
+        (st.live.get((user.tenant_id, id)), st.authz.get(user.tenant_id))
+    {
+        if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+            return Err(AppError::NotFound);
+        }
+        let can_edit = engine.check(user.tenant_id, user.user_id, authz::EDIT, &obj);
+        return run_on_session(&st, user.tenant_id, id, &handle, &reg, req, writes, can_edit).await;
+    }
+
+    // Slow path: the session isn't open yet, or the tenant's permissions aren't
+    // cached (first use, or the TTL lapsed). Open a tenant transaction, load+cache
+    // the engine, and ensure the session (which reads the stored document). The
+    // transaction does only reads here — the edit itself is persisted later by the
+    // write-behind flush.
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
     }
     let can_edit = engine.check(user.tenant_id, user.user_id, authz::EDIT, &obj);
+    let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
+    tx.commit().await?;
+    run_on_session(&st, user.tenant_id, id, &handle, &reg, req, writes, can_edit).await
+}
+
+/// Run one command against an open live session (shared by both `run` paths).
+/// Enforces edit permission and the optimistic-concurrency guard, dispatches, and
+/// — if the document actually changed — bumps the in-memory version and schedules
+/// a debounced write-behind flush. It never writes to Postgres synchronously.
+#[allow(clippy::too_many_arguments)]
+async fn run_on_session(
+    st: &AppState,
+    tenant: Uuid,
+    id: Uuid,
+    handle: &Handle,
+    reg: &Registry<DocCtx>,
+    req: RunReq,
+    writes: bool,
+    can_edit: bool,
+) -> Result<Json<Value>> {
     if writes && !can_edit {
         return Err(AppError::Forbidden);
     }
+    // Optimistic concurrency: reject a write issued against a stale version before
+    // it is applied, so a stale edit is never merged into the shared session; the
+    // client resyncs by reopening. Only writes are guarded — a caret move carries a
+    // version too but does not need it.
+    if writes
+        && req
+            .expected_version
+            .is_some_and(|ev| ev != handle.version.load(Ordering::SeqCst))
+    {
+        return Err(AppError::Conflict(
+            "document changed since your last sync; reopen the session",
+        ));
+    }
 
-    let handle = ensure_handle(&st, user.tenant_id, id, &mut tx).await?;
-
-    // The engine's document revision before the command: comparing it afterwards
-    // tells a command that actually changed the document from one that didn't.
-    // `engine.execute` is marked `writes` because it *can* write, but most calls
-    // through it are pure caret/selection moves; persisting (and bumping the
-    // version) on those made every click re-serialize the whole .docx and forced
-    // the client to re-render every page. Only a real change persists now.
     let rev_before = handle.ctx.doc_rev().map_err(map_cmd_err)?;
-
-    // Run against the persistent session: the caret/selection it left after the
-    // last call are still in place, so edits compound.
     let result = reg
         .dispatch(handle.ctx.as_ref(), &req.command, req.params, can_edit)
         .await
         .map_err(map_cmd_err)?;
-
     let mutated = writes && handle.ctx.doc_rev().map_err(map_cmd_err)? != rev_before;
 
     if mutated {
-        let base = handle.version.load(Ordering::SeqCst);
-        if req.expected_version.is_some_and(|ev| ev != base) {
-            // Another writer moved the stored version; the live doc is now ahead of
-            // a document it no longer matches. Drop it so the next open reloads.
-            st.live.remove((user.tenant_id, id));
-            return Err(AppError::Conflict(
-                "document was modified by another write; reopen the session",
-            ));
+        // Apply now (in memory), persist later. Bump the in-memory version so the
+        // client refetches page fingerprints immediately, and schedule the flush.
+        handle.version.fetch_add(1, Ordering::SeqCst);
+        schedule_flush(st, tenant, id, handle.clone());
+    }
+    state(handle, Some(result))
+}
+
+/// Schedule a debounced write-behind flush. Coalesces a burst of edits: each call
+/// bumps a generation, and only the latest-scheduled flush (whose generation still
+/// matches after the debounce) persists — so continuous typing writes to Postgres
+/// about once per `FLUSH_DEBOUNCE`, not once per keystroke.
+fn schedule_flush(st: &AppState, tenant: Uuid, id: Uuid, handle: Handle) {
+    let g = handle.flush.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let pool = st.pool.clone();
+    let live = st.live.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(FLUSH_DEBOUNCE).await;
+        if handle.flush.generation.load(Ordering::SeqCst) != g {
+            return; // a newer edit arrived; its own timer will flush.
         }
-        let (_, _, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
-        let out = handle.ctx.serialize_docx().map_err(map_cmd_err)?;
-        let new_version: Option<i64> = sqlx::query_scalar(
-            "update documents set bytes = $1, byte_len = $2, word_count = $3, \
-             version = version + 1, updated_at = now() where id = $4 and version = $5 \
-             returning version",
-        )
-        .bind(&out)
-        .bind(out.len() as i32)
-        .bind(words as i32)
-        .bind(id)
-        .bind(base)
-        .fetch_optional(&mut *tx)
-        .await?;
-        match new_version {
-            Some(v) => handle.version.store(v, Ordering::SeqCst),
-            None => {
-                st.live.remove((user.tenant_id, id));
-                return Err(AppError::Conflict(
-                    "document was modified by another write; reopen the session",
-                ));
-            }
+        if let Err(e) = flush_once(&pool, &live, tenant, id, &handle).await {
+            tracing::warn!("write-behind flush failed for document {id}: {e}");
+        }
+    });
+}
+
+/// Persist the live document to Postgres if it is ahead of the stored version.
+/// Serialized per session so two flushes never race the stored-version guard, and
+/// a no-op when already clean. A guard miss means an external writer moved the
+/// stored document, so the live session is dropped and the next open reloads.
+async fn flush_once(
+    pool: &PgPool,
+    live: &LiveStore,
+    tenant: Uuid,
+    id: Uuid,
+    handle: &Handle,
+) -> Result<()> {
+    let _guard = handle.flush.lock.lock().await;
+    let target = handle.version.load(Ordering::SeqCst);
+    let base = handle.flush.persisted.load(Ordering::SeqCst);
+    if target <= base {
+        return Ok(());
+    }
+    let (_, _, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
+    let out = handle.ctx.serialize_docx().map_err(map_cmd_err)?;
+    let mut tx = zero_tenant::begin_tenant(pool, tenant).await?;
+    let new_version: Option<i64> = sqlx::query_scalar(
+        "update documents set bytes = $1, byte_len = $2, word_count = $3, \
+         version = $4, updated_at = now() where id = $5 and version = $6 returning version",
+    )
+    .bind(&out)
+    .bind(out.len() as i32)
+    .bind(words as i32)
+    .bind(target)
+    .bind(id)
+    .bind(base)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    match new_version {
+        Some(v) => {
+            handle.flush.persisted.store(v, Ordering::SeqCst);
+            Ok(())
+        }
+        None => {
+            live.remove((tenant, id));
+            Err(AppError::Conflict("document was modified by another writer"))
         }
     }
-    tx.commit().await?;
-    state(&handle, Some(result))
+}
+
+/// Flush a document's live session now if it holds unsaved edits. Call before any
+/// path that reads the stored bytes (export, inspect, compare, download) so those
+/// never serve a document that lags the live session.
+pub(crate) async fn flush_if_dirty(st: &AppState, tenant: Uuid, id: Uuid) -> Result<()> {
+    if let Some(handle) = st.live.get((tenant, id)) {
+        if handle.dirty() {
+            flush_once(&st.pool, &st.live, tenant, id, &handle).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Flush and then evict sessions idle for at least `ttl`, so write-behind eviction
+/// stays lossless (a bare `LiveStore::sweep` would drop unsaved edits).
+pub(crate) async fn flush_and_evict_idle(pool: &PgPool, live: &LiveStore, ttl: Duration) -> usize {
+    let idle = live.idle(ttl);
+    let mut swept = 0;
+    for ((tenant, id), handle) in idle {
+        if let Err(e) = flush_once(pool, live, tenant, id, &handle).await {
+            tracing::warn!("flush before eviction failed for document {id}: {e}");
+        }
+        live.remove((tenant, id));
+        swept += 1;
+    }
+    swept
 }
 
 /// `POST /v1/documents/{id}/session/close` — drop the live session (its last
@@ -238,6 +354,9 @@ pub async fn close(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>> {
     let user = require_user(&session).await?;
+    // Persist any unsaved edits before dropping the session (best-effort: a flush
+    // conflict already dropped it).
+    let _ = flush_if_dirty(&st, user.tenant_id, id).await;
     st.live.remove((user.tenant_id, id));
     Ok(Json(json!({ "ok": true })))
 }

@@ -126,11 +126,16 @@ pub async fn run_command(
         .map(|c| c.meta().writes)
         .ok_or(AppError::BadRequest("unknown command"))?;
 
+    // If the document has a live editing session with unsaved edits, flush it
+    // first (write-behind) so this stateless command runs against the current
+    // document. Done before opening this handler's transaction, not nested in it.
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
 
     // Authorize: `view` to run anything (404 hides non-viewable docs), `edit` for
     // a writing command.
-    let engine = authz::load_engine(&mut tx, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);

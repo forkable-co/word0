@@ -26,6 +26,13 @@ const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 /// PNGs; FIFO eviction past it only costs a re-render.
 const RENDER_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
+/// How long a tenant's built permission engine is reused before it is reloaded
+/// from Postgres. Short: a grant change invalidates the cache explicitly, so this
+/// is only a backstop (and bounds how stale a check can be if an invalidation is
+/// ever missed). Long enough that a burst of keystrokes reloads grants at most
+/// once across it.
+const AUTHZ_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
@@ -39,6 +46,10 @@ pub struct AppState {
     /// caps how many execute at once, so a reflow burst degrades gracefully
     /// instead of oversubscribing the CPU and starving the editing path.
     pub render_pool: crate::render_pool::RenderPool,
+    /// Short-lived per-tenant cache of built permission engines, so a request
+    /// (every keystroke on the live path) doesn't reload the tenant's grant set
+    /// from Postgres to re-confirm a permission that hasn't changed.
+    pub authz: crate::authz::AuthzCache,
 }
 
 /// Build the session-manager layer.
@@ -64,6 +75,7 @@ pub fn router(
         render_pool: crate::render_pool::RenderPool::new(
             crate::render_pool::default_concurrency(),
         ),
+        authz: crate::authz::AuthzCache::new(AUTHZ_CACHE_TTL),
     };
 
     // The built SPA under /app: real files in /app/assets/* are served from disk;
