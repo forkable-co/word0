@@ -33,6 +33,7 @@ import {
 } from "./api";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
+import { ClientEngine } from "./engine";
 import {
   FontDialog,
   ParagraphDialog,
@@ -262,6 +263,11 @@ function Editor({
   listError: string | null;
 }) {
   const id = selectedId;
+  // The client-side engine: edits apply to it locally (from both the ribbon and
+  // the canvas) so the active page renders instantly, with no server round-trip.
+  // One instance for the App's lifetime; it is (re)seeded per document.
+  const engineRef = useRef<ClientEngine | null>(null);
+  if (engineRef.current === null) engineRef.current = new ClientEngine();
   const [doc, setDoc] = useState<SessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -324,11 +330,23 @@ function Editor({
     setFonts([]);
     setStyles([]);
     setModifyStyle(null);
+    engineRef.current?.reset();
     (async () => {
       try {
         const state = await api.openSession(id);
         if (cancelled) return;
         setDoc(state);
+        // Seed the client engine from the stored bytes so the active page renders
+        // locally (non-fatal: falls back to server-rendered pages if wasm or the
+        // fetch fails).
+        void (async () => {
+          try {
+            const bytes = await api.rawDoc(id);
+            if (!cancelled) await engineRef.current?.load(bytes);
+          } catch {
+            /* server-render fallback */
+          }
+        })();
         // Load the registry's labels/shortcuts for the ribbon (non-fatal: the
         // curated labels stand in if this fails).
         try {
@@ -377,6 +395,9 @@ function Editor({
       setBusy(true);
       setNotice(null);
       setError(null);
+      // Apply to the client engine first so the active page updates instantly,
+      // then persist on the server (same command stream → no divergence).
+      engineRef.current?.apply(command, params);
       try {
         const state = await api.runEngine(id, command, params, doc.version);
         setDoc(state);
@@ -395,6 +416,9 @@ function Editor({
           );
           try {
             setDoc(await api.openSession(id));
+            // The client engine applied a command the server may have dropped;
+            // re-seed it from the server's truth so they match again.
+            void api.rawDoc(id).then((b) => engineRef.current?.load(b)).catch(() => {});
           } catch {
             /* surfaced below on next action */
           }
@@ -422,6 +446,8 @@ function Editor({
       let version = doc.version;
       try {
         for (const c of cmds) {
+          // Apply locally first for an instant active-page update, then persist.
+          engineRef.current?.apply(c.command, c.params);
           const state = await api.runEngine(id, c.command, c.params, version);
           version = state.version;
           setDoc(state);
@@ -432,6 +458,7 @@ function Editor({
           setError("Reopened at the latest version — try again.");
           try {
             setDoc(await api.openSession(id));
+            void api.rawDoc(id).then((b) => engineRef.current?.load(b)).catch(() => {});
           } catch {
             /* surfaced on next action */
           }
@@ -646,6 +673,7 @@ function Editor({
                   version={doc.version}
                   selection={doc.selection}
                   zoom={zoom}
+                  engine={engineRef.current}
                   onState={onCanvasState}
                   onError={setError}
                   onOpenFind={setFindMode}
@@ -2189,6 +2217,7 @@ function CanvasEditor({
   version,
   selection,
   zoom,
+  engine,
   onState,
   onError,
   onOpenFind,
@@ -2198,6 +2227,7 @@ function CanvasEditor({
   version: number;
   selection?: SelectionGeom;
   zoom: number;
+  engine: ClientEngine | null;
   onState: (s: SessionState) => void;
   onError: (msg: string) => void;
   onOpenFind: (mode: "find" | "replace") => void;
@@ -2292,6 +2322,48 @@ function CanvasEditor({
     const t = setTimeout(() => setDeferredKeys(info?.keys ?? []), 300);
     return () => clearTimeout(t);
   }, [info?.keys]);
+
+  // Client-side (WASM) rendering of the active page. When the in-browser engine is
+  // loaded, the caret's page is drawn to a <canvas> from it and re-rendered on
+  // every local edit — instant, with no server round-trip and no image swap. Other
+  // pages stay server-rendered images. If the engine never loads, `localReady`
+  // stays false and every page uses the server image (graceful fallback).
+  const caretCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [localReady, setLocalReady] = useState(engine?.ready ?? false);
+
+  const redrawActivePage = useCallback(() => {
+    const cv = caretCanvasRef.current;
+    if (engine && cv && caretPage >= 0) engine.renderInto(cv, caretPage, RENDER_SCALE);
+  }, [engine, caretPage]);
+
+  // The engine calls `onApplied` after loading and after every applied edit (from
+  // the canvas or the ribbon); reflect readiness and redraw the active page.
+  useEffect(() => {
+    if (!engine) return;
+    engine.onApplied = () => {
+      setLocalReady(engine.ready);
+      redrawActivePage();
+    };
+    setLocalReady(engine.ready);
+    return () => {
+      engine.onApplied = null;
+    };
+  }, [engine, redrawActivePage]);
+
+  // Redraw when the active page or readiness changes (caret moved to a new page,
+  // or the engine finished loading).
+  useEffect(() => {
+    if (localReady) redrawActivePage();
+  }, [localReady, caretPage, redrawActivePage]);
+
+  // Register the active page's canvas and draw into it as soon as it mounts.
+  const setCaretCanvas = useCallback(
+    (el: HTMLCanvasElement | null) => {
+      caretCanvasRef.current = el;
+      if (el) redrawActivePage();
+    },
+    [redrawActivePage],
+  );
 
   // Viewport virtualization: only pages in (or near) the scroll viewport mount a
   // page image; the rest are correctly-sized blank placeholders (sized from the
@@ -2482,10 +2554,14 @@ function CanvasEditor({
 
   const enqueue = useCallback(
     (command: string, params: Record<string, unknown> = {}, after?: (s: SessionState) => void) => {
+      // Apply to the client engine first so the active page redraws this keystroke
+      // instantly (engine.onApplied → redrawActivePage); the server runs the same
+      // command for persistence. No-op if the engine isn't loaded (server render).
+      engine?.apply(command, params);
       queue.current.push({ command, params, after });
       pump();
     },
-    [pump],
+    [engine, pump],
   );
 
   // Copy/cut: the engine returns the selected text; bridge it to the OS
@@ -2522,8 +2598,12 @@ function CanvasEditor({
   }, [enqueue, onError]);
 
   // Typed text: merge into a pending `text.insert` at the tail if there is one.
+  // This path pushes straight to the queue (bypassing `enqueue`) to coalesce fast
+  // typing into one server request — so apply to the client engine here too, per
+  // character, for an instant local redraw (the server gets the coalesced insert).
   const typeText = useCallback(
     (ch: string) => {
+      engine?.apply("text.insert", { text: ch });
       const q = queue.current;
       const tail = q[q.length - 1];
       if (tail && tail.command === "text.insert") {
@@ -2533,7 +2613,7 @@ function CanvasEditor({
       }
       pump();
     },
-    [pump],
+    [engine, pump],
   );
 
   // Drag extend: replace a pending extend's target with the latest point.
@@ -2863,6 +2943,8 @@ function CanvasEditor({
           objectBox={displayBox && displayBox.page === i ? displayBox : null}
           onObjectPointerDown={startObjectDrag}
           onMeasure={i === 0 ? setPageWidthPt : undefined}
+          localRender={localReady && i === caretPage}
+          localCanvasRef={localReady && i === caretPage ? setCaretCanvas : undefined}
         />
       ))}
       {menu && (
@@ -3038,6 +3120,8 @@ function PagePaper({
   objectBox,
   onObjectPointerDown,
   onMeasure,
+  localRender,
+  localCanvasRef,
 }: {
   id: string;
   page: number;
@@ -3053,6 +3137,11 @@ function PagePaper({
   objectBox: { rect: RectPt; deg: number; dragging: boolean } | null;
   onObjectPointerDown: (e: React.PointerEvent, mode: "move" | "resize" | "rotate", handle: ResizeHandle | null) => void;
   onMeasure?: (widthPt: number) => void;
+  /** When true, this page is drawn from the client engine into a <canvas> instead
+   *  of fetching the server image (the active page under client-side rendering). */
+  localRender?: boolean;
+  /** Receives the <canvas> element so the parent can draw into it. */
+  localCanvasRef?: (el: HTMLCanvasElement | null) => void;
 }) {
   // Double-buffer the page raster: `shownSrc` is the last fully-decoded image,
   // kept on screen while the new image loads underneath it, so an edit never
@@ -3071,6 +3160,16 @@ function PagePaper({
     [registerEl, page],
   );
 
+  // Canvas path: hand the element to the parent to draw into, and report this
+  // page's width once (the ruler needs it; the image path gets it from onLoad).
+  const canvasRef = useCallback(
+    (el: HTMLCanvasElement | null) => {
+      localCanvasRef?.(el);
+      if (el) onMeasure?.(widthPt);
+    },
+    [localCanvasRef, onMeasure, widthPt],
+  );
+
   return (
     <div
       className="paper"
@@ -3078,7 +3177,9 @@ function PagePaper({
       ref={ref}
       style={{ width: widthPt * zoom, height: heightPt * zoom }}
     >
-      {!active ? null : (
+      {!active ? null : localRender ? (
+        <canvas className="paper-img" ref={canvasRef} aria-hidden />
+      ) : (
         <>
           {shownSrc !== src && (
             <img className="paper-img" src={shownSrc} alt="" aria-hidden draggable={false} />

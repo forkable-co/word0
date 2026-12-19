@@ -29,8 +29,98 @@ export type { PageImage };
 export function drawPage(canvas: HTMLCanvasElement, img: PageImage): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  canvas.width = img.width;
-  canvas.height = img.height;
-  const data = new ImageData(new Uint8ClampedArray(img.pixels), img.width, img.height);
-  ctx.putImageData(data, 0, 0);
+  // Read the dimensions BEFORE `pixels`, which consumes (frees) the PageImage —
+  // reading width/height afterwards would hit a freed pointer.
+  const w = img.width;
+  const h = img.height;
+  const px = img.pixels;
+  canvas.width = w;
+  canvas.height = h;
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(px), w, h), 0, 0);
+}
+
+/** How many device pixels per layout point the active page renders at (matches the
+ *  server page images' scale so switching between them is seamless). */
+export const ACTIVE_SCALE = 2;
+
+/**
+ * The client-side engine for one document: applies every edit command locally (so
+ * the active page updates with no server round-trip) and renders a page to a
+ * canvas. It is the single interactive authority; the server runs the same command
+ * stream for persistence/export/a11y, so the two never diverge. Edits reach it from
+ * both the canvas (typing) and the ribbon (formatting) — they all call `apply`.
+ *
+ * If the wasm never loads, `ready` stays false and callers fall back to
+ * server-rendered page images; nothing here throws into the edit path.
+ */
+export class ClientEngine {
+  private editor: Editor | null = null;
+  /** Bumped on every id load so a late async load can't clobber a newer one. */
+  private token = 0;
+  ready = false;
+  /** Set by the canvas: called after each applied edit so it can redraw. */
+  onApplied: (() => void) | null = null;
+
+  /** Load (or reload) the document from its raw .docx bytes. Safe to call again
+   *  to re-seed after a server resync. Returns false if the engine is unavailable. */
+  async load(bytes: Uint8Array): Promise<boolean> {
+    const mine = ++this.token;
+    try {
+      await initEngine();
+    } catch {
+      return false;
+    }
+    if (mine !== this.token) return false; // a newer load started
+    this.editor?.free();
+    try {
+      this.editor = Editor.fromDocx(bytes);
+    } catch {
+      this.editor = null;
+      this.ready = false;
+      return false;
+    }
+    this.ready = true;
+    this.onApplied?.();
+    return true;
+  }
+
+  /** Apply one engine command (same id/params sent to the server). Returns true if
+   *  it was applied locally; notifies the canvas to redraw. A failure here is
+   *  non-fatal — the server render still arrives. */
+  apply(command: string, params: unknown): boolean {
+    if (!this.editor) return false;
+    try {
+      this.editor.execute(command, JSON.stringify(params ?? {}));
+    } catch {
+      return false;
+    }
+    this.onApplied?.();
+    return true;
+  }
+
+  /** Render `page` into `canvas` locally. Returns false if unavailable/out of range. */
+  renderInto(canvas: HTMLCanvasElement, page: number, scale = ACTIVE_SCALE): boolean {
+    if (!this.editor) return false;
+    // Never let a render error crash the app — fall back to the server image.
+    try {
+      const img = this.editor.renderPage(page, scale);
+      if (!img) return false;
+      drawPage(canvas, img);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  pageCount(): number {
+    return this.editor?.pageCount() ?? 0;
+  }
+
+  /** Invalidate without freeing wasm (e.g. on id change before the next load). */
+  reset(): void {
+    this.token++;
+    this.editor?.free();
+    this.editor = null;
+    this.ready = false;
+  }
 }
