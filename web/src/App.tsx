@@ -2159,7 +2159,18 @@ function FindReplace({
 // requests, not dozens, while order is always preserved (merges touch only the
 // pending tail; everything else is appended).
 
-const RENDER_SCALE = 2;
+// Device-pixel-matched page render scale. Each page is rasterised at exactly the
+// resolution it's shown at — CSS size (`widthPt * zoom`) × the display's
+// devicePixelRatio — so the browser does NO resampling when it paints the bitmap.
+// The old fixed 2× bitmap shown at ~0.5× CSS was a 2:1 downscale, and a browser's
+// downsampler (Firefox's especially) drops 1-device-pixel hairlines like table cell
+// rules — the table's space was reserved but its borders/cells vanished. Matching
+// device pixels keeps every hairline crisp, in every browser, at every zoom.
+function pageScale(zoom: number): number {
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  // Never below 1×, so zooming out can't reintroduce sub-pixel hairlines.
+  return Math.max(1, zoom * dpr);
+}
 
 // A stable identity for an object box across layout refetches (index is not
 // stable as the document changes): its anchor position.
@@ -2434,14 +2445,15 @@ function CanvasEditor({
   const redrawLocalPage = useCallback(
     (p: number) => {
       const cv = localCanvases.current.get(p);
-      if (engine && cv) engine.renderInto(cv, p, RENDER_SCALE);
+      if (engine && cv) engine.renderInto(cv, p, pageScale(zoom));
     },
-    [engine],
+    [engine, zoom],
   );
   const redrawAllLocal = useCallback(() => {
     if (!engine) return;
-    for (const [p, cv] of localCanvases.current) engine.renderInto(cv, p, RENDER_SCALE);
-  }, [engine]);
+    const scale = pageScale(zoom);
+    for (const [p, cv] of localCanvases.current) engine.renderInto(cv, p, scale);
+  }, [engine, zoom]);
   // Repaint the on-screen pages other than the caret's on a short debounce, so an
   // edit that reflows following pages coalesces into one burst once typing pauses
   // and never makes every visible page re-rasterise on each keystroke (which would
@@ -3320,7 +3332,8 @@ function PagePaper({
   // without this the page goes white for that long on every change). The URL is
   // keyed on the page's content fingerprint (`imageKey`), so it changes — and the
   // page refetches — only when this page's content actually changed.
-  const src = api.pageUrl(id, page, imageKey, RENDER_SCALE);
+  const scale = pageScale(zoom);
+  const src = api.pageUrl(id, page, imageKey, scale);
   const [shownSrc, setShownSrc] = useState(src);
 
   // Size from the server's layout dimensions, so an off-screen page is a
@@ -3362,7 +3375,7 @@ function PagePaper({
             draggable={false}
             style={shownSrc !== src ? { position: "absolute", inset: 0 } : undefined}
             onLoad={(e) => {
-              onMeasure?.(e.currentTarget.naturalWidth / RENDER_SCALE);
+              onMeasure?.(e.currentTarget.naturalWidth / scale);
               setShownSrc(src);
             }}
           />
