@@ -47,15 +47,16 @@ async fn load_viewable(
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select bytes, version from documents where id = $1")
+    let row = sqlx::query("select bytes, format, version from documents where id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
     tx.commit().await?;
     let row = row.ok_or(AppError::NotFound)?;
     let bytes: Vec<u8> = row.get("bytes");
+    let format: String = row.get("format");
     let version: i64 = row.get("version");
-    let doc = wordcraft_docx::read(&bytes)
+    let doc = crate::doc_format::read(&format, &bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
     Ok((doc, version))
 }

@@ -50,18 +50,21 @@ pub(crate) async fn ensure_handle(
     if let Some(h) = st.live.get((tenant, id)) {
         return Ok(h);
     }
-    let row = sqlx::query("select bytes, version from documents where id = $1")
+    let row = sqlx::query("select bytes, format, version from documents where id = $1")
         .bind(id)
         .fetch_optional(&mut **tx)
         .await?;
     let row = row.ok_or(AppError::NotFound)?;
     let bytes: Vec<u8> = row.get("bytes");
+    let format: String = row.get("format");
     let version: i64 = row.get("version");
-    let doc = wordcraft_docx::read(&bytes)
+    let doc = crate::doc_format::read(&format, &bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
-    Ok(st
-        .live
-        .get_or_insert((tenant, id), DocCtx::new(doc), version))
+    Ok(st.live.get_or_insert(
+        (tenant, id),
+        DocCtx::new_with_format(doc, &format),
+        version,
+    ))
 }
 
 /// The document state returned by open/run, as JSON.
@@ -287,7 +290,9 @@ async fn flush_once(
         return Ok(());
     }
     let (_, _, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
-    let out = handle.ctx.serialize_docx().map_err(map_cmd_err)?;
+    // Persist in the document's own stored format (write-behind); docx keeps its
+    // exact previous path, other formats serialise through the gateway.
+    let out = handle.ctx.serialize().map_err(map_cmd_err)?;
     let mut tx = zero_tenant::begin_tenant(pool, tenant).await?;
     let new_version: Option<i64> = sqlx::query_scalar(
         "update documents set bytes = $1, byte_len = $2, word_count = $3, \

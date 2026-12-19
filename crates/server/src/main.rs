@@ -14,6 +14,7 @@ mod auth;
 mod authz;
 mod commands;
 mod config;
+mod doc_format;
 mod error;
 mod live;
 mod openapi;

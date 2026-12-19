@@ -37,6 +37,7 @@ wordcraft-pdf = { path = "../wordcraft/crates/pdf" }
 wordcraft-layout = { path = "../wordcraft/crates/layout" }
 wordcraft-render = { path = "../wordcraft/crates/render" }
 wordcraft-fonts = { path = "../wordcraft/crates/fonts" }
+wordcraft-formats = { path = "../wordcraft/crates/formats" }
 
 # --- word0's own crates ---------------------------------------------------------
 # Deterministic metric-compatible font bundle, shared by the server and (by path,

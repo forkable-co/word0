@@ -38,6 +38,7 @@ use crate::{
         documents::get_one,
         documents::get_pdf,
         documents::get_raw,
+        documents::get_download,
         documents::compare,
         documents::compare_upload,
         pages::page_info,

@@ -4591,6 +4591,7 @@ dependencies = [
  "wordcraft-doc",
  "wordcraft-docx",
  "wordcraft-engine",
+ "wordcraft-formats",
  "wordcraft-layout",
  "wordcraft-pdf",
  "wordcraft-render",

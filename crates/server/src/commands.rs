@@ -46,13 +46,24 @@ pub struct DocCtx {
     /// Throttled cache of the last `commands_disabled` result (see
     /// `DISABLED_THROTTLE`).
     disabled_cache: Mutex<Option<DisabledCache>>,
+    /// The file format this document is stored as (`docx`, `md`, `rtf`, …).
+    /// Write-behind serialises back to it; see `crate::doc_format`.
+    format: String,
 }
 
 impl DocCtx {
+    /// A session for a `.docx` document (the default format). Used widely by tests;
+    /// the live route uses [`DocCtx::new_with_format`] with the stored format.
     pub fn new(doc: Document) -> Self {
+        Self::new_with_format(doc, crate::doc_format::DEFAULT_FORMAT)
+    }
+
+    /// A session for a document stored as `format`.
+    pub fn new_with_format(doc: Document, format: &str) -> Self {
         Self {
             session: Mutex::new(Session::new(doc)),
             disabled_cache: Mutex::new(None),
+            format: crate::doc_format::normalize(format),
         }
     }
 
@@ -71,8 +82,16 @@ impl DocCtx {
         session.doc
     }
 
-    /// Serialize the current document to `.docx` bytes without consuming the ctx,
-    /// so a long-lived (cached) session can be persisted after each write.
+    /// Serialize the current document to its stored format's bytes without
+    /// consuming the ctx, so a long-lived (cached) session can be persisted after
+    /// each write (write-behind). Dispatches on [`DocCtx::format`].
+    pub fn serialize(&self) -> Result<Vec<u8>, CommandError> {
+        let session = self.lock()?;
+        crate::doc_format::write(&self.format, &session.doc).map_err(CommandError::Failed)
+    }
+
+    /// Serialize the current document to `.docx` bytes regardless of its stored
+    /// format — used to seed the client-side engine, which always reads docx.
     pub fn serialize_docx(&self) -> Result<Vec<u8>, CommandError> {
         let session = self.lock()?;
         wordcraft_docx::write(&session.doc)

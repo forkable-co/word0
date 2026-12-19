@@ -59,8 +59,19 @@ pub async fn create(
 ) -> Result<Json<CreatedDocument>> {
     let user = require_user(&session).await?;
 
-    let doc =
-        wordcraft_docx::read(&body).map_err(|_| AppError::BadRequest("could not parse .docx"))?;
+    // The document's format: an explicit `x-format`, else the `x-filename`
+    // extension, else docx (the historical default). Unknown extensions fall back
+    // to docx so an unlabelled upload behaves exactly as before.
+    let format = header_str(&headers, "x-format")
+        .map(|f| crate::doc_format::normalize(&f))
+        .filter(|f| crate::doc_format::is_supported(f))
+        .or_else(|| {
+            header_str(&headers, "x-filename").and_then(|n| crate::doc_format::detect_from_filename(&n))
+        })
+        .unwrap_or_else(|| crate::doc_format::DEFAULT_FORMAT.to_string());
+
+    let doc = crate::doc_format::read(&format, &body)
+        .map_err(|_| AppError::BadRequest("could not parse document in the given format"))?;
     let text = doc.plain_text(StoryRef::Body);
     let words = text.split_whitespace().count();
     let byte_len = body.len();
@@ -69,10 +80,11 @@ pub async fn create(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into documents (tenant_id, title, format, byte_len, word_count, bytes) \
-         values ($1, $2, 'docx', $3, $4, $5) returning id",
+         values ($1, $2, $3, $4, $5, $6) returning id",
     )
     .bind(user.tenant_id)
     .bind(&title)
+    .bind(&format)
     .bind(byte_len as i32)
     .bind(words as i32)
     .bind(body.as_ref())
@@ -103,6 +115,10 @@ pub struct DocumentSummary {
     id: Uuid,
     title: String,
     format: String,
+    /// Whether the stored format is lossy (md, txt, …): saving keeps only what the
+    /// format can represent, so the UI can warn before an edit/download discards
+    /// formatting. Derived from `format`; see `crate::doc_format::is_lossy`.
+    lossy: bool,
     byte_len: i32,
     word_count: i32,
     created_at: String,
@@ -112,10 +128,12 @@ pub struct DocumentSummary {
 }
 
 fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
+    let format: String = r.get("format");
     DocumentSummary {
         id: r.get("id"),
         title: r.get("title"),
-        format: r.get("format"),
+        lossy: crate::doc_format::is_lossy(&format),
+        format,
         byte_len: r.get("byte_len"),
         word_count: r.get("word_count"),
         created_at: r.get("created_at"),
@@ -233,7 +251,7 @@ pub async fn get_pdf(
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select title, bytes from documents where id = $1")
+    let row = sqlx::query("select title, bytes, format from documents where id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
@@ -241,8 +259,9 @@ pub async fn get_pdf(
     let row = row.ok_or(AppError::NotFound)?;
     let title: String = row.get("title");
     let bytes: Vec<u8> = row.get("bytes");
+    let format: String = row.get("format");
 
-    let doc = wordcraft_docx::read(&bytes)
+    let doc = crate::doc_format::read(&format, &bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
     let pdf = wordcraft_pdf::export(&doc, &Default::default())
         .map_err(|e| AppError::Internal(anyhow::anyhow!("pdf export failed: {e}")))?;
@@ -290,13 +309,26 @@ pub async fn get_raw(
     if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select bytes from documents where id = $1")
+    let row = sqlx::query("select bytes, format from documents where id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
     tx.commit().await?;
     let row = row.ok_or(AppError::NotFound)?;
-    let bytes: Vec<u8> = row.get("bytes");
+    let stored: Vec<u8> = row.get("bytes");
+    let format: String = row.get("format");
+    // The client-side (WASM) engine always reads .docx, so hand it docx whatever
+    // the document is stored as. A docx document returns its stored bytes
+    // unchanged (the previous behaviour); other formats are parsed and re-written
+    // as docx for the session seed.
+    let bytes = if crate::doc_format::normalize(&format) == crate::doc_format::DEFAULT_FORMAT {
+        stored
+    } else {
+        let doc = crate::doc_format::read(&format, &stored)
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
+        wordcraft_docx::write(&doc)
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("docx seed failed: {e:?}")))?
+    };
     Ok((
         [(
             CONTENT_TYPE,
@@ -322,6 +354,97 @@ fn pdf_filename(title: &str) -> String {
         .collect();
     let stem = stem.trim_matches('_');
     format!("{}.pdf", if stem.is_empty() { "document" } else { stem })
+}
+
+/// A safe ASCII filename stem (no quotes, control chars or path separators), for a
+/// `Content-Disposition` filename.
+fn safe_stem(title: &str) -> String {
+    let stem: String = title
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(80)
+        .collect();
+    let stem = stem.trim_matches('_');
+    if stem.is_empty() { "document".to_string() } else { stem.to_string() }
+}
+
+/// Query for [`get_download`]: an optional target format to convert to.
+#[derive(Deserialize)]
+pub struct DownloadQuery {
+    /// Format extension to convert to (`md`, `txt`, `rtf`, `odt`, `tex`, `docx`…).
+    /// Omitted: the document's own stored format.
+    pub format: Option<String>,
+}
+
+/// `GET /v1/documents/{id}/download[?format=ext]` — the document as a downloadable
+/// file: its own stored format by default, or converted to `format`. This is the
+/// user-facing "Save a copy / Download as…" (PDF has its own `/pdf` endpoint).
+/// Flushes the live session first so the bytes reflect unsaved edits (write-behind).
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/download", tag = "documents",
+    params(
+        ("id" = Uuid, Path, description = "Document id"),
+        ("format" = Option<String>, Query, description = "Target format (md, txt, rtf, odt, tex, docx); default is the stored format"),
+    ),
+    responses(
+        (status = 200, description = "The document's bytes in the chosen format", body = Vec<u8>),
+        (status = 400, description = "Unsupported target format"),
+        (status = 404, description = "Not found, or not viewable by the caller"),
+    ),
+)]
+pub async fn get_download(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+    Query(q): Query<DownloadQuery>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    let row = sqlx::query("select title, bytes, format from documents where id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let title: String = row.get("title");
+    let stored: Vec<u8> = row.get("bytes");
+    let stored_format = crate::doc_format::normalize(&row.get::<String, _>("format"));
+
+    let target = match q.format {
+        Some(f) => {
+            let n = crate::doc_format::normalize(&f);
+            if !crate::doc_format::is_supported(&n) {
+                return Err(AppError::BadRequest("unsupported download format"));
+            }
+            n
+        }
+        None => stored_format.clone(),
+    };
+
+    let bytes = if target == stored_format {
+        stored
+    } else {
+        let doc = crate::doc_format::read(&stored_format, &stored)
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
+        crate::doc_format::write(&target, &doc)
+            .map_err(|_| AppError::BadRequest("could not convert to the requested format"))?
+    };
+
+    let filename = format!("{}.{}", safe_stem(&title), target);
+    Ok((
+        [
+            (CONTENT_TYPE, crate::doc_format::content_type(&target).to_string()),
+            (CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+        ],
+        bytes,
+    ))
 }
 
 /// Compare or Combine. Both run the engine's diff; Word treats Combine as the
@@ -707,6 +830,12 @@ async fn require_manage(
 fn title_from_headers(headers: &HeaderMap) -> Option<String> {
     let t = headers.get("x-title").and_then(|v| v.to_str().ok())?.trim();
     (!t.is_empty()).then(|| t.chars().take(200).collect())
+}
+
+/// A trimmed, non-empty request-header value (ASCII-safe), capped for safety.
+fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
+    let v = headers.get(name).and_then(|v| v.to_str().ok())?.trim();
+    (!v.is_empty()).then(|| v.chars().take(200).collect())
 }
 
 /// First non-empty line of the body, as a fallback title.
