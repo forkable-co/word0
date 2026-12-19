@@ -12,12 +12,16 @@
 //! lists that catalog. `document.get_text`/`append_paragraph` are convenience
 //! wrappers over the same session.
 
+use std::collections::hash_map::DefaultHasher;
+use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use wordcraft_doc::{Block, CharProps, Document, Paragraph, StoryRef};
 use wordcraft_engine::Session;
+use wordcraft_layout::{Page, Placed};
 use wordcraft_render::{RenderOptions, render_page};
 use zero_command::{Command, CommandError, CommandMeta, Registry, Risk};
 
@@ -84,9 +88,31 @@ impl DocCtx {
         Ok(Some(png))
     }
 
-    /// Number of pages the document currently lays out to, from the cached layout.
-    pub fn page_count(&self) -> Result<usize, CommandError> {
-        Ok(self.lock()?.layout().pages.len())
+    /// A per-page content fingerprint (hex) for every page the document lays out
+    /// to, taken from the cached layout. The client keys each page image URL on
+    /// its own fingerprint, so an edit refetches only the page(s) it actually
+    /// reflowed — the same thing WordCraft's desktop canvas does, where each
+    /// page's cached raster is keyed on `page_content_key` plus the render inputs.
+    /// Unchanged paragraphs keep the same `Arc<ParaLayout>` (a layout-cache hit
+    /// returns the same pointer), which is what makes a key stable across renders;
+    /// this is only meaningful because renders share the live session's
+    /// incremental cache.
+    pub fn page_keys(&self) -> Result<Vec<String>, CommandError> {
+        let (lay, salt) = {
+            let mut session = self.lock()?;
+            let lay = session.layout();
+            let salt = render_inputs_salt(&session.doc);
+            (lay, salt)
+        };
+        Ok(lay
+            .pages
+            .iter()
+            .map(|p| {
+                let mut h = DefaultHasher::new();
+                (salt, page_content_key(p)).hash(&mut h);
+                format!("{:016x}", h.finish())
+            })
+            .collect())
     }
 
     /// Compare or combine this document (the *original*) against a *revised*
@@ -243,7 +269,6 @@ impl DocCtx {
     pub fn object_layout(&self) -> Result<Value, CommandError> {
         use wordcraft_doc::Pos;
         use wordcraft_doc::para::OBJ;
-        use wordcraft_layout::Placed;
 
         let mut session = self.lock()?;
         let lay = session.layout();
@@ -390,6 +415,110 @@ fn normalize_author(name: &str) -> String {
 
 /// A drawing's kind for the Alt-Text pane, mirroring the engine accessibility
 /// checker's `what` labels (the engine's own `kind_of` is private).
+/// Streams `Debug` output straight into a hasher without an intermediate
+/// `String` (mirrors WordCraft's canvas `HashFmt`).
+struct HashFmt<'a>(&'a mut DefaultHasher);
+
+impl std::fmt::Write for HashFmt<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
+}
+
+/// Fingerprint of a page's laid-out content — a port of WordCraft's
+/// `page_content_key` (its ui-egui canvas), the hash its own renderer keys each
+/// page's cached texture on. `Placed::Lines` is keyed on the `Arc<ParaLayout>`
+/// pointer: an unchanged paragraph is a layout-cache hit that returns the same
+/// `Arc`, so its contribution is stable; a reflowed paragraph gets a fresh `Arc`
+/// (and/or new x/y) and the key changes. `Cell`/`Object` carry no pixels of their
+/// own (their contents are placed separately), so they add nothing.
+fn page_content_key(page: &Page) -> u64 {
+    let mut h = DefaultHasher::new();
+    (page.w.to_bits(), page.h.to_bits()).hash(&mut h);
+    for list in [&page.items, &page.header, &page.footer] {
+        list.len().hash(&mut h);
+        for it in list.iter() {
+            std::mem::discriminant(it).hash(&mut h);
+            match it {
+                Placed::Lines { para, l0, l1, x, y, turn, .. } => {
+                    (Arc::as_ptr(para) as usize, l0, l1, x.to_bits(), y.to_bits(), turn)
+                        .hash(&mut h);
+                }
+                Placed::Fill { rect, color } => {
+                    (
+                        rect.x.to_bits(), rect.y.to_bits(), rect.w.to_bits(), rect.h.to_bits(),
+                        color.0, color.1, color.2,
+                    )
+                        .hash(&mut h);
+                }
+                Placed::Rule { x0, y0, x1, y1, border } => {
+                    (x0.to_bits(), y0.to_bits(), x1.to_bits(), y1.to_bits()).hash(&mut h);
+                    let _ = write!(HashFmt(&mut h), "{border:?}");
+                }
+                Placed::Image { rect, media, crop, spin, fx, .. } => {
+                    (rect.x.to_bits(), rect.y.to_bits(), rect.w.to_bits(), rect.h.to_bits())
+                        .hash(&mut h);
+                    media.hash(&mut h);
+                    for c in crop {
+                        c.to_bits().hash(&mut h);
+                    }
+                    let _ = write!(HashFmt(&mut h), "{spin:?}|{fx:?}");
+                }
+                Placed::Shape {
+                    rect, kind, fill, stroke, stroke_width, effects, freeform, spin, extra, ..
+                } => {
+                    (
+                        rect.x.to_bits(), rect.y.to_bits(), rect.w.to_bits(), rect.h.to_bits(),
+                        stroke_width.to_bits(),
+                    )
+                        .hash(&mut h);
+                    freeform.as_ref().map(|f| Arc::as_ptr(f) as usize).hash(&mut h);
+                    let _ = write!(
+                        HashFmt(&mut h),
+                        "{kind:?}|{fill:?}|{stroke:?}|{effects:?}|{spin:?}|{extra:?}"
+                    );
+                }
+                Placed::Graphic { rect, graphic, spin, .. } => {
+                    (
+                        Arc::as_ptr(graphic) as usize,
+                        rect.x.to_bits(), rect.y.to_bits(), rect.w.to_bits(), rect.h.to_bits(),
+                    )
+                        .hash(&mut h);
+                    let _ = write!(HashFmt(&mut h), "{spin:?}");
+                }
+                Placed::Clip { rect, spin, items } => {
+                    (rect.x.to_bits(), rect.y.to_bits(), rect.w.to_bits(), rect.h.to_bits())
+                        .hash(&mut h);
+                    let _ = write!(HashFmt(&mut h), "{spin:?}|{items:?}");
+                }
+                Placed::Cell { .. } | Placed::Object { .. } => {}
+            }
+        }
+    }
+    h.finish()
+}
+
+/// Fingerprint of the document-wide inputs that change how any page rasterizes
+/// but don't reshape paragraphs — so they would not show up in
+/// [`page_content_key`]: page colour, page picture, watermark and the media set.
+/// Folded into every page key so e.g. a page-colour change refetches all pages.
+/// Mirrors the render-input half of WordCraft's `view_key`.
+fn render_inputs_salt(doc: &Document) -> u64 {
+    let mut h = DefaultHasher::new();
+    doc.settings.page_color.map(|c| (c.0, c.1, c.2)).hash(&mut h);
+    let _ = write!(
+        HashFmt(&mut h),
+        "{:?}|{:?}",
+        doc.settings.page_picture, doc.settings.watermark
+    );
+    doc.media.len().hash(&mut h);
+    for k in doc.media.keys() {
+        k.hash(&mut h);
+    }
+    h.finish()
+}
+
 fn object_kind(o: &wordcraft_doc::InlineObject) -> &'static str {
     use wordcraft_doc::InlineObject as O;
     match o {
@@ -902,6 +1031,57 @@ mod tests {
             after["bold"],
             json!(true),
             "toggling bold turns the state on"
+        );
+    }
+
+    #[tokio::test]
+    async fn page_keys_are_stable_and_change_only_for_edited_pages() {
+        // The canvas keys each page image URL on these fingerprints, so an edit
+        // must refetch only the page(s) it changed. Two guarantees matter: the
+        // keys don't churn when nothing changes (or every page would refetch on
+        // every edit), and an edit confined to one page leaves the others' keys
+        // untouched. Neither is visible by inspection.
+        let mut text = String::from("A\n"); // a short first line that won't reflow
+        for i in 0..120 {
+            text.push_str(&format!(
+                "Filler paragraph {i} with enough words to fill out the page nicely.\n"
+            ));
+        }
+        let ctx = DocCtx::new(Document::from_text(&text));
+        let reg = registry();
+
+        let before = ctx.page_keys().expect("page_keys");
+        assert!(
+            before.len() >= 2,
+            "the sample document spans multiple pages (got {})",
+            before.len()
+        );
+        // The layout cache returns the same `Arc<ParaLayout>` for an unchanged
+        // paragraph, so the same document yields the same keys every call.
+        assert_eq!(
+            before,
+            ctx.page_keys().expect("page_keys again"),
+            "keys are stable when nothing changed"
+        );
+
+        // Insert one character at the document start (page 0) — too little to
+        // reflow the short first line or push content onto another page.
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "text.insert", "params": { "text": "X" } }),
+            true,
+        )
+        .await
+        .expect("insert");
+
+        let after = ctx.page_keys().expect("page_keys after edit");
+        assert_eq!(after.len(), before.len(), "the edit added/removed no page");
+        assert_ne!(after[0], before[0], "the edited page's key changed");
+        assert_eq!(
+            after[after.len() - 1],
+            before[before.len() - 1],
+            "an unedited page keeps its key, so the canvas won't refetch it"
         );
     }
 

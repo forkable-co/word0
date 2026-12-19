@@ -425,10 +425,12 @@ export const api = {
    *  for the accessible-text layer, agents and search. View-gated. */
   inspect: (id: string) => json<DocumentInspect>("GET", `/v1/documents/${id}/inspect`),
 
-  /** URL of one laid-out page rendered to PNG (0-based). `v` cache-busts per
-   *  document version; `scale` is device pixels per layout point. */
-  pageUrl: (id: string, page: number, version: number, scale = 1.5) =>
-    `/v1/documents/${id}/pages/${page}?v=${version}&scale=${scale}`,
+  /** URL of one laid-out page rendered to PNG (0-based). `bust` cache-busts the
+   *  browser cache: pass the page's content fingerprint (`PageInfo.keys[page]`)
+   *  so the URL — and thus the fetch and server render — changes only when that
+   *  page's content changes. `scale` is device pixels per layout point. */
+  pageUrl: (id: string, page: number, bust: string | number, scale = 1.5) =>
+    `/v1/documents/${id}/pages/${page}?v=${bust}&scale=${scale}`,
 
   listCommands: () => json<CommandMeta[]>("GET", "/v1/commands"),
 
