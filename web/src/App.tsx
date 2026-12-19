@@ -2267,15 +2267,31 @@ function CanvasEditor({
   // Page images are keyed on a per-page content fingerprint (PageInfo.keys), so
   // an edit refetches only the page(s) it actually reflowed — every other page
   // keeps an identical URL and stays cached, the way WordCraft re-rasters only
-  // the pages that changed. The structured read-model (document.inspect) is
-  // heavier and feeds only the off-screen a11y layer, so it still settles to a
-  // debounced version: a burst of edits collapses to one inspect refresh once
-  // typing pauses.
+  // the pages that changed.
+  //
+  // But an edit that changes content shifts everything below it: deleting a
+  // selection reflows every following page, so *all* their keys change at once.
+  // Rendering that whole burst at the live key would make the caret's own page
+  // compete with ~dozens of off-screen re-renders for CPU, and the page the user
+  // is looking at would lag. So we prioritize: the caret's page always uses the
+  // live key (renders immediately), while every other page uses a key snapshot
+  // that settles 300ms after the last change — off-screen reflow coalesces into
+  // one burst once editing pauses, and never delays the visible page. (This is
+  // the web stand-in for WordCraft rastering the caret page synchronously and
+  // the rest on worker threads.) The same debounce drives the heavier,
+  // off-screen document.inspect a11y read.
   const [renderVersion, setRenderVersion] = useState(version);
   useEffect(() => {
     const t = setTimeout(() => setRenderVersion(version), 300);
     return () => clearTimeout(t);
   }, [version]);
+  const caretPage = selection?.caret?.page ?? -1;
+  // Off-caret pages follow this debounced snapshot of the per-page keys.
+  const [deferredKeys, setDeferredKeys] = useState<string[]>(info?.keys ?? []);
+  useEffect(() => {
+    const t = setTimeout(() => setDeferredKeys(info?.keys ?? []), 300);
+    return () => clearTimeout(t);
+  }, [info?.keys]);
 
   // The structured read-model (document.inspect), for the accessible-text layer
   // behind the rendered pages. Debounced (renderVersion): best-effort, not visual.
@@ -2772,7 +2788,9 @@ function CanvasEditor({
           id={id}
           page={i}
           count={info.count}
-          imageKey={info.keys[i] ?? version}
+          imageKey={
+            (i === caretPage ? info.keys[i] : deferredKeys[i] ?? info.keys[i]) ?? version
+          }
           zoom={zoom}
           caret={caret && caret.page === i ? caret : null}
           rects={rects.filter((r) => r.page === i)}
