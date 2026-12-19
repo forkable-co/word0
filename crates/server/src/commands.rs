@@ -88,16 +88,23 @@ impl DocCtx {
         Ok(Some(png))
     }
 
-    /// A per-page content fingerprint (hex) for every page the document lays out
-    /// to, taken from the cached layout. The client keys each page image URL on
-    /// its own fingerprint, so an edit refetches only the page(s) it actually
-    /// reflowed — the same thing WordCraft's desktop canvas does, where each
-    /// page's cached raster is keyed on `page_content_key` plus the render inputs.
-    /// Unchanged paragraphs keep the same `Arc<ParaLayout>` (a layout-cache hit
-    /// returns the same pointer), which is what makes a key stable across renders;
-    /// this is only meaningful because renders share the live session's
-    /// incremental cache.
-    pub fn page_keys(&self) -> Result<Vec<String>, CommandError> {
+    /// Per page, its `(content fingerprint, width, height)` — the fingerprint is
+    /// a hex hash, the dimensions are layout points — taken from the cached
+    /// layout in one pass.
+    ///
+    /// The client keys each page image URL on its fingerprint, so an edit
+    /// refetches only the page(s) it actually reflowed — the same thing
+    /// WordCraft's desktop canvas does, where each page's cached raster is keyed
+    /// on `page_content_key` plus the render inputs. Unchanged paragraphs keep the
+    /// same `Arc<ParaLayout>` (a layout-cache hit returns the same pointer), which
+    /// is what makes a key stable across renders; this is only meaningful because
+    /// renders share the live session's incremental cache.
+    ///
+    /// The dimensions let the client size each page's placeholder *before* its
+    /// image loads, so it can render only the pages in view and leave the rest as
+    /// correctly-sized blanks — keeping render load independent of document
+    /// length.
+    pub fn page_descriptors(&self) -> Result<Vec<(String, f32, f32)>, CommandError> {
         let (lay, salt) = {
             let mut session = self.lock()?;
             let lay = session.layout();
@@ -110,7 +117,7 @@ impl DocCtx {
             .map(|p| {
                 let mut h = DefaultHasher::new();
                 (salt, page_content_key(p)).hash(&mut h);
-                format!("{:016x}", h.finish())
+                (format!("{:016x}", h.finish()), p.w, p.h)
             })
             .collect())
     }
@@ -1049,8 +1056,15 @@ mod tests {
         }
         let ctx = DocCtx::new(Document::from_text(&text));
         let reg = registry();
+        let keys = |ctx: &DocCtx| -> Vec<String> {
+            ctx.page_descriptors()
+                .expect("page_descriptors")
+                .into_iter()
+                .map(|(k, _, _)| k)
+                .collect()
+        };
 
-        let before = ctx.page_keys().expect("page_keys");
+        let before = keys(&ctx);
         assert!(
             before.len() >= 2,
             "the sample document spans multiple pages (got {})",
@@ -1058,11 +1072,7 @@ mod tests {
         );
         // The layout cache returns the same `Arc<ParaLayout>` for an unchanged
         // paragraph, so the same document yields the same keys every call.
-        assert_eq!(
-            before,
-            ctx.page_keys().expect("page_keys again"),
-            "keys are stable when nothing changed"
-        );
+        assert_eq!(before, keys(&ctx), "keys are stable when nothing changed");
 
         // Insert one character at the document start (page 0) — too little to
         // reflow the short first line or push content onto another page.
@@ -1075,7 +1085,7 @@ mod tests {
         .await
         .expect("insert");
 
-        let after = ctx.page_keys().expect("page_keys after edit");
+        let after = keys(&ctx);
         assert_eq!(after.len(), before.len(), "the edit added/removed no page");
         assert_ne!(after[0], before[0], "the edited page's key changed");
         assert_eq!(
