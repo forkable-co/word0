@@ -628,7 +628,20 @@ function Editor({
           cmdMeta={cmdMeta}
           disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {
-            void run(cmdId, params ?? {});
+            // A freshly inserted table must show visible gridlines even when the
+            // document's TableGrid style defines faint (e.g. light-grey) borders:
+            // chain an explicit all-black 0.5pt border on the new table. Routed
+            // through runSeq so the client and server engines replay the identical
+            // two-command stream and never diverge (the caret sits inside the new
+            // table after insert, so table.borders targets it).
+            if (cmdId === "insert.table") {
+              void runSeq([
+                { command: "insert.table", params: params ?? {} },
+                { command: "table.borders", params: { kind: "all", color: "000000", width: 0.5 } },
+              ]);
+            } else {
+              void run(cmdId, params ?? {});
+            }
           }}
           onOpenBackstage={() => setBackstage(true)}
           onOpenFind={setFindMode}
