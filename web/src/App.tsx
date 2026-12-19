@@ -2260,6 +2260,10 @@ function CanvasEditor({
   const queue = useRef<QueuedCmd[]>([]);
   const running = useRef(false);
   const dragging = useRef(false);
+  // A `pointerdown` carries no reliable click count (PointerEvent.detail is 0 in
+  // Chrome), so double-click-to-select-word / triple-click-to-select-paragraph is
+  // tracked by hand: a repeat primary click near the same spot, soon after.
+  const lastClick = useRef<{ t: number; x: number; y: number; page: number; n: number } | null>(null);
   // Set on teardown (document/view change): a queued command must not run later,
   // and an in-flight response must not apply to a session that's gone.
   const cancelled = useRef(false);
@@ -2670,16 +2674,31 @@ function CanvasEditor({
         enqueue("select.range", obj.select as unknown as Record<string, unknown>);
         setSelectedKey(objectKey(obj));
         dragging.current = false;
+        lastClick.current = null;
         return;
       }
       setSelectedKey(null);
     }
-    if (e.detail >= 3) {
+    // Multi-click: a second/third primary click near the same spot, within the
+    // double-click window, selects the word / paragraph. `e.detail` can't be used
+    // here (0 on pointerdown), so count clicks ourselves.
+    const now = Date.now();
+    const prev = lastClick.current;
+    const near =
+      e.button === 0 &&
+      prev != null &&
+      prev.page === pt.page &&
+      now - prev.t < 450 &&
+      Math.abs(prev.x - pt.x) < 4 &&
+      Math.abs(prev.y - pt.y) < 4;
+    const clicks = near && prev ? Math.min(prev.n + 1, 3) : 1;
+    lastClick.current = { t: now, x: pt.x, y: pt.y, page: pt.page, n: clicks };
+    if (clicks >= 3) {
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
       enqueue("select.paragraph", {});
       return;
     }
-    if (e.detail === 2) {
+    if (clicks === 2) {
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
       enqueue("select.word", {});
       return;
