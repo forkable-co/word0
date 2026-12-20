@@ -36,6 +36,12 @@ import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
 import {
+  openLocalFile,
+  saveAs as saveFileAs,
+  writeToHandle,
+  supportsFileSystemAccess,
+} from "./localFiles";
+import {
   FontDialog,
   ParagraphDialog,
   LinkDialog,
@@ -387,6 +393,48 @@ function Editor({
     setBackstagePane(p);
     setBackstage(true);
   };
+
+  // Local files opened from disk (File System Access, ADR 0001): remember the
+  // handle per document so "Save to file" can write back in place. Editing still
+  // goes through the server for now; the saved bytes are the server's authority
+  // copy. A doc not opened from disk falls back to a Save-As picker.
+  const localHandles = useRef<Map<string, FileSystemFileHandle>>(new Map());
+  const openLocal = useCallback(async () => {
+    const picked = await openLocalFile();
+    if (!picked) return;
+    try {
+      const created = await api.createDocument(
+        picked.file,
+        picked.file.name.replace(/\.[^.]+$/, ""),
+      );
+      localHandles.current.set(created.id, picked.handle);
+      onUpload(created.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't open that file.");
+    }
+  }, [onUpload]);
+  const saveLocal = useCallback(async () => {
+    if (!id) return;
+    const summary = docs.find((d) => d.id === id);
+    const res = await fetch(api.downloadUrl(id));
+    if (!res.ok) {
+      setError("Couldn't read the document to save.");
+      return;
+    }
+    const bytes = await res.blob();
+    const name = `${summary?.title || "Document"}.${summary?.format || "docx"}`;
+    const existing = localHandles.current.get(id);
+    if (existing) {
+      if (await writeToHandle(existing, bytes)) setNotice("Saved to file.");
+      else setError("Couldn't save to the file.");
+    } else {
+      const handle = await saveFileAs(name, bytes);
+      if (handle) {
+        localHandles.current.set(id, handle);
+        setNotice("Saved to file.");
+      }
+    }
+  }, [id, docs]);
   const [dialog, setDialog] = useState<
     | "font"
     | "paragraph"
@@ -1086,6 +1134,12 @@ function Editor({
             onUpload(d);
             setBackstage(false);
           }}
+          onOpenLocal={async () => {
+            await openLocal();
+            setBackstage(false);
+          }}
+          onSaveLocal={saveLocal}
+          canLocalFiles={supportsFileSystemAccess()}
           onError={setError}
           onClose={() => setBackstage(false)}
         />
@@ -1852,6 +1906,9 @@ function Backstage({
   initialPane,
   onSelect,
   onUpload,
+  onOpenLocal,
+  onSaveLocal,
+  canLocalFiles,
   onError,
   onClose,
 }: {
@@ -1863,6 +1920,12 @@ function Backstage({
   initialPane: BackstagePane;
   onSelect: (id: string) => void;
   onUpload: (id: string) => void;
+  /** Open a file from the local disk (File System Access), remembering it. */
+  onOpenLocal: () => void;
+  /** Save the open document back to its disk file, or Save As if none. */
+  onSaveLocal: () => void;
+  /** Whether the File System Access pickers are available in this browser. */
+  canLocalFiles: boolean;
   onError: (msg: string) => void;
   onClose: () => void;
 }) {
@@ -1904,6 +1967,11 @@ function Backstage({
         {id && (
           <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
             Info
+          </button>
+        )}
+        {id && canLocalFiles && (
+          <button className="backstage-link" onClick={onSaveLocal}>
+            Save to file
           </button>
         )}
         {id && (
@@ -2013,10 +2081,18 @@ function Backstage({
           <div className="backstage-pane">
             <h1>Open</h1>
             <div className="backstage-actions">
-              <Uploader onCreated={onUpload} onError={onError} label="Browse your computer…" />
+              {canLocalFiles ? (
+                <button type="button" className="upload" onClick={onOpenLocal}>
+                  Browse your computer…
+                </button>
+              ) : (
+                <Uploader onCreated={onUpload} onError={onError} label="Browse your computer…" />
+              )}
             </div>
             <p className="muted">
-              Open a file from your computer, or pick a recent document.
+              Open a file from your computer
+              {canLocalFiles ? " — edits save straight back to it" : ""}, or pick a recent
+              document.
             </p>
             <h2>Recent</h2>
             <ul className="backstage-docs">
