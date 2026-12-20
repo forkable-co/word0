@@ -1035,6 +1035,15 @@ button.link:hover {
   max-width: 460px;
   overflow-x: auto;
   overflow-y: hidden;
+  /* A thin, subtle scrollbar so it isn't mistaken for a control. */
+  scrollbar-width: thin;
+}
+.fb-styles::-webkit-scrollbar {
+  height: 6px;
+}
+.fb-styles::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 3px;
 }
 .fb-style {
   border: 1px solid var(--line);

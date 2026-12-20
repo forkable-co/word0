@@ -1060,8 +1060,10 @@ function FormatBar({
             </button>
           ))}
         </div>
-        <GroupLauncher label="Styles pane" onClick={() => onTogglePane("styles")} />
-        <div className="ribbon-group-name">Styles</div>
+        <div className="ribbon-group-name">
+          Styles
+          <GroupLauncher label="Styles pane" onClick={() => onTogglePane("styles")} />
+        </div>
       </div>
 
       <div className="ribbon-group">
