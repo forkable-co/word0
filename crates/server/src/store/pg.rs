@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{DocSummary, DocumentStore, StoredDoc};
+use super::{DocBody, DocSummary, DocumentStore, StoredDoc, Written};
 use crate::error::Result;
 
 /// Documents stored as `bytea` rows in Postgres.
@@ -72,5 +72,35 @@ impl DocumentStore for PgStore {
         .await?;
         tx.commit().await?;
         Ok(rows.iter().map(to_summary).collect())
+    }
+
+    async fn write(
+        &self,
+        tenant: Uuid,
+        id: Uuid,
+        body: DocBody<'_>,
+        expected: i64,
+    ) -> Result<Written> {
+        let mut tx = zero_tenant::begin_tenant(&self.pool, tenant).await?;
+        // The guard (`and version = expected`) makes the write optimistic: it
+        // persists only if the stored version is still the one the caller based
+        // this change on. `version = body.version` stores the engine's version.
+        let new_version: Option<i64> = sqlx::query_scalar(
+            "update documents set bytes = $1, byte_len = $2, word_count = $3, \
+             version = $4, updated_at = now() where id = $5 and version = $6 returning version",
+        )
+        .bind(body.bytes)
+        .bind(body.bytes.len() as i32)
+        .bind(body.word_count)
+        .bind(body.version)
+        .bind(id)
+        .bind(expected)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(match new_version {
+            Some(v) => Written::Ok(v),
+            None => Written::Conflict,
+        })
     }
 }
