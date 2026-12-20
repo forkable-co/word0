@@ -867,6 +867,7 @@ function Editor({
                   selection={doc.selection}
                   fontSubst={doc.fontSubst}
                   zoom={zoom}
+                  onZoom={setZoom}
                   engine={engineRef.current}
                   disabledCommands={disabledCommands}
                   onState={onCanvasState}
@@ -2580,6 +2581,7 @@ function CanvasEditor({
   selection,
   fontSubst,
   zoom,
+  onZoom,
   engine,
   disabledCommands,
   onState,
@@ -2592,6 +2594,7 @@ function CanvasEditor({
   selection?: SelectionGeom;
   fontSubst?: FontSubst[];
   zoom: number;
+  onZoom: (update: (z: number) => number) => void;
   engine: ClientEngine | null;
   disabledCommands: Set<string>;
   onState: (s: SessionState) => void;
@@ -2862,6 +2865,27 @@ function CanvasEditor({
       observer.current = null;
     };
   }, [canvasReady]);
+
+  // Ctrl/⌘ + mouse wheel over the canvas zooms the document view, not the whole
+  // browser page. The listener must be non-passive (addEventListener, not React's
+  // onWheel) so preventDefault actually suppresses the browser's page zoom; a
+  // trackpad pinch also arrives here as ctrlKey wheel events. Zoom is clamped to
+  // the same 50–200% range as the zoom control, stepped proportionally so a pinch
+  // feels smooth.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      onZoom((z) => {
+        const next = z * Math.exp(-e.deltaY * 0.002);
+        return Math.min(2, Math.max(0.5, Math.round(next * 100) / 100));
+      });
+    };
+    root.addEventListener("wheel", onWheel, { passive: false });
+    return () => root.removeEventListener("wheel", onWheel);
+  }, [canvasReady, onZoom]);
 
   // The structured read-model (document.inspect), for the accessible-text layer
   // behind the rendered pages. Debounced (renderVersion): best-effort, not visual.
