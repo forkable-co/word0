@@ -1886,6 +1886,9 @@ function Backstage({
   return (
     <div className="backstage">
       <nav className="backstage-nav">
+        <span className="brand-mark backstage-brand" aria-label="word0">
+          word0<span className="brand-dot" aria-hidden>.</span>
+        </span>
         <button className="backstage-back" onClick={onClose} title="Close (Esc)">
           ← Back
         </button>
