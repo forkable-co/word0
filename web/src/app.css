@@ -2411,3 +2411,94 @@ button.link:hover {
     animation: none !important;
   }
 }
+
+/* ───────────────── Ribbon & side-pane polish ─────────────────
+   A quieter, more finished chrome: neutral icons that pick up the accent on
+   interaction, rounded tabs/buttons, a faint header band on every side pane, a
+   clear selected-document spine, and thin unobtrusive scrollbars throughout. */
+
+/* Ribbon icons read neutral so a tab isn't a wall of blue; the accent appears on
+   hover/press. Buttons get a rounded hover and a soft pressed state. */
+.ribbon-btn .rb-icon {
+  color: var(--ink);
+}
+.ribbon-btn:hover:not(:disabled) .rb-icon {
+  color: var(--accent-ink);
+}
+.ribbon-btn.rb-compact {
+  border-radius: var(--r-sm);
+}
+.ribbon-btn:active:not(:disabled) {
+  background: var(--accent-weak);
+}
+
+/* Tab strip: rounded tabs, a slightly stronger active bar, a hover wash. */
+.ribbon-tabs button {
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  border-bottom-width: 2.5px;
+}
+.ribbon-tabs button:hover:not(.on) {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+/* Every side pane shares one finished look: a faint header band + tight type. */
+.comments-head,
+.styles-head,
+.review-head,
+.proofing-head {
+  background: var(--surface-2);
+  letter-spacing: -0.01em;
+}
+
+/* Thin, unobtrusive scrollbars across the chrome (not the document canvas). */
+.navpane,
+.nav-section,
+.comments-list,
+.styles-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.navpane::-webkit-scrollbar,
+.nav-section::-webkit-scrollbar,
+.comments-list::-webkit-scrollbar,
+.styles-list::-webkit-scrollbar {
+  width: 10px;
+}
+.navpane::-webkit-scrollbar-thumb,
+.nav-section::-webkit-scrollbar-thumb,
+.comments-list::-webkit-scrollbar-thumb,
+.styles-list::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 6px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Document list: a clear accent spine on the open document, tidy metadata. */
+.doc-list li {
+  position: relative;
+  padding-left: 0.65rem;
+}
+.doc-list li.on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.doc-list li.on .title {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.doc-list .title {
+  font-weight: 500;
+}
+.doc-list .meta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.01em;
+}
