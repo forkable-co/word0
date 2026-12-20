@@ -1329,6 +1329,82 @@ button.link:hover {
   margin: 1.75rem 0 0.75rem;
   color: var(--muted);
 }
+
+/* Start screen (empty state) + File ▸ Home/New template gallery — mirrors
+   WordCraft's backstage Home (greeting, template cards, recent). */
+.start-screen {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 2.5rem 3rem;
+  overflow-y: auto;
+}
+.start-greeting {
+  font-size: 1.9rem;
+  font-weight: 350;
+  margin: 0 0 1.5rem;
+  color: var(--ink);
+}
+.start-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 1.25rem 0 0.75rem;
+}
+.start-section-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--ink);
+}
+.start-recent-hint {
+  margin-top: 1rem;
+}
+.linklike {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--accent-ink);
+}
+.linklike:hover {
+  text-decoration: underline;
+}
+.template-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 1.1rem;
+}
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+.template-card:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.template-thumb {
+  aspect-ratio: 85 / 110;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.template-card:hover:not(:disabled) .template-thumb {
+  border-color: var(--accent);
+}
+.template-name {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
 .doc-list {
   list-style: none;
   margin: 0;

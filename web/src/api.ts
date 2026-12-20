@@ -393,6 +393,23 @@ export const api = {
     return parse<CreatedDocument>(r);
   },
 
+  /** Create a new document from a built-in template (WordCraft's File ▸ New —
+   *  `file.new {template}`): "blank", "sample", "letter", "resume" or "report".
+   *  The server generates it and stores it as docx; the caller becomes its owner. */
+  async createFromTemplate(template: string, title?: string): Promise<CreatedDocument> {
+    const r = await fetch("/v1/documents", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-template": template,
+        ...(title ? { "x-title": title } : {}),
+      },
+      body: new Uint8Array(),
+    });
+    return parse<CreatedDocument>(r);
+  },
+
   /** Download the document in a given format (or its stored format when omitted).
    *  Returns the URL to navigate/anchor to; the browser handles the download. */
   downloadUrl(id: string, format?: string): string {

@@ -232,36 +232,96 @@ function Uploader({
   );
 }
 
-// "New ▸ Blank document": create an empty document and open it. Uploads a zero-byte
-// `.docx` so the server synthesises a real, full-fidelity blank docx (see the
-// `/v1/documents` create handler's empty-body path) — no new endpoint needed.
-function BlankDocButton({
+// WordCraft's File ▸ New templates (crates/ui-egui/src/backstage.rs: TEMPLATES).
+// Each creates a new document from the engine's `file.new {template}`, via the
+// server's template-create path (api.createFromTemplate). Home shows the first
+// HOME_TEMPLATES; the New page shows them all.
+const TEMPLATES: { id: string; label: string }[] = [
+  { id: "blank", label: "Blank document" },
+  { id: "sample", label: "Studio handbook" },
+  { id: "letter", label: "Letter" },
+  { id: "resume", label: "Résumé" },
+  { id: "report", label: "Report" },
+];
+const HOME_TEMPLATES = 4;
+
+// The File backstage pages reachable with no document open (WordCraft's
+// Home / New / Open; Info needs a document).
+type BackstagePane = "home" | "new" | "open" | "info";
+
+// Time-of-day greeting, matching WordCraft's start screen (backstage/home.rs).
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+// A gallery of template cards; clicking one creates that document and opens it.
+function TemplateGallery({
+  limit,
   onCreated,
   onError,
 }: {
+  limit?: number;
   onCreated: (id: string) => void;
   onError: (msg: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const list = limit ? TEMPLATES.slice(0, limit) : TEMPLATES;
+  const make = async (template: string, label: string) => {
+    setBusy(true);
+    try {
+      const created = await api.createFromTemplate(template, label === "Blank document" ? "Untitled" : label);
+      onCreated(created.id);
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Could not create the document");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <button
-      type="button"
-      className={`upload ${busy ? "busy" : ""}`}
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const created = await api.createDocument(new File([], "Untitled.docx"), "Untitled");
-          onCreated(created.id);
-        } catch (err) {
-          onError(err instanceof ApiError ? err.message : "Could not create a blank document");
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {busy ? "Creating…" : "Blank document"}
-    </button>
+    <div className="template-gallery">
+      {list.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className="template-card"
+          disabled={busy}
+          onClick={() => make(t.id, t.label)}
+        >
+          <span className={`template-thumb template-thumb-${t.id}`} aria-hidden />
+          <span className="template-name">{t.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The start screen shown when no document is open — WordCraft's File ▸ Home:
+// a greeting, the template row (with a link to the full New gallery), and a
+// pointer to recent documents (which live in word0's always-present sidebar).
+function StartScreen({
+  onCreated,
+  onError,
+  onMoreTemplates,
+}: {
+  onCreated: (id: string) => void;
+  onError: (msg: string) => void;
+  onMoreTemplates: () => void;
+}) {
+  return (
+    <div className="start-screen">
+      <h1 className="start-greeting">{greeting()}</h1>
+      <div className="start-section-head">
+        <h2>New</h2>
+        <button type="button" className="linklike" onClick={onMoreTemplates}>
+          More templates →
+        </button>
+      </div>
+      <TemplateGallery limit={HOME_TEMPLATES} onCreated={onCreated} onError={onError} />
+      <p className="muted start-recent-hint">
+        Your recent documents are in the sidebar, and under <strong>File ▸ Open</strong>.
+      </p>
+    </div>
   );
 }
 
@@ -318,6 +378,12 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
+  // Which backstage page to open on (File button → Home; "More templates" → New).
+  const [backstagePane, setBackstagePane] = useState<BackstagePane>("home");
+  const openBackstage = (p: BackstagePane = "home") => {
+    setBackstagePane(p);
+    setBackstage(true);
+  };
   const [dialog, setDialog] = useState<
     | "font"
     | "paragraph"
@@ -679,7 +745,7 @@ function Editor({
               void run(cmdId, params ?? {});
             }
           }}
-          onOpenBackstage={() => setBackstage(true)}
+          onOpenBackstage={() => openBackstage("home")}
           onOpenFind={setFindMode}
           onOpenDialog={setDialog}
           onTogglePane={(name) => {
@@ -694,18 +760,14 @@ function Editor({
         />
       ) : (
         // No document open: the full ribbon needs a live session, but the File
-        // menu (New / Open) must stay reachable so a document can be created or
-        // opened from the empty state. Show just the File tab + a hint.
+        // menu (Home / New / Open) must stay reachable. Show just the File tab;
+        // the start screen below carries the greeting + templates.
         <div className="ribbon">
           <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
-            <button className="ribbon-file" onClick={() => setBackstage(true)} title="File">
+            <button className="ribbon-file" onClick={() => openBackstage("home")} title="File">
               File
             </button>
           </nav>
-          <div className="ribbon-placeholder-hint muted">
-            Open a document to edit — use <strong>File ▸ New</strong> for a blank one, or pick one
-            from the list.
-          </div>
         </div>
       )}
 
@@ -734,7 +796,11 @@ function Editor({
 
         <main className="doc-area">
           {!id ? (
-            <div className="center muted">Select a document, or upload a .docx to begin.</div>
+            <StartScreen
+              onCreated={onUpload}
+              onError={setError}
+              onMoreTemplates={() => openBackstage("new")}
+            />
           ) : error && !doc ? (
             <div className="center error">{error}</div>
           ) : !doc ? (
@@ -949,6 +1015,7 @@ function Editor({
           title={title}
           user={user}
           docs={docs}
+          initialPane={backstagePane}
           onSelect={(d) => {
             onSelect(d);
             setBackstage(false);
@@ -1720,6 +1787,7 @@ function Backstage({
   title,
   user,
   docs,
+  initialPane,
   onSelect,
   onUpload,
   onError,
@@ -1730,12 +1798,13 @@ function Backstage({
   title: string;
   user: AuthResponse;
   docs: DocumentSummary[];
+  initialPane: BackstagePane;
   onSelect: (id: string) => void;
   onUpload: (id: string) => void;
   onError: (msg: string) => void;
   onClose: () => void;
 }) {
-  const [pane, setPane] = useState<"info" | "new" | "open">("info");
+  const [pane, setPane] = useState<BackstagePane>(initialPane);
 
   // Close on Escape.
   useEffect(() => {
@@ -1758,8 +1827,8 @@ function Backstage({
         <button className="backstage-back" onClick={onClose} title="Close (Esc)">
           ← Back
         </button>
-        <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
-          Info
+        <button className={pane === "home" ? "on" : ""} onClick={() => setPane("home")}>
+          Home
         </button>
         <button className={pane === "new" ? "on" : ""} onClick={() => setPane("new")}>
           New
@@ -1767,6 +1836,11 @@ function Backstage({
         <button className={pane === "open" ? "on" : ""} onClick={() => setPane("open")}>
           Open
         </button>
+        {id && (
+          <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
+            Info
+          </button>
+        )}
         {id && (
           <a className="backstage-link" href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>
             Download
@@ -1785,6 +1859,30 @@ function Backstage({
       </nav>
 
       <div className="backstage-body">
+        {pane === "home" && (
+          <div className="backstage-pane">
+            <h1 className="start-greeting">{greeting()}</h1>
+            <div className="start-section-head">
+              <h2>New</h2>
+              <button type="button" className="linklike" onClick={() => setPane("new")}>
+                More templates →
+              </button>
+            </div>
+            <TemplateGallery limit={HOME_TEMPLATES} onCreated={onUpload} onError={onError} />
+            <h2>Recent</h2>
+            <ul className="backstage-docs">
+              {docs.map((d) => (
+                <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
+                  <span className="title">{d.title || "Untitled"}</span>
+                  <span className="meta">
+                    {d.word_count} words · v{d.version}
+                  </span>
+                </li>
+              ))}
+              {docs.length === 0 && <li className="muted empty">No documents yet.</li>}
+            </ul>
+          </div>
+        )}
         {pane === "info" && (
           <div className="backstage-pane">
             <h1>{title}</h1>
@@ -1840,13 +1938,9 @@ function Backstage({
         {pane === "new" && (
           <div className="backstage-pane">
             <h1>New document</h1>
-            <div className="backstage-actions">
-              <BlankDocButton onCreated={onUpload} onError={onError} />
-              <Uploader onCreated={onUpload} onError={onError} label="Start from a file…" />
-            </div>
+            <TemplateGallery onCreated={onUpload} onError={onError} />
             <p className="muted">
-              Start blank, or from a file — Word (.docx), Markdown (.md), plain text (.txt), rich
-              text (.rtf), OpenDocument (.odt), LaTeX (.tex) or HTML.
+              To open an existing file from your computer, use <strong>File ▸ Open ▸ Browse</strong>.
             </p>
           </div>
         )}
