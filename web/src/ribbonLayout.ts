@@ -24,8 +24,9 @@ export type RibbonItemDef = {
   /** When set, the button opens a special picker instead of running directly.
    *  `tableGrid` = the Word-style hover grid that runs `command` with
    *  `{ rows, cols }`. `symbolGrid` = a grid of glyphs that runs `command` with
-   *  `{ char }`. */
-  picker?: "tableGrid" | "symbolGrid";
+   *  `{ char }`. `color` = a colour palette that runs `command` with
+   *  `{ color: "RRGGBB" | null }` ("No Color" clears it). */
+  picker?: "tableGrid" | "symbolGrid" | "color";
   /** When set, the button opens a modal dialog instead of running its command. */
   dialog?:
     | "link"
@@ -152,13 +153,57 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
     groups: [
       {
         name: "Themes",
-        items: [{ label: "Themes", command: "design.theme", icon: "themes", big: true }],
+        items: [
+          {
+            label: "Themes",
+            command: "design.theme",
+            icon: "themes",
+            big: true,
+            // Built-in theme names from the engine (`design.themes`).
+            choices: [
+              { label: "Craft", params: { name: "Craft" } },
+              { label: "Studio", params: { name: "Studio" } },
+              { label: "Gallery", params: { name: "Gallery" } },
+              { label: "Atelier", params: { name: "Atelier" } },
+              { label: "Darkroom", params: { name: "Darkroom" } },
+              { label: "Sketchbook", params: { name: "Sketchbook" } },
+            ],
+          },
+        ],
       },
       {
         name: "Document Formatting",
         items: [
-          { label: "Colors", command: "design.themeColors", icon: "colors" },
-          { label: "Fonts", command: "design.themeFonts", icon: "fonts" },
+          {
+            label: "Colors",
+            command: "design.themeColors",
+            icon: "colors",
+            // A theme's colour scheme, keyed by the same theme names.
+            choices: [
+              { label: "Craft", params: { name: "Craft" } },
+              { label: "Studio", params: { name: "Studio" } },
+              { label: "Gallery", params: { name: "Gallery" } },
+              { label: "Atelier", params: { name: "Atelier" } },
+              { label: "Darkroom", params: { name: "Darkroom" } },
+              { label: "Sketchbook", params: { name: "Sketchbook" } },
+            ],
+          },
+          {
+            label: "Fonts",
+            command: "design.themeFonts",
+            icon: "fonts",
+            // Heading/body font pairings (engine `design.themeFonts {heading, body}`).
+            choices: [
+              { label: "Aptos", params: { heading: "Aptos", body: "Aptos" } },
+              { label: "Calibri", params: { heading: "Calibri", body: "Calibri" } },
+              { label: "Cambria", params: { heading: "Cambria", body: "Cambria" } },
+              { label: "Georgia", params: { heading: "Georgia", body: "Georgia" } },
+              { label: "Arial", params: { heading: "Arial", body: "Arial" } },
+              { label: "Times New Roman", params: { heading: "Times New Roman", body: "Times New Roman" } },
+              { label: "Cambria / Calibri", params: { heading: "Cambria", body: "Calibri" } },
+              { label: "Georgia / Verdana", params: { heading: "Georgia", body: "Verdana" } },
+            ],
+          },
           {
             label: "Paragraph Spacing",
             command: "design.paragraphSpacing",
@@ -180,7 +225,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Page Background",
         items: [
           { label: "Watermark", command: "design.watermark", icon: "watermark", big: true },
-          { label: "Page Color", command: "design.pageColor", icon: "pageColor", big: true },
+          { label: "Page Color", command: "design.pageColor", icon: "pageColor", big: true, picker: "color" },
           { label: "Page Borders", command: "design.pageBorders", icon: "pageBorders", big: true },
         ],
       },

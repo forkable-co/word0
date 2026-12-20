@@ -256,6 +256,64 @@ function SymbolGridButton({
   );
 }
 
+// Design › Page Background › Page Color: a ribbon colour-picker button. Opens the
+// shared palette (PALETTE, below) and runs `design.pageColor {color: RRGGBB|null}`;
+// "No Color" passes null to clear the page colour.
+function PageColorButton({
+  item,
+  busy,
+  onCommand,
+}: {
+  item: RibbonItemDef;
+  busy: boolean;
+  onCommand: (id: string, params?: unknown) => void;
+}) {
+  const menu = useMenu();
+  const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
+  const pick = (color: string | null) => {
+    menu.setOpen(false);
+    onCommand(item.command, { color });
+  };
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="ribbon-btn rb-has-menu has-icon rb-big"
+        title={item.label}
+        disabled={busy}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onClick={() => menu.setOpen(!menu.open)}
+      >
+        {ic && <Icon name={ic} className="rb-icon" />}
+        <span className="rb-label">{item.label}</span>
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
+          <button className="color-reset" disabled={busy} onClick={() => pick(null)}>
+            No Color
+          </button>
+          <div className="color-grid">
+            {PALETTE.map((c) => (
+              <button
+                key={c}
+                className="color-swatch"
+                style={{ background: `#${c}` }}
+                aria-label={`#${c}`}
+                disabled={busy}
+                onClick={() => pick(c)}
+              />
+            ))}
+          </div>
+        </MenuPortal>
+      )}
+    </>
+  );
+}
+
 const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
 
 export type DialogName =
@@ -463,6 +521,9 @@ function RibbonButtonView({
   }
   if (item.picker === "symbolGrid") {
     return <SymbolGridButton item={item} busy={busy} onCommand={onCommand} />;
+  }
+  if (item.picker === "color") {
+    return <PageColorButton item={item} busy={busy} onCommand={onCommand} />;
   }
 
   // A button with choices opens a menu (each choice runs the command with its
