@@ -2065,6 +2065,23 @@ function NavPane({
 }) {
   const [tab, setTab] = useState<"docs" | "headings" | "pages">("docs");
   const [headings, setHeadings] = useState<Heading[] | null>(null);
+  // Let the user collapse the navigation pane to a thin rail, remembered across
+  // sessions. Reading/writing localStorage is guarded so a blocked store (private
+  // mode, etc.) just falls back to expanded.
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("word0.navCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("word0.navCollapsed", collapsed ? "1" : "0");
+    } catch {
+      /* ignore a blocked store */
+    }
+  }, [collapsed]);
 
   // Build the heading outline when the Headings tab is open. Reads the dedicated
   // GET /inspect endpoint (a pure read on a throwaway session) rather than the
@@ -2104,8 +2121,33 @@ function NavPane({
     document.querySelector(`.paper[data-page="${i}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
+  if (collapsed) {
+    return (
+      <aside className="navpane collapsed">
+        <button
+          className="navpane-collapse"
+          onClick={() => setCollapsed(false)}
+          title="Expand navigation"
+          aria-label="Expand navigation pane"
+          aria-expanded={false}
+        >
+          »
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="navpane">
+      <button
+        className="navpane-collapse"
+        onClick={() => setCollapsed(true)}
+        title="Collapse navigation"
+        aria-label="Collapse navigation pane"
+        aria-expanded={true}
+      >
+        «
+      </button>
       <nav className="navpane-tabs">
         <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
           Documents

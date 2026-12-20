@@ -1116,6 +1116,29 @@ button.link:hover {
   flex-direction: column;
   overflow-y: auto;
 }
+.navpane.collapsed {
+  width: 34px;
+  overflow: hidden;
+}
+.navpane-collapse {
+  align-self: flex-end;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0.45rem 0.6rem 0.2rem;
+}
+.navpane-collapse:hover {
+  color: var(--ink);
+}
+.navpane.collapsed .navpane-collapse {
+  align-self: center;
+  width: 100%;
+  padding: 0.5rem 0;
+  text-align: center;
+}
 
 /* ─────────────────────────── Comments pane ─────────────────────────── */
 .comments-pane {
