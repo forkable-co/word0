@@ -12,7 +12,9 @@ publish = false
 [workspace]
 
 [lib]
-crate-type = ["cdylib"]
+# cdylib for the wasm-bindgen build; rlib so the pure-Rust logic (e.g. the
+# docx round-trip) can be unit-tested natively with `cargo test`.
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wordcraft-doc = { path = "../../../wordcraft/crates/doc" }
