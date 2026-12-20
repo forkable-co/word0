@@ -588,6 +588,24 @@ function Editor({
   // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
   const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
 
+  // The ribbon's Paste button must behave like Ctrl+V: the engine's `edit.paste`
+  // reads the engine's *internal* clipboard, which is empty unless the user copied
+  // within this session (so clicking it after an OS-level copy errored). Read the
+  // OS clipboard — the button click is the user gesture that permits it — and
+  // insert it as text via edit.pasteText. Mirrors the canvas's clipboardPaste.
+  const pasteOsClipboard = useCallback(() => {
+    if (!navigator.clipboard?.readText) {
+      setError("Pasting from the clipboard isn't available in this browser.");
+      return;
+    }
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text) void run("edit.pasteText", { text });
+      })
+      .catch(() => setError("Clipboard access was blocked — allow it to paste."));
+  }, [run]);
+
   // Re-read the style catalog after a create/delete (apply doesn't change it).
   const reloadStyles = useCallback(() => {
     if (!id) return;
@@ -741,6 +759,8 @@ function Editor({
                 { command: "insert.table", params: params ?? {} },
                 { command: "table.borders", params: { kind: "all", color: "000000", width: 0.5 } },
               ]);
+            } else if (cmdId === "edit.paste") {
+              pasteOsClipboard();
             } else {
               void run(cmdId, params ?? {});
             }
