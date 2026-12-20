@@ -468,6 +468,15 @@ button.link:hover {
   align-items: stretch;
   min-height: 92px;
 }
+/* The curated (non-Home) tabs are a single compact row of icon buttons, Word
+   Online–style: drop the tall min-height so the ribbon only takes the height its
+   icons (plus the group caption) need. Groups still stretch to equal height so
+   the captions line up. The Home tab keeps its denser Font/Paragraph toolbar
+   (.formatbar) untouched. */
+.ribbon-groups:not(.formatbar) {
+  min-height: 0;
+  padding: 0.25rem 0.3rem;
+}
 .ribbon-group {
   display: flex;
   flex-direction: column;
