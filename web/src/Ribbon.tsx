@@ -408,7 +408,16 @@ function RibbonButtonView({
   onOpenDialog: (name: DialogName) => void;
   onTogglePane: (name: PaneName) => void;
 }) {
-  const unavailable = isUnavailable(item.command);
+  // Unavailable = not runnable over the HTTP command surface. Two cases: the
+  // static dialog/window prefixes (ui.*, file.*), and a command that the engine
+  // catalog doesn't register at all (e.g. draw.inkToMath, review.blockAuthors,
+  // review.translate — WordCraft ribbon entries word0 hasn't wired up). The
+  // catalog check is guarded on the catalog being loaded so nothing flickers
+  // disabled during the initial fetch. Dialog/pane/picker buttons branch out
+  // before this is consulted, so a pane like file.accessibility still works.
+  const catalogLoaded = enrich.cmdMeta.size > 0;
+  const unavailable =
+    isUnavailable(item.command) || (catalogLoaded && !enrich.cmdMeta.has(item.command));
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
   const menu = useMenu();
   const { title, disabledByEngine } = enrichButton(enrich, item.command, item.label);
