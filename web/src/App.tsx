@@ -194,14 +194,17 @@ function Workspace({ user, onLogout }: { user: AuthResponse; onLogout: () => voi
 function Uploader({
   onCreated,
   onError,
+  label,
 }: {
   onCreated: (id: string) => void;
   onError: (msg: string) => void;
+  /** Button text (defaults to "+ Upload document"). */
+  label?: string;
 }) {
   const [busy, setBusy] = useState(false);
   return (
     <label className={`upload ${busy ? "busy" : ""}`}>
-      {busy ? "Uploading…" : "+ Upload document"}
+      {busy ? "Uploading…" : (label ?? "+ Upload document")}
       <input
         type="file"
         accept=".docx,.md,.markdown,.txt,.text,.rtf,.odt,.tex,.latex,.html,.htm"
@@ -226,6 +229,39 @@ function Uploader({
         }}
       />
     </label>
+  );
+}
+
+// "New ▸ Blank document": create an empty document and open it. Uploads a zero-byte
+// `.docx` so the server synthesises a real, full-fidelity blank docx (see the
+// `/v1/documents` create handler's empty-body path) — no new endpoint needed.
+function BlankDocButton({
+  onCreated,
+  onError,
+}: {
+  onCreated: (id: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`upload ${busy ? "busy" : ""}`}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const created = await api.createDocument(new File([], "Untitled.docx"), "Untitled");
+          onCreated(created.id);
+        } catch (err) {
+          onError(err instanceof ApiError ? err.message : "Could not create a blank document");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Creating…" : "Blank document"}
+    </button>
   );
 }
 
@@ -1791,16 +1827,26 @@ function Backstage({
         {pane === "new" && (
           <div className="backstage-pane">
             <h1>New document</h1>
+            <div className="backstage-actions">
+              <BlankDocButton onCreated={onUpload} onError={onError} />
+              <Uploader onCreated={onUpload} onError={onError} label="Start from a file…" />
+            </div>
             <p className="muted">
-              Upload a document — Word (.docx), Markdown (.md), plain text (.txt), rich text (.rtf),
-              OpenDocument (.odt) or LaTeX (.tex) — to start editing.
+              Start blank, or from a file — Word (.docx), Markdown (.md), plain text (.txt), rich
+              text (.rtf), OpenDocument (.odt), LaTeX (.tex) or HTML.
             </p>
-            <Uploader onCreated={onUpload} onError={onError} />
           </div>
         )}
         {pane === "open" && (
           <div className="backstage-pane">
             <h1>Open</h1>
+            <div className="backstage-actions">
+              <Uploader onCreated={onUpload} onError={onError} label="Browse your computer…" />
+            </div>
+            <p className="muted">
+              Open a file from your computer, or pick a recent document.
+            </p>
+            <h2>Recent</h2>
             <ul className="backstage-docs">
               {docs.map((d) => (
                 <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>

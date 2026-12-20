@@ -985,12 +985,20 @@ button.link:hover {
   font-size: 1.25rem;
   background: var(--surface-2);
 }
+/* The Quick-Styles gallery flows top-to-bottom into a fixed THREE rows, then
+   wraps into further columns that scroll horizontally — so the gallery stays
+   within the ribbon's height instead of stacking ~9 rows tall and ballooning
+   the whole ribbon (Word shows its gallery the same bounded way). */
 .fb-styles {
   display: grid;
-  grid-template-columns: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-columns: max-content;
   gap: 0.2rem;
   align-content: center;
-  height: 100%;
+  max-width: 320px;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .fb-style {
   border: 1px solid var(--line);
@@ -1289,7 +1297,9 @@ button.link:hover {
   padding: 0.3rem 0.6rem;
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-sm);
+  background: var(--surface);
   cursor: pointer;
+  font: inherit;
   font-size: 0.78rem;
   color: var(--accent-ink);
   white-space: nowrap;
@@ -1297,6 +1307,23 @@ button.link:hover {
 .upload.busy {
   opacity: 0.6;
   cursor: default;
+}
+
+/* File ▸ New / Open action row (Blank document, Browse…, Start from a file…). */
+.backstage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.backstage-actions .upload {
+  padding: 0.6rem 1.1rem;
+  font-size: 0.9rem;
+}
+.backstage-pane h2 {
+  font-size: 1rem;
+  margin: 1.75rem 0 0.75rem;
+  color: var(--muted);
 }
 .doc-list {
   list-style: none;
