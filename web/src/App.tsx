@@ -868,6 +868,7 @@ function Editor({
                   fontSubst={doc.fontSubst}
                   zoom={zoom}
                   engine={engineRef.current}
+                  disabledCommands={disabledCommands}
                   onState={onCanvasState}
                   onError={setError}
                   onOpenFind={setFindMode}
@@ -2580,6 +2581,7 @@ function CanvasEditor({
   fontSubst,
   zoom,
   engine,
+  disabledCommands,
   onState,
   onError,
   onOpenFind,
@@ -2591,6 +2593,7 @@ function CanvasEditor({
   fontSubst?: FontSubst[];
   zoom: number;
   engine: ClientEngine | null;
+  disabledCommands: Set<string>;
   onState: (s: SessionState) => void;
   onError: (msg: string) => void;
   onOpenFind: (mode: "find" | "replace") => void;
@@ -3404,6 +3407,8 @@ function CanvasEditor({
           x={menu.x}
           y={menu.y}
           hasSelection={effSel?.collapsed === false}
+          inTable={(effSel?.focus?.path?.length ?? 0) >= 4}
+          disabledCommands={disabledCommands}
           onClose={() => setMenu(null)}
           onCut={() => clipboardCopy(true)}
           onCopy={() => clipboardCopy(false)}
@@ -3420,6 +3425,8 @@ function ContextMenu({
   x,
   y,
   hasSelection,
+  inTable,
+  disabledCommands,
   onClose,
   onCut,
   onCopy,
@@ -3429,6 +3436,12 @@ function ContextMenu({
   x: number;
   y: number;
   hasSelection: boolean;
+  /** The caret/selection is inside a table cell (a cell path is ≥ 4 deep), so
+   *  the table operations apply. */
+  inTable: boolean;
+  /** Commands the engine reports disabled for the current state, to grey the
+   *  ones that need a particular selection (e.g. Merge needs several cells). */
+  disabledCommands: Set<string>;
   onClose: () => void;
   onCut: () => void;
   onCopy: () => void;
@@ -3464,6 +3477,33 @@ function ContextMenu({
         {item("Bold", "bold", () => onCommand("format.bold"))}
         {item("Italic", "italic", () => onCommand("format.italic"))}
         {item("Underline", "underline", () => onCommand("format.underline"))}
+        {inTable && (
+          <>
+            <div className="ctx-sep" />
+            <div className="ctx-head">Table</div>
+            {item("Insert Row Above", "insertAbove", () => onCommand("table.insertRowAbove"))}
+            {item("Insert Row Below", "insertBelow", () => onCommand("table.insertRowBelow"))}
+            {item("Insert Column Left", "insertLeft", () => onCommand("table.insertColumnLeft"))}
+            {item("Insert Column Right", "insertRight", () => onCommand("table.insertColumnRight"))}
+            <div className="ctx-sep" />
+            {item(
+              "Merge Cells",
+              "merge",
+              () => onCommand("table.merge"),
+              disabledCommands.has("table.merge"),
+            )}
+            {item(
+              "Split Cell",
+              "splitCells",
+              () => onCommand("table.split"),
+              disabledCommands.has("table.split"),
+            )}
+            <div className="ctx-sep" />
+            {item("Delete Row", "deleteRows", () => onCommand("table.deleteRow"))}
+            {item("Delete Column", "deleteColumns", () => onCommand("table.deleteColumn"))}
+            {item("Delete Table", "deleteTable", () => onCommand("table.deleteTable"))}
+          </>
+        )}
         <div className="ctx-sep" />
         {item("Select all", "selectAll", () => onCommand("select.all"))}
       </div>

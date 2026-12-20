@@ -1674,6 +1674,14 @@ button.link:hover {
   background: var(--line);
   margin: 0.3rem 0.2rem;
 }
+.ctx-head {
+  padding: 0.25rem 0.6rem 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
 @keyframes caret-blink {
   50% {
     opacity: 0;
