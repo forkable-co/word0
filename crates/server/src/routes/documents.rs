@@ -19,6 +19,7 @@ use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
 use wordcraft_doc::{Document, StoryRef};
+use wordcraft_engine::Session as EngineSession;
 use zero_auth::CurrentUser;
 use zero_authz::ObjectRef;
 
@@ -70,7 +71,13 @@ pub async fn create(
         })
         .unwrap_or_else(|| crate::doc_format::DEFAULT_FORMAT.to_string());
 
-    let (doc, body) = read_or_blank(&format, body)?;
+    // Three create paths: from a named template (`x-template`, the File ▸ New
+    // gallery — WordCraft's `file.new {template}`), from uploaded bytes, or a
+    // blank document from an empty body.
+    let (doc, body) = match header_str(&headers, "x-template") {
+        Some(template) => document_from_template(&template, &format)?,
+        None => read_or_blank(&format, body)?,
+    };
     let text = doc.plain_text(StoryRef::Body);
     let words = text.split_whitespace().count();
     let byte_len = body.len();
@@ -129,6 +136,33 @@ fn read_or_blank(format: &str, body: Bytes) -> Result<(Document, Bytes)> {
             .map_err(|_| AppError::BadRequest("could not parse document in the given format"))?;
         Ok((doc, body))
     }
+}
+
+/// The built-in templates `file.new` understands (WordCraft's File ▸ New gallery).
+/// Kept here so an unknown id is rejected rather than silently falling back to a
+/// blank document (the engine's own default for an unrecognised template).
+const TEMPLATES: [&str; 5] = ["blank", "sample", "letter", "resume", "report"];
+
+/// Create a new document from a built-in template, serialised to `format`.
+///
+/// Runs the engine's `file.new {template}` on a fresh session — the same command
+/// WordCraft's File ▸ New uses — then serialises the resulting document so the
+/// stored file is a real, round-trippable document of that format. `file.new` is
+/// refused over `engine.execute` (it is session/app-level, not a DocCtx edit), so
+/// document creation from a template lives here, at the resource boundary.
+fn document_from_template(template: &str, format: &str) -> Result<(Document, Bytes)> {
+    if !TEMPLATES.contains(&template) {
+        return Err(AppError::BadRequest("unknown template"));
+    }
+    let mut session = EngineSession::new(Document::new());
+    session
+        .run("file.new", &json!({ "template": template }))
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("template {template} failed: {e}")))?;
+    let doc = session.doc.clone();
+    let bytes = crate::doc_format::write(format, &doc).map_err(|e| {
+        AppError::Internal(anyhow::anyhow!("template {template} serialise failed: {e}"))
+    })?;
+    Ok((doc, Bytes::from(bytes)))
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -897,6 +931,32 @@ mod tests {
         let (doc, bytes) = super::read_or_blank("md", md.clone()).expect("md parses");
         assert_eq!(bytes, md, "the uploaded bytes are stored unchanged");
         assert!(doc.plain_text(StoryRef::Body).contains("Hello"));
+    }
+
+    // Every built-in template produces a real, round-trippable docx; the content
+    // templates (not "blank") actually carry text.
+    #[test]
+    fn templates_produce_round_trippable_docx() {
+        use wordcraft_doc::StoryRef;
+
+        for t in super::TEMPLATES {
+            let (doc, bytes) = super::document_from_template(t, "docx")
+                .unwrap_or_else(|_| panic!("template {t} creates a doc"));
+            assert!(!bytes.is_empty(), "template {t} serialises to real bytes");
+            let reparsed =
+                crate::doc_format::read("docx", &bytes).unwrap_or_else(|_| panic!("re-read {t}"));
+            let a = doc.plain_text(StoryRef::Body);
+            let b = reparsed.plain_text(StoryRef::Body);
+            assert_eq!(a, b, "template {t} round-trips through docx");
+            if t != "blank" {
+                assert!(!a.trim().is_empty(), "content template {t} carries text");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_template_is_rejected() {
+        assert!(super::document_from_template("nope", "docx").is_err());
     }
 
     #[test]
