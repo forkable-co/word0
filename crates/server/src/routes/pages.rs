@@ -18,7 +18,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
 use std::sync::Arc;
@@ -44,21 +43,19 @@ async fn load_viewable(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select bytes, format, version from documents where id = $1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    let row = row.ok_or(AppError::NotFound)?;
-    let bytes: Vec<u8> = row.get("bytes");
-    let format: String = row.get("format");
-    let version: i64 = row.get("version");
-    let doc = crate::doc_format::read(&format, &bytes)
+    let stored = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let doc = crate::doc_format::read(&stored.format, &stored.bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
-    Ok((doc, version))
+    Ok((doc, stored.version))
 }
 
 #[derive(Serialize, utoipa::ToSchema)]

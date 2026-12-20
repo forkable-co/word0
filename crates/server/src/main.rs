@@ -21,6 +21,7 @@ mod openapi;
 mod render_cache;
 mod render_pool;
 mod routes;
+mod store;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
