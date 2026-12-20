@@ -143,7 +143,23 @@ impl Editor {
                 .and_then(|c| c["page"].as_u64())
                 .map(|p| p as usize)
                 .unwrap_or(0);
-            lay.selection_rects(&self.session.doc, &a, &b, hint)
+            // Whole selected table cells (a drag across cells widens to a CellRange)
+            // shade the cells; otherwise the text, which also fills cells for a
+            // stream crossing whole rows. Mirrors commands.rs::geometry and
+            // WordCraft's canvas (cmd::table_mouse).
+            let table_rects = match self.session.cell_range() {
+                Some(range) => {
+                    wordcraft_engine::cmd::table_mouse::cell_rects(&lay, &self.session.doc, range)
+                }
+                None => wordcraft_engine::cmd::table_mouse::selection_rects(
+                    &lay,
+                    &self.session.doc,
+                    &a,
+                    &b,
+                    hint,
+                ),
+            };
+            table_rects
                 .into_iter()
                 .map(|(page, r)| {
                     serde_json::json!({ "page": page, "x": r.x, "y": r.y, "w": r.w, "h": r.h })

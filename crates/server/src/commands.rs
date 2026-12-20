@@ -22,6 +22,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use wordcraft_doc::{Block, CharProps, Document, Paragraph, StoryRef};
 use wordcraft_engine::Session;
+use wordcraft_engine::cmd::table_mouse;
 use wordcraft_layout::{Page, Placed};
 use wordcraft_render::{RenderOptions, render_page};
 use zero_command::{Command, CommandError, CommandMeta, Registry, Risk};
@@ -317,7 +318,15 @@ impl DocCtx {
                 .and_then(|c| c["page"].as_u64())
                 .map(|p| p as usize)
                 .unwrap_or(0);
-            lay.selection_rects(&session.doc, &a, &b, hint)
+            // When the selection is whole table cells (a drag from one cell into
+            // another widens to a CellRange), shade the cells themselves; otherwise
+            // shade the text, which for a stream crossing whole table rows also
+            // fills those cells. Mirrors WordCraft's canvas (cmd::table_mouse).
+            let table_rects = match session.cell_range() {
+                Some(range) => table_mouse::cell_rects(&lay, &session.doc, range),
+                None => table_mouse::selection_rects(&lay, &session.doc, &a, &b, hint),
+            };
+            table_rects
                 .into_iter()
                 .map(|(page, r)| json!({ "page": page, "x": r.x, "y": r.y, "w": r.w, "h": r.h }))
                 .collect()
@@ -1528,6 +1537,48 @@ mod tests {
         assert!(
             rects[0]["w"].as_f64().unwrap_or(0.0) > 0.0,
             "a highlight rect has width"
+        );
+    }
+
+    #[tokio::test]
+    async fn geometry_shades_whole_cells_for_a_cell_selection() {
+        // Selecting table cells (here a whole column) must shade the cells, not the
+        // text line-boxes inside them. The cells are empty, so a text-only
+        // selection would yield near-zero-width slivers; the cell-aware geometry
+        // (cmd::table_mouse::cell_rects) yields full-width cell boxes. Without that
+        // the canvas drew thin slivers over a cell selection.
+        let ctx = DocCtx::new(Document::new());
+        let reg = registry();
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "insert.table", "params": { "rows": 3, "cols": 2 } }),
+            true,
+        )
+        .await
+        .expect("insert.table");
+        // The caret lands in the first cell after insert; select its whole column,
+        // which the engine represents as a CellRange.
+        reg.dispatch(
+            &ctx,
+            "engine.execute",
+            json!({ "command": "table.selectColumn", "params": {} }),
+            true,
+        )
+        .await
+        .expect("table.selectColumn");
+
+        let g = ctx.geometry().expect("geometry");
+        assert_eq!(g["collapsed"], json!(false), "a column selection is a range");
+        let rects = g["rects"].as_array().expect("rects array");
+        assert!(!rects.is_empty(), "a cell selection produces highlight rects");
+        let max_w = rects
+            .iter()
+            .filter_map(|r| r["w"].as_f64())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_w > 50.0,
+            "cells are shaded as full-width boxes, not text slivers (widest rect {max_w}pt)"
         );
     }
 
