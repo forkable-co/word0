@@ -556,6 +556,26 @@ button.link:hover {
   min-width: 30px;
   justify-content: center;
 }
+/* Word Online–style compact ribbon buttons: every command is the same uniform
+   icon button (its name is the tooltip), with a caret when it opens a menu. The
+   text label shows only as a fallback for a command that has no icon, so icons
+   and text never mix at different heights within a group. */
+.ribbon-btn.rb-compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.3rem 0.4rem;
+}
+.ribbon-btn.rb-compact .rb-label {
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.ribbon-btn.rb-compact .rb-caret {
+  margin-left: 0.05rem;
+}
 .ribbon-btn .rb-icon {
   color: var(--accent-ink);
 }

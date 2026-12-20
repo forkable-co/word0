@@ -146,15 +146,18 @@ function TableGridButton({
     <>
       <button
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu has-icon rb-big"
+        className="ribbon-btn rb-has-menu rb-compact"
         title={item.label}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={() => open(!menu.open)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        <span className="rb-label">{item.label}</span>
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
         <span className="rb-caret" aria-hidden>
           ▾
         </span>
@@ -219,15 +222,18 @@ function SymbolGridButton({
     <>
       <button
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu has-icon rb-big"
+        className="ribbon-btn rb-has-menu rb-compact"
         title={item.label}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        <span className="rb-label">{item.label}</span>
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
         <span className="rb-caret" aria-hidden>
           ▾
         </span>
@@ -278,15 +284,18 @@ function PageColorButton({
     <>
       <button
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu has-icon rb-big"
+        className="ribbon-btn rb-has-menu rb-compact"
         title={item.label}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        <span className="rb-label">{item.label}</span>
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
         <span className="rb-caret" aria-hidden>
           ▾
         </span>
@@ -488,13 +497,16 @@ function RibbonButtonView({
     const pane = item.pane;
     return (
       <button
-        className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+        className="ribbon-btn rb-compact"
         title={item.label}
         disabled={busy}
         onClick={() => onTogglePane(pane)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        {item.big && <span className="rb-label">{item.label}</span>}
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
       </button>
     );
   }
@@ -504,13 +516,16 @@ function RibbonButtonView({
     const dialog = item.dialog;
     return (
       <button
-        className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+        className="ribbon-btn rb-compact"
         title={item.label}
         disabled={busy}
         onClick={() => onOpenDialog(dialog)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        {item.big && <span className="rb-label">{item.label}</span>}
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
       </button>
     );
   }
@@ -533,15 +548,18 @@ function RibbonButtonView({
       <>
         <button
           ref={menu.btnRef}
-          className={`ribbon-btn rb-has-menu${item.big ? " has-icon rb-big" : " rb-small"}`}
+          className="ribbon-btn rb-has-menu rb-compact"
           title={tip}
           disabled={busy || unavailable}
           aria-haspopup="menu"
           aria-expanded={menu.open}
           onClick={() => menu.setOpen(!menu.open)}
         >
-          {ic && <Icon name={ic} className="rb-icon" />}
-          {item.big && <span className="rb-label">{item.label}</span>}
+          {ic ? (
+            <Icon name={ic} className="rb-icon" />
+          ) : (
+            <span className="rb-label">{item.label}</span>
+          )}
           <span className="rb-caret" aria-hidden>
             ▾
           </span>
@@ -564,13 +582,16 @@ function RibbonButtonView({
 
   return (
     <button
-      className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+      className="ribbon-btn rb-compact"
       title={tip}
       disabled={busy || unavailable || disabledByEngine}
       onClick={() => onCommand(item.command)}
     >
-      {ic && <Icon name={ic} className="rb-icon" />}
-      {item.big && <span className="rb-label">{item.label}</span>}
+      {ic ? (
+        <Icon name={ic} className="rb-icon" />
+      ) : (
+        <span className="rb-label">{item.label}</span>
+      )}
     </button>
   );
 }
