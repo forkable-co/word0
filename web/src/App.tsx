@@ -606,6 +606,37 @@ function Editor({
       .catch(() => setError("Clipboard access was blocked — allow it to paste."));
   }, [run]);
 
+  // Insert ▸ Pictures. With no params the engine's insert.picture emits a
+  // ui_request asking the host to open a picture dialog (the desktop app reads
+  // the file and re-runs the command with the bytes); word0 has no such host, so
+  // the click did nothing. Open a browser file picker, read the chosen image as
+  // base64, and run insert.picture with the data so it is inserted inline.
+  const insertPicture = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result;
+        if (typeof result !== "string") {
+          setError("Couldn't read the image.");
+          return;
+        }
+        // readAsDataURL gives "data:<type>;base64,<payload>"; the engine wants
+        // just the base64 payload.
+        const comma = result.indexOf(",");
+        const data = comma >= 0 ? result.slice(comma + 1) : result;
+        void run("insert.picture", { data, alt: file.name.replace(/\.[^.]+$/, "") });
+      };
+      reader.onerror = () => setError("Couldn't read the image.");
+      reader.readAsDataURL(file);
+    });
+    input.click();
+  }, [run]);
+
   // Re-read the style catalog after a create/delete (apply doesn't change it).
   const reloadStyles = useCallback(() => {
     if (!id) return;
@@ -761,6 +792,8 @@ function Editor({
               ]);
             } else if (cmdId === "edit.paste") {
               pasteOsClipboard();
+            } else if (cmdId === "insert.picture") {
+              insertPicture();
             } else {
               void run(cmdId, params ?? {});
             }
