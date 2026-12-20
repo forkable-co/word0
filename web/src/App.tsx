@@ -693,7 +693,20 @@ function Editor({
           }}
         />
       ) : (
-        <div className="ribbon ribbon-placeholder" aria-hidden />
+        // No document open: the full ribbon needs a live session, but the File
+        // menu (New / Open) must stay reachable so a document can be created or
+        // opened from the empty state. Show just the File tab + a hint.
+        <div className="ribbon">
+          <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
+            <button className="ribbon-file" onClick={() => setBackstage(true)} title="File">
+              File
+            </button>
+          </nav>
+          <div className="ribbon-placeholder-hint muted">
+            Open a document to edit — use <strong>File ▸ New</strong> for a blank one, or pick one
+            from the list.
+          </div>
+        </div>
       )}
 
       {findMode && doc && (
