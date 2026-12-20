@@ -177,6 +177,16 @@ impl Editor {
         .to_string()
     }
 
+    /// Serialize the current document to `.docx` bytes — so a document opened from
+    /// the local disk can be saved straight back to its file from the client, with
+    /// no server round-trip (the foundation of fully-offline local editing,
+    /// ADR 0001). The engine's native format is docx; a non-docx local file is
+    /// still saved through the server to preserve its stored format.
+    pub fn serialize(&self) -> Result<Vec<u8>, JsError> {
+        wordcraft_docx::write(&self.session.doc)
+            .map_err(|e| JsError::new(&format!("could not serialize .docx: {e:?}")))
+    }
+
     /// Rasterise one page locally to straight RGBA. `None` if the page is out of
     /// range. Reuses the incremental layout, so only an edited paragraph re-shapes.
     #[wasm_bindgen(js_name = renderPage)]
@@ -189,5 +199,26 @@ impl Editor {
             height: rendered.height,
             pixels: rendered.to_straight(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wordcraft_doc::StoryRef;
+
+    #[test]
+    fn serialize_round_trips_an_edit() {
+        let mut ed = Editor::from_text("alpha");
+        ed.execute("text.insert", r#"{"text":"beta"}"#)
+            .map_err(|_| "insert failed")
+            .unwrap();
+        let bytes = ed.serialize().map_err(|_| "serialize failed").unwrap();
+        let reopened = Editor::from_docx(&bytes).map_err(|_| "reopen failed").unwrap();
+        let text = reopened.session.doc.plain_text(StoryRef::Body);
+        assert!(
+            text.contains("beta"),
+            "the inserted text survived the docx round-trip: {text:?}"
+        );
     }
 }
