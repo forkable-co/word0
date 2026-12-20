@@ -128,7 +128,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Drawing Tools",
         items: [
           { label: "Add Pen", command: "draw.addPen", icon: "addPen", big: true },
-          { label: "Remove Pen", command: "draw.removePen", icon: "removePen" },
+          { label: "Remove Pen", command: "draw.removePen", icon: "minus" },
         ],
       },
       {
@@ -505,18 +505,18 @@ export const TABLE_TAB: ContextualTabDef = {
     {
       name: "Rows & Columns",
       items: [
-        { label: "Insert Above", command: "table.insertRowAbove", icon: "insertRowAbove", big: true },
-        { label: "Insert Below", command: "table.insertRowBelow", icon: "insertRowBelow", big: true },
-        { label: "Insert Left", command: "table.insertColumnLeft", icon: "insertColumnLeft", big: true },
-        { label: "Insert Right", command: "table.insertColumnRight", icon: "insertColumnRight", big: true },
-        { label: "Delete Rows", command: "table.deleteRow", icon: "deleteRow", big: true },
-        { label: "Delete Columns", command: "table.deleteColumn", icon: "deleteColumn", big: true },
+        { label: "Insert Above", command: "table.insertRowAbove", icon: "insertAbove", big: true },
+        { label: "Insert Below", command: "table.insertRowBelow", icon: "insertBelow", big: true },
+        { label: "Insert Left", command: "table.insertColumnLeft", icon: "insertLeft", big: true },
+        { label: "Insert Right", command: "table.insertColumnRight", icon: "insertRight", big: true },
+        { label: "Delete Rows", command: "table.deleteRow", icon: "minus", big: true },
+        { label: "Delete Columns", command: "table.deleteColumn", icon: "minus", big: true },
       ],
     },
     {
       name: "Merge",
       items: [
-        { label: "Merge Cells", command: "table.merge", icon: "mergeCells", big: true },
+        { label: "Merge Cells", command: "table.merge", icon: "merge", big: true },
         { label: "Split Cells", command: "table.split", icon: "splitCells", big: true },
         { label: "Split Table", command: "table.splitTable", icon: "splitTable", big: true },
       ],
@@ -525,14 +525,14 @@ export const TABLE_TAB: ContextualTabDef = {
       name: "Cell Size",
       items: [
         { label: "Distribute Rows", command: "table.distributeRows", icon: "distributeRows", big: true },
-        { label: "Distribute Columns", command: "table.distributeColumns", icon: "distributeColumns", big: true },
+        { label: "Distribute Columns", command: "table.distributeColumns", icon: "distributeCols", big: true },
       ],
     },
     {
       name: "Data",
       items: [
         { label: "Formula", command: "table.formula", icon: "formula", big: true },
-        { label: "Convert to Text", command: "table.toText", icon: "convertToText", big: true },
+        { label: "Convert to Text", command: "table.toText", icon: "toText", big: true },
       ],
     },
     {
