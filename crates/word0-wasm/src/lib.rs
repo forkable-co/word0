@@ -13,7 +13,7 @@
 
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
-use wordcraft_doc::Document;
+use wordcraft_doc::{Document, StoryRef};
 use wordcraft_engine::Session;
 use wordcraft_render::{RenderOptions, render_page};
 
@@ -182,6 +182,48 @@ impl Editor {
     /// no server round-trip (the foundation of fully-offline local editing,
     /// ADR 0001). The engine's native format is docx; a non-docx local file is
     /// still saved through the server to preserve its stored format.
+    /// The full editor state as a JSON string, in the SAME shape the server's live
+    /// session returns (`{version, text, paragraphs, words, selection, format,
+    /// paragraph, commandsDisabled, fontSubst}`), so the SPA can drive the editor
+    /// entirely from the client engine for a locally-opened file — no server. This
+    /// is the state half of fully-offline editing (ADR 0001); `serialize` is the
+    /// save half.
+    ///
+    /// `paragraph` (ribbon paragraph active-state / Paragraph-dialog pre-fill) and
+    /// `commandsDisabled` (live greying) are not computed here yet — the SPA
+    /// degrades gracefully without them — and are a follow-up that should share the
+    /// server's `DocCtx` builders rather than duplicate them.
+    pub fn state(&mut self) -> String {
+        // Reuse the existing geometry/missing-fonts JSON (parsed back to values).
+        let selection: Value = serde_json::from_str(&self.geometry()).unwrap_or(Value::Null);
+        let font_subst: Value =
+            serde_json::from_str(&self.missing_fonts()).unwrap_or_else(|_| Value::Array(Vec::new()));
+        let format = self
+            .session
+            .run("format.state", &serde_json::json!({}))
+            .unwrap_or(Value::Null);
+        let text = self.session.doc.plain_text(StoryRef::Body);
+        let paragraphs = self.session.doc.para_paths(StoryRef::Body).len();
+        let words = text.split_whitespace().count();
+        serde_json::json!({
+            "version": self.session.rev(),
+            "text": text,
+            "paragraphs": paragraphs,
+            "words": words,
+            "selection": selection,
+            "format": format,
+            "paragraph": Value::Null,
+            "commandsDisabled": Vec::<String>::new(),
+            "fontSubst": font_subst,
+        })
+        .to_string()
+    }
+
+    /// Serialize the current document to `.docx` bytes — so a document opened from
+    /// the local disk can be saved straight back to its file from the client, with
+    /// no server round-trip (the foundation of fully-offline local editing,
+    /// ADR 0001). The engine's native format is docx; a non-docx local file is
+    /// still saved through the server to preserve its stored format.
     pub fn serialize(&self) -> Result<Vec<u8>, JsError> {
         wordcraft_docx::write(&self.session.doc)
             .map_err(|e| JsError::new(&format!("could not serialize .docx: {e:?}")))
@@ -220,5 +262,24 @@ mod tests {
             text.contains("beta"),
             "the inserted text survived the docx round-trip: {text:?}"
         );
+    }
+
+    #[test]
+    fn state_reports_text_selection_and_version() {
+        let mut ed = Editor::from_text("gamma");
+        let before: Value = serde_json::from_str(&ed.state()).unwrap();
+        assert!(before["text"].as_str().unwrap_or_default().contains("gamma"));
+        assert!(before["selection"].is_object(), "selection geometry present");
+        let v0 = before["version"].as_u64().unwrap_or(0);
+
+        ed.execute("text.insert", r#"{"text":"delta"}"#)
+            .map_err(|_| "insert failed")
+            .unwrap();
+        let after: Value = serde_json::from_str(&ed.state()).unwrap();
+        assert!(
+            after["version"].as_u64().unwrap_or(0) > v0,
+            "an edit bumps the reported version"
+        );
+        assert!(after["text"].as_str().unwrap_or_default().contains("delta"));
     }
 }
