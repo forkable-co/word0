@@ -182,17 +182,16 @@ pub struct DocumentSummary {
     version: i64,
 }
 
-fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
-    let format: String = r.get("format");
+fn summary(d: &crate::store::DocSummary) -> DocumentSummary {
     DocumentSummary {
-        id: r.get("id"),
-        title: r.get("title"),
-        lossy: crate::doc_format::is_lossy(&format),
-        format,
-        byte_len: r.get("byte_len"),
-        word_count: r.get("word_count"),
-        created_at: r.get("created_at"),
-        version: r.get("version"),
+        id: d.id,
+        title: d.title.clone(),
+        lossy: crate::doc_format::is_lossy(&d.format),
+        format: d.format.clone(),
+        byte_len: d.byte_len,
+        word_count: d.word_count,
+        created_at: d.created_at.clone(),
+        version: d.version,
     }
 }
 
@@ -211,20 +210,21 @@ pub async fn list(
 ) -> Result<Json<Vec<DocumentSummary>>> {
     let user = require_user(&session).await?;
 
-    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
-    let rows = sqlx::query(
-        "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
-         from documents order by created_at desc",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    tx.commit().await?;
-
-    let docs = rows
+    // Authz engine (built from the tenant's grants) filters within the tenant;
+    // the store returns the tenant's documents (RLS-scoped).
+    let engine = {
+        let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+        let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+        tx.commit().await?;
+        engine
+    };
+    let docs = st
+        .store
+        .list(user.tenant_id)
+        .await?
         .iter()
-        .filter(|r| {
-            let obj = ObjectRef::new(authz::DOCUMENT, r.get::<Uuid, _>("id"));
+        .filter(|d| {
+            let obj = ObjectRef::new(authz::DOCUMENT, d.id);
             engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj)
         })
         .map(summary)
@@ -257,19 +257,16 @@ pub async fn get_one(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query(
-        "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
-         from documents where id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    tx.commit().await?;
 
-    row.as_ref()
+    st.store
+        .head(user.tenant_id, id)
+        .await?
+        .as_ref()
         .map(summary)
         .map(Json)
         .ok_or(AppError::NotFound)
@@ -303,20 +300,19 @@ pub async fn get_pdf(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select title, bytes, format from documents where id = $1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    let row = row.ok_or(AppError::NotFound)?;
-    let title: String = row.get("title");
-    let bytes: Vec<u8> = row.get("bytes");
-    let format: String = row.get("format");
+    let stored = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let title = stored.title;
 
-    let doc = crate::doc_format::read(&format, &bytes)
+    let doc = crate::doc_format::read(&stored.format, &stored.bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
     let pdf = wordcraft_pdf::export(&doc, &Default::default())
         .map_err(|e| AppError::Internal(anyhow::anyhow!("pdf export failed: {e}")))?;
@@ -361,17 +357,20 @@ pub async fn get_raw(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select bytes, format from documents where id = $1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    let row = row.ok_or(AppError::NotFound)?;
-    let stored: Vec<u8> = row.get("bytes");
-    let format: String = row.get("format");
+    // Bytes come from the document store (ADR 0001), not an inline query. 404 both
+    // when it doesn't exist and when the caller may not view it (above).
+    let doc = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let stored: Vec<u8> = doc.bytes;
+    let format: String = doc.format;
     // The client-side (WASM) engine always reads .docx, so hand it docx whatever
     // the document is stored as. A docx document returns its stored bytes
     // unchanged (the previous behaviour); other formats are parsed and re-written
@@ -459,18 +458,20 @@ pub async fn get_download(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select title, bytes, format from documents where id = $1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    let row = row.ok_or(AppError::NotFound)?;
-    let title: String = row.get("title");
-    let stored: Vec<u8> = row.get("bytes");
-    let stored_format = crate::doc_format::normalize(&row.get::<String, _>("format"));
+    // Bytes come from the document store (ADR 0001), not an inline query.
+    let doc = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let title: String = doc.title;
+    let stored: Vec<u8> = doc.bytes;
+    let stored_format = crate::doc_format::normalize(&doc.format);
 
     let target = match q.format {
         Some(f) => {
@@ -611,6 +612,7 @@ pub async fn compare(
     // Load both sides (view-checked) and release the tenant transaction before
     // the CPU-bound compare, which touches no DB.
     let (orig_title, orig_bytes, rev_bytes) = {
+        // View-check both sides, then load their bytes from the store.
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
         let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
         for did in [id, req.revised_id] {
@@ -619,21 +621,18 @@ pub async fn compare(
                 return Err(AppError::NotFound);
             }
         }
-        let orig = sqlx::query("select title, bytes from documents where id = $1")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
-        let rev = sqlx::query("select bytes from documents where id = $1")
-            .bind(req.revised_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
         tx.commit().await?;
-        let orig_title: String = orig.get("title");
-        let orig_bytes: Vec<u8> = orig.get("bytes");
-        let rev_bytes: Vec<u8> = rev.get("bytes");
-        (orig_title, orig_bytes, rev_bytes)
+        let orig = st
+            .store
+            .read(user.tenant_id, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let rev = st
+            .store
+            .read(user.tenant_id, req.revised_id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        (orig.title, orig.bytes, rev.bytes)
     };
 
     let opts = CompareOpts {

@@ -36,6 +36,10 @@ const AUTHZ_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// The document backing store (ADR 0001). Today a `PgStore` over `pool`; the
+    /// seam cloud/local stores will implement. Byte reads go through this; the
+    /// write/create paths are migrated in later steps.
+    pub store: std::sync::Arc<dyn crate::store::DocumentStore>,
     /// Live, per-document editing sessions (caret/selection persist across calls).
     pub live: crate::live::LiveStore,
     /// Cache of rendered page PNGs, keyed by content fingerprint; shared across
@@ -69,6 +73,7 @@ pub fn router(
     web_dist: &str,
 ) -> Router {
     let state = AppState {
+        store: std::sync::Arc::new(crate::store::pg::PgStore::new(pool.clone())),
         pool,
         live,
         render_cache: crate::render_cache::RenderCache::new(RENDER_CACHE_BYTES),
