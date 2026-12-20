@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
-use wordcraft_doc::StoryRef;
+use wordcraft_doc::{Document, StoryRef};
 use zero_auth::CurrentUser;
 use zero_authz::ObjectRef;
 
@@ -70,8 +70,7 @@ pub async fn create(
         })
         .unwrap_or_else(|| crate::doc_format::DEFAULT_FORMAT.to_string());
 
-    let doc = crate::doc_format::read(&format, &body)
-        .map_err(|_| AppError::BadRequest("could not parse document in the given format"))?;
+    let (doc, body) = read_or_blank(&format, body)?;
     let text = doc.plain_text(StoryRef::Body);
     let words = text.split_whitespace().count();
     let byte_len = body.len();
@@ -108,6 +107,28 @@ pub async fn create(
         byte_len,
         version: 1,
     }))
+}
+
+/// Parse an uploaded document, or synthesise a blank one when the body is empty.
+///
+/// An empty body is the "New ▸ Blank document" path: zero bytes would otherwise
+/// fail to parse, so instead we create the engine's empty [`Document`] and store
+/// it serialised to `format` (default docx) — a real, round-trippable file of
+/// that format, not zero bytes — so a blank document behaves like any other and
+/// keeps full fidelity on later edits and download. A non-empty body is parsed
+/// and its bytes are kept verbatim.
+fn read_or_blank(format: &str, body: Bytes) -> Result<(Document, Bytes)> {
+    if body.is_empty() {
+        let doc = Document::new();
+        let bytes = crate::doc_format::write(format, &doc).map_err(|e| {
+            AppError::Internal(anyhow::anyhow!("blank {format} document serialise failed: {e}"))
+        })?;
+        Ok((doc, Bytes::from(bytes)))
+    } else {
+        let doc = crate::doc_format::read(format, &body)
+            .map_err(|_| AppError::BadRequest("could not parse document in the given format"))?;
+        Ok((doc, body))
+    }
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -850,6 +871,33 @@ fn first_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::pdf_filename;
+
+    // An empty upload (the "New ▸ Blank document" path) must become a real,
+    // round-trippable docx — not zero bytes, which previously failed to parse.
+    #[test]
+    fn blank_body_synthesises_a_round_trippable_docx() {
+        use axum::body::Bytes;
+        use wordcraft_doc::StoryRef;
+
+        let (doc, bytes) = super::read_or_blank("docx", Bytes::new()).expect("blank docx");
+        assert!(!bytes.is_empty(), "a blank doc serialises to real bytes");
+        assert_eq!(doc.plain_text(StoryRef::Body).trim(), "", "the blank doc has no text");
+        // The stored bytes re-read as an (empty) docx — they are a genuine file.
+        let reparsed = crate::doc_format::read("docx", &bytes).expect("re-read blank docx");
+        assert_eq!(reparsed.plain_text(StoryRef::Body).trim(), "");
+    }
+
+    // A non-empty upload is parsed and its bytes stored unchanged (not replaced).
+    #[test]
+    fn nonempty_body_is_parsed_and_kept_verbatim() {
+        use axum::body::Bytes;
+        use wordcraft_doc::StoryRef;
+
+        let md = Bytes::from_static(b"# Title\n\nHello.");
+        let (doc, bytes) = super::read_or_blank("md", md.clone()).expect("md parses");
+        assert_eq!(bytes, md, "the uploaded bytes are stored unchanged");
+        assert!(doc.plain_text(StoryRef::Body).contains("Hello"));
+    }
 
     #[test]
     fn pdf_filename_is_sanitized() {
