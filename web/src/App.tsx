@@ -1976,15 +1976,16 @@ function Backstage({
 // Navigation pane — Documents / Headings / Pages (like WordCraft's nav pane)
 // ---------------------------------------------------------------------------
 
-const HEADING_STYLES = [
-  "Title",
-  "Heading 1",
-  "Heading 2",
-  "Heading 3",
-  "Heading 4",
-  "Heading 5",
-  "Heading 6",
-];
+// The engine's paragraph-style ids for the outline. It reports them without a
+// space ("Heading1".."Heading6", "Title"); accept the spaced display form too so
+// documents authored either way still populate the Headings pane. Returns the
+// indent level (Title = 0, Heading N = N), or null when the style isn't a heading.
+function headingLevel(style: string): number | null {
+  const s = style.replace(/\s+/g, "");
+  if (s === "Title") return 0;
+  const m = /^Heading([1-6])$/.exec(s);
+  return m ? Number(m[1]) : null;
+}
 
 type Heading = { index: number; level: number; text: string };
 
@@ -2012,30 +2013,39 @@ function NavPane({
   const [tab, setTab] = useState<"docs" | "headings" | "pages">("docs");
   const [headings, setHeadings] = useState<Heading[] | null>(null);
 
-  // Build the heading outline from document.inspect when the Headings tab is open.
+  // Build the heading outline when the Headings tab is open. Reads the dedicated
+  // GET /inspect endpoint (a pure read on a throwaway session) rather than the
+  // shared `run` — running document.inspect through engine.execute bumps the live
+  // version, and this effect watches `version`, so that combination loops the
+  // session (hundreds of requests on a single click). The pure read does not bump
+  // the version, so depending on `version` here refreshes the outline after an
+  // edit without feeding back into itself.
   useEffect(() => {
     if (tab !== "headings" || !selectedId) return;
     let cancelled = false;
     setHeadings(null);
-    run("document.inspect", { text: true })
-      .then((st) => {
-        if (cancelled || !st) return;
-        const blocks = ((st.result as { blocks?: InspectBlock[] } | undefined)?.blocks ?? []).filter(
-          (b) => b.type === "paragraph" && b.style && HEADING_STYLES.includes(b.style),
-        );
-        setHeadings(
-          blocks.map((b) => ({
+    api
+      .inspect(selectedId)
+      .then((data) => {
+        if (cancelled) return;
+        const outline: Heading[] = [];
+        for (const b of data.blocks) {
+          if (b.type !== "paragraph" || !b.style) continue;
+          const level = headingLevel(b.style);
+          if (level === null) continue;
+          outline.push({
             index: b.index,
-            level: b.style === "Title" ? 0 : HEADING_STYLES.indexOf(b.style as string),
+            level,
             text: (b.text ?? "").trim() || "(untitled)",
-          })),
-        );
+          });
+        }
+        setHeadings(outline);
       })
       .catch(() => setHeadings([]));
     return () => {
       cancelled = true;
     };
-  }, [tab, selectedId, version, run]);
+  }, [tab, selectedId, version]);
 
   function scrollToPage(i: number) {
     document.querySelector(`.paper[data-page="${i}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
