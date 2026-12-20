@@ -15,7 +15,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tower_sessions::Session;
@@ -29,6 +30,7 @@ use crate::error::{AppError, Result};
 use crate::live::{Handle, LiveStore};
 use crate::routes::AppState;
 use crate::routes::commands::map_cmd_err;
+use crate::store::{DocBody, DocumentStore, Written};
 use zero_command::Registry;
 
 /// How long after the last edit a live session is persisted to Postgres. Edits
@@ -263,14 +265,14 @@ async fn run_on_session(
 /// about once per `FLUSH_DEBOUNCE`, not once per keystroke.
 fn schedule_flush(st: &AppState, tenant: Uuid, id: Uuid, handle: Handle) {
     let g = handle.flush.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let pool = st.pool.clone();
+    let store = st.store.clone();
     let live = st.live.clone();
     tokio::spawn(async move {
         tokio::time::sleep(FLUSH_DEBOUNCE).await;
         if handle.flush.generation.load(Ordering::SeqCst) != g {
             return; // a newer edit arrived; its own timer will flush.
         }
-        if let Err(e) = flush_once(&pool, &live, tenant, id, &handle).await {
+        if let Err(e) = flush_once(&store, &live, tenant, id, &handle).await {
             tracing::warn!("write-behind flush failed for document {id}: {e}");
         }
     });
@@ -281,7 +283,7 @@ fn schedule_flush(st: &AppState, tenant: Uuid, id: Uuid, handle: Handle) {
 /// a no-op when already clean. A guard miss means an external writer moved the
 /// stored document, so the live session is dropped and the next open reloads.
 async fn flush_once(
-    pool: &PgPool,
+    store: &Arc<dyn DocumentStore>,
     live: &LiveStore,
     tenant: Uuid,
     id: Uuid,
@@ -295,28 +297,21 @@ async fn flush_once(
     }
     let (_, _, words) = handle.ctx.snapshot().map_err(map_cmd_err)?;
     // Persist in the document's own stored format (write-behind); docx keeps its
-    // exact previous path, other formats serialise through the gateway.
+    // exact previous path, other formats serialise through the gateway. The store
+    // write is guarded on `base` (the version we last persisted); a conflict means
+    // an external writer moved it, so we drop the live session and resync.
     let out = handle.ctx.serialize().map_err(map_cmd_err)?;
-    let mut tx = zero_tenant::begin_tenant(pool, tenant).await?;
-    let new_version: Option<i64> = sqlx::query_scalar(
-        "update documents set bytes = $1, byte_len = $2, word_count = $3, \
-         version = $4, updated_at = now() where id = $5 and version = $6 returning version",
-    )
-    .bind(&out)
-    .bind(out.len() as i32)
-    .bind(words as i32)
-    .bind(target)
-    .bind(id)
-    .bind(base)
-    .fetch_optional(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    match new_version {
-        Some(v) => {
+    let body = DocBody {
+        bytes: &out,
+        word_count: words as i32,
+        version: target,
+    };
+    match store.write(tenant, id, body, base).await? {
+        Written::Ok(v) => {
             handle.flush.persisted.store(v, Ordering::SeqCst);
             Ok(())
         }
-        None => {
+        Written::Conflict => {
             live.remove((tenant, id));
             Err(AppError::Conflict("document was modified by another writer"))
         }
@@ -329,7 +324,7 @@ async fn flush_once(
 pub(crate) async fn flush_if_dirty(st: &AppState, tenant: Uuid, id: Uuid) -> Result<()> {
     if let Some(handle) = st.live.get((tenant, id)) {
         if handle.dirty() {
-            flush_once(&st.pool, &st.live, tenant, id, &handle).await?;
+            flush_once(&st.store, &st.live, tenant, id, &handle).await?;
         }
     }
     Ok(())
@@ -337,11 +332,15 @@ pub(crate) async fn flush_if_dirty(st: &AppState, tenant: Uuid, id: Uuid) -> Res
 
 /// Flush and then evict sessions idle for at least `ttl`, so write-behind eviction
 /// stays lossless (a bare `LiveStore::sweep` would drop unsaved edits).
-pub(crate) async fn flush_and_evict_idle(pool: &PgPool, live: &LiveStore, ttl: Duration) -> usize {
+pub(crate) async fn flush_and_evict_idle(
+    store: &Arc<dyn DocumentStore>,
+    live: &LiveStore,
+    ttl: Duration,
+) -> usize {
     let idle = live.idle(ttl);
     let mut swept = 0;
     for ((tenant, id), handle) in idle {
-        if let Err(e) = flush_once(pool, live, tenant, id, &handle).await {
+        if let Err(e) = flush_once(store, live, tenant, id, &handle).await {
             tracing::warn!("flush before eviction failed for document {id}: {e}");
         }
         live.remove((tenant, id));

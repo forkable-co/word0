@@ -63,19 +63,24 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("running migrations")?;
 
+    // The document backing store (ADR 0001), built once and shared by the router
+    // and the idle sweeper so both read/write through the same store.
+    let store: std::sync::Arc<dyn store::DocumentStore> =
+        std::sync::Arc::new(store::pg::PgStore::new(pool.clone()));
+
     // Live editing sessions, with a sweeper that flushes then evicts idle ones.
     // Write-behind means an idle session may still hold unsaved edits, so the
     // sweeper flushes each before removing it (bare eviction would be lossy).
     let live = live::LiveStore::new();
     {
         let live = live.clone();
-        let pool = pool.clone();
+        let store = store.clone();
         tokio::spawn(async move {
             let ttl = std::time::Duration::from_secs(900);
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
                 tick.tick().await;
-                let n = routes::live::flush_and_evict_idle(&pool, &live, ttl).await;
+                let n = routes::live::flush_and_evict_idle(&store, &live, ttl).await;
                 if n > 0 {
                     tracing::debug!("flushed and swept {n} idle editing session(s)");
                 }
@@ -84,7 +89,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let sessions = routes::session_layer(cfg.secure_cookies);
-    let app = routes::router(pool, live, sessions, &cfg.web_dist);
+    let app = routes::router(pool, live, store, sessions, &cfg.web_dist);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
         .await

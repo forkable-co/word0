@@ -12,23 +12,30 @@
 //! — `read` (bytes) for the session seed (`get_raw`), download, PDF, compare and
 //! page layout; `head`/`list` for the metadata endpoints — with no behaviour
 //! change. A routed read commits its authz transaction *before* calling the store
-//! (so the two never hold a pool connection at once). Deliberately **not** moved
-//! yet, because each is entangled with a decision a later step makes:
-//!   - the live-session open read + flush + the stateless command write — the two
-//!     writers disagree on who owns the version (the engine *sets* it; the
-//!     stateless path *increments* it), and the open read seeds the version into
-//!     the live session, so the whole session unit moves together with the
-//!     version-model unification (step 2, "generalise `version` → opaque `Rev`");
-//!   - `create` / `compare_upload` — they write the document and its authz
-//!     owner-tuple in one transaction, and a store can't share that tx (a cloud
-//!     store has none), so the create flow is designed with the first cloud store;
-//!   - the stateless command *read* — it is part of that read-modify-write
-//!     transaction, so it stays with its write.
+//! (so the two never hold a pool connection at once).
 //!
-//! The trait grows `write`/`create`/`delete` and moves to 0-libs
-//! (`zero-docstore`) as those land. `version` is an `i64` while Postgres is the
-//! only store; it becomes an opaque `Rev` in step 2 so a cloud store can carry an
-//! ETag instead.
+//! `write` is used by the live-session **write-behind flush** (the primary write
+//! path), which runs standalone (its own tenant transaction), so routing it has no
+//! transaction entanglement. `write` is guarded + supplies the version to store
+//! because the engine owns it on the live path (see [`DocBody::version`]).
+//!
+//! Deliberately **not** moved yet, because each is entangled with a decision a
+//! later step makes:
+//!   - the **stateless command** read + write — both sit in one read-modify-write
+//!     transaction (so the read can't move to its own-tx store call without
+//!     weakening the guard), and that path *increments* the version where the live
+//!     path *sets* it; reconciling the two is the version-model unification (step
+//!     2, "generalise `version` → opaque `Rev`");
+//!   - the live-session **open read** (`ensure_handle`) — it runs inside request
+//!     transactions that also do other work, so moving it needs those restructured
+//!     to avoid holding two pool connections; it moves with the version work;
+//!   - `create` / `compare_upload` — they write the document and its authz
+//!     owner-tuple in one transaction a store can't share (a cloud store has
+//!     none), so the create flow is designed with the first cloud store.
+//!
+//! The trait grows `create`/`delete` and moves to 0-libs (`zero-docstore`) as
+//! those land. `version` is an `i64` while Postgres is the only store; it becomes
+//! an opaque `Rev` in step 2 so a cloud store can carry an ETag instead.
 
 pub mod pg;
 
@@ -45,6 +52,27 @@ pub struct StoredDoc {
     pub bytes: Vec<u8>,
     /// Optimistic-concurrency version. Becomes an opaque `Rev` in step 2.
     pub version: i64,
+}
+
+/// New bytes to persist for a document, plus the metadata stored alongside them.
+pub struct DocBody<'a> {
+    pub bytes: &'a [u8],
+    pub word_count: i32,
+    /// The version to store. On the live path the engine owns the version (it is
+    /// the command count), so the caller supplies it rather than the store
+    /// incrementing — see the module note. Becomes caller-opaque when `version`
+    /// generalises to `Rev` and a cloud store assigns its own (ETag).
+    pub version: i64,
+}
+
+/// Outcome of a guarded [`DocumentStore::write`].
+pub enum Written {
+    /// Persisted; the new stored version.
+    Ok(i64),
+    /// The stored version no longer matched `expected` — another writer moved it
+    /// first. Not an error: the caller resyncs (the live session drops and
+    /// reopens; a stateless write returns 409).
+    Conflict,
 }
 
 /// One document's metadata, without its bytes (for list/metadata endpoints).
@@ -77,4 +105,15 @@ pub trait DocumentStore: Send + Sync {
     /// Every document in the tenant, newest first (RLS-scoped). Per-document
     /// authorization filtering is the caller's job.
     async fn list(&self, tenant: Uuid) -> Result<Vec<DocSummary>>;
+
+    /// Persist new bytes for a document iff its stored version still equals
+    /// `expected`; returns [`Written::Conflict`] (not an error) when another
+    /// writer has moved it. The caller authorizes the write above the store.
+    async fn write(
+        &self,
+        tenant: Uuid,
+        id: Uuid,
+        body: DocBody<'_>,
+        expected: i64,
+    ) -> Result<Written>;
 }

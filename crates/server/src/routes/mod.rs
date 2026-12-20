@@ -69,11 +69,12 @@ pub fn session_layer(secure_cookies: bool) -> SessionManagerLayer<MemoryStore> {
 pub fn router(
     pool: PgPool,
     live: crate::live::LiveStore,
+    store: std::sync::Arc<dyn crate::store::DocumentStore>,
     sessions: SessionManagerLayer<MemoryStore>,
     web_dist: &str,
 ) -> Router {
     let state = AppState {
-        store: std::sync::Arc::new(crate::store::pg::PgStore::new(pool.clone())),
+        store,
         pool,
         live,
         render_cache: crate::render_cache::RenderCache::new(RENDER_CACHE_BYTES),
