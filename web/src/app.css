@@ -54,9 +54,14 @@ body {
   box-shadow: var(--shadow-md);
 }
 .auth h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  color: var(--accent-ink);
+  margin: 0 auto;
+  font-size: 2.2rem;
+  line-height: 1;
+}
+.auth-tagline {
+  margin: -0.35rem 0 0.4rem;
+  font-size: 0.86rem;
+  color: var(--muted);
 }
 .tabs {
   display: flex;
@@ -162,6 +167,20 @@ button.link:hover {
   height: 18px;
   margin: 0 0.3rem;
   background: var(--line);
+}
+/* word0. wordmark — the care0-family trailing-dot mark in the display face. */
+.brand-mark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.1rem;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  line-height: 1;
+  padding: 0 0.15rem 0 0.25rem;
+  user-select: none;
+}
+.brand-dot {
+  color: var(--accent);
 }
 /* AutoSave indicator — styled like WordCraft's title-bar switch. word0 persists
    every edit, so it is always on; this reflects that state (not a toggle). */
@@ -1404,9 +1423,11 @@ button.link:hover {
   overflow-y: auto;
 }
 .start-greeting {
-  font-size: 1.9rem;
-  font-weight: 350;
-  margin: 0 0 1.5rem;
+  font-family: var(--font-display);
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 0 0 1.75rem;
   color: var(--ink);
 }
 .start-section-head {
@@ -1417,7 +1438,10 @@ button.link:hover {
 }
 .start-section-head h2 {
   margin: 0;
-  font-size: 1rem;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--ink);
 }
 .start-recent-hint {
@@ -1443,27 +1467,47 @@ button.link:hover {
 .template-card {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
   padding: 0;
   background: none;
   border: none;
   font: inherit;
   cursor: pointer;
   text-align: center;
+  transition: transform 0.15s ease;
+}
+.template-card:hover:not(:disabled) {
+  transform: translateY(-3px);
 }
 .template-card:disabled {
   opacity: 0.6;
   cursor: default;
 }
 .template-thumb {
+  position: relative;
   aspect-ratio: 85 / 110;
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+/* Faint ruled lines so the thumbnail reads as a page of text. */
+.template-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 16% 18% auto 18%;
+  height: 46%;
+  background: repeating-linear-gradient(
+    var(--line) 0 2px,
+    transparent 2px 11px
+  );
+  opacity: 0.6;
 }
 .template-card:hover:not(:disabled) .template-thumb {
   border-color: var(--accent);
+  box-shadow: var(--shadow-md);
 }
 .template-name {
   font-size: 0.82rem;
@@ -1584,7 +1628,10 @@ button.link:hover {
   position: relative;
   flex: none;
   background: #fff;
-  box-shadow: var(--shadow-md);
+  /* A soft, slightly cool page elevation so the document floats over the canvas. */
+  box-shadow:
+    0 2px 4px rgba(15, 30, 50, 0.06),
+    0 14px 36px rgba(15, 30, 50, 0.11);
   cursor: text;
 }
 .paper-img {
@@ -2325,4 +2372,42 @@ button.link:hover {
 .proofing-suggestions .btn {
   padding: 0.15rem 0.5rem;
   font-size: 0.82rem;
+}
+
+/* ─────────────────────────── Finesse / polish ───────────────────────────
+   Smooth, consistent micro-transitions and focus treatment across the chrome,
+   so interactions feel finished rather than abrupt. Honours reduced-motion. */
+.ribbon-btn,
+.fb-btn,
+.fb-style,
+.pill,
+.qat-btn,
+.ribbon-tabs button,
+.ribbon-file,
+.doc-list li,
+.nav-thumb,
+.navpane-tabs button,
+.btn,
+.upload,
+.ctx-item,
+.group-launcher,
+.zoom-btn {
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease,
+    border-color 0.13s ease,
+    box-shadow 0.13s ease,
+    transform 0.13s ease;
+}
+/* A single, consistent keyboard focus ring from the brand token. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+  border-radius: var(--r-sm);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

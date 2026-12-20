@@ -104,7 +104,10 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
   return (
     <div className="center">
       <form className="card auth" onSubmit={submit}>
-        <h1>word0</h1>
+        <h1 className="auth-wordmark brand-mark">
+          word0<span className="brand-dot" aria-hidden>.</span>
+        </h1>
+        <p className="auth-tagline">Your documents, beautifully in order.</p>
         <div className="tabs">
           <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>
             Log in
@@ -713,6 +716,10 @@ function Editor({
       {/* Title bar: quick-access actions · document title · account */}
       <div className="titlebar">
         <div className="qat">
+          <span className="brand-mark" aria-label="word0">
+            word0<span className="brand-dot" aria-hidden>.</span>
+          </span>
+          <span className="qat-sep" aria-hidden />
           <span
             className="autosave on"
             role="img"
