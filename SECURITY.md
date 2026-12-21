@@ -10,11 +10,8 @@ in-tenant authorization are structural requirements, not features.
 
 Report it privately through GitHub's **Report a vulnerability** button under the
 repository's **Security** tab (Security Advisories → private vulnerability
-reporting). That keeps the report confidential while we work on a fix.
-
-> Maintainers: enable *Settings → Security → Private vulnerability reporting* so
-> this channel is available. If you prefer an email contact instead, add it here:
-> `<SECURITY CONTACT — set a dedicated address>`.
+reporting). That keeps the report confidential while we work on a fix. If you
+cannot use that channel, email a maintainer at `alex@karo.co.nz`.
 
 When reporting, please include:
 
