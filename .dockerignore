@@ -1,0 +1,14 @@
+.git
+target
+**/target
+web/node_modules
+web/dist
+web/src/wasm
+**/*.br
+**/*.gz
+.github
+charts
+docs
+*.md
+!README.md
+.env

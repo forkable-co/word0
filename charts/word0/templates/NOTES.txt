@@ -1,0 +1,23 @@
+word0 {{ .Chart.AppVersion }} is deploying.
+
+{{- if .Values.postgresql.enabled }}
+
+A single-instance PostgreSQL is bundled (postgresql.enabled=true). For production,
+prefer a managed/HA database: set postgresql.enabled=false and externalDatabase.url
+to a NOSUPERUSER role.
+{{- else }}
+
+Using the external database you configured. Ensure the URL points at a NOSUPERUSER
+role, or Postgres RLS (tenant isolation) is bypassed.
+{{- end }}
+
+Reach the app:
+{{- if .Values.ingress.enabled }}
+  http(s)://{{ (first .Values.ingress.hosts).host }}/app/
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "word0.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+  then open http://localhost:{{ .Values.service.port }}/app/
+{{- end }}
+
+Note: sessions are in-memory (per-pod) for now, so keep replicaCount=1 until a
+shared session store lands.

@@ -1,0 +1,18 @@
+apiVersion: v2
+name: word0
+description: Multi-tenant, self-hostable web word processor — the WordCraft document engine driven server-side, with tenant isolation (Postgres RLS) and per-document sharing. Part of the 0-suite.
+type: application
+# version (chart) and appVersion (image tag) are set at release time to the
+# word0 version, which tracks the pinned WordCraft minor line.
+version: 0.0.0
+appVersion: "0.0.0"
+home: https://github.com/forkable-co/word0
+sources:
+  - https://github.com/forkable-co/word0
+keywords:
+  - word-processor
+  - docx
+  - multi-tenant
+  - self-hosted
+maintainers:
+  - name: forkable-co
