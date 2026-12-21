@@ -1,0 +1,21 @@
+{{- if .Values.postgresql.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "word0.postgresName" . }}-initdb
+  labels:
+    {{- include "word0.labels" . | nindent 4 }}
+data:
+  01-app-role.sh: |
+    #!/bin/sh
+    # Runs once on first DB init (as the superuser). Creates the NOSUPERUSER role
+    # word0 connects as — a superuser connection would silently bypass RLS, voiding
+    # tenant isolation. The role owns the tables it migrates; FORCE RLS keeps even
+    # the owner subject to the policies.
+    set -e
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+      create role {{ .Values.postgresql.appUser }} with login password '$POSTGRES_APP_PASSWORD' nosuperuser;
+      grant all on schema public to {{ .Values.postgresql.appUser }};
+      grant create on database {{ .Values.postgresql.database }} to {{ .Values.postgresql.appUser }};
+    EOSQL
+{{- end }}
