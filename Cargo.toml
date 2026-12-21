@@ -22,18 +22,18 @@ zero-authz = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b
 zero-command = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
 
 # --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
-# SPIKE SHORTCUT + CONFORMANCE DEBT: local path-deps. The engine crates pull
-# storytold/craft-libs git deps, so making word0 conformant means vendoring/forking
-# the needed engine crates (and their craft-libs deps) into forkable-co. Tracked,
-# not resolved in this PR.
-wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-docx = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-engine = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-pdf = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-layout = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-render = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
-wordcraft-formats = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+# Forked into forkable-co/wordcraft (from storytold/wordcraft, MIT/Apache-2.0) and
+# pinned to one rev, so word0 controls availability and can patch upstream. The
+# engine's own storytold/craft-libs git dep (krilla) stays a vetted third-party
+# upstream (core.md rule 9), pinned below to one rev.
+wordcraft-doc = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-docx = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-engine = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-pdf = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-layout = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-render = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-fonts = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-formats = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
 
 # --- word0's own crates ---------------------------------------------------------
 # Deterministic metric-compatible font bundle, shared by the server and (by path,
