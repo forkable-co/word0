@@ -27,6 +27,12 @@ body {
   padding: 2rem;
   text-align: center;
 }
+/* A soft accent wash behind the sign-in card for a more designed landing. */
+.center:has(.auth) {
+  background:
+    radial-gradient(1100px 460px at 50% -8%, var(--accent-weak), transparent 62%),
+    var(--bg);
+}
 .muted {
   color: var(--muted);
 }
@@ -54,28 +60,37 @@ body {
   box-shadow: var(--shadow-md);
 }
 .auth h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  color: var(--accent-ink);
+  margin: 0 auto;
+  font-size: 2.2rem;
+  line-height: 1;
+}
+.auth-tagline {
+  margin: -0.35rem 0 0.4rem;
+  font-size: 0.86rem;
+  color: var(--muted);
 }
 .tabs {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.2rem;
+  padding: 3px;
+  background: var(--surface-3);
+  border-radius: var(--r);
 }
 .tabs button {
   flex: 1;
   padding: 0.45rem;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: none;
+  background: none;
   color: var(--muted);
   border-radius: var(--r-sm);
   cursor: pointer;
   font: inherit;
 }
 .tabs button.on {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
 }
 label {
   display: flex;
@@ -162,6 +177,20 @@ button.link:hover {
   height: 18px;
   margin: 0 0.3rem;
   background: var(--line);
+}
+/* word0. wordmark — the care0-family trailing-dot mark in the display face. */
+.brand-mark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.1rem;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  line-height: 1;
+  padding: 0 0.15rem 0 0.25rem;
+  user-select: none;
+}
+.brand-dot {
+  color: var(--accent);
 }
 /* AutoSave indicator — styled like WordCraft's title-bar switch. word0 persists
    every edit, so it is always on; this reflects that state (not a toggle). */
@@ -284,6 +313,10 @@ button.link:hover {
 .ribbon-placeholder {
   height: 128px;
 }
+.ribbon-placeholder-hint {
+  padding: 1.5rem 1.25rem;
+  font-size: 0.85rem;
+}
 .ribbon-tabs {
   display: flex;
   gap: 0.1rem;
@@ -370,9 +403,38 @@ button.link:hover {
 .backstage-link:hover {
   background: rgba(255, 255, 255, 0.15);
 }
+.backstage-downloads {
+  margin-top: 1.5rem;
+}
+.backstage-downloads h2 {
+  font-size: 0.95rem;
+  margin: 0 0 0.6rem;
+}
+.download-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+/* In the light Info pane (not the dark nav), the download links need body colours. */
+.download-formats .backstage-link {
+  color: var(--accent);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.download-formats .backstage-link:hover {
+  background: var(--bg);
+}
 .backstage-nav button.on {
   background: rgba(255, 255, 255, 0.22);
   font-weight: 600;
+}
+.backstage-brand {
+  color: var(--on-accent);
+  font-size: 1.45rem;
+  padding: 0.3rem 0.75rem 1rem;
+}
+.backstage-brand .brand-dot {
+  color: #bcd9ff;
 }
 .backstage-back {
   margin-bottom: 1rem;
@@ -384,8 +446,11 @@ button.link:hover {
   padding: 2.5rem 3rem;
 }
 .backstage-pane h1 {
-  margin: 0 0 1.25rem;
-  font-size: 1.6rem;
+  margin: 0 0 1.5rem;
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   color: var(--ink);
 }
 .info-grid {
@@ -416,25 +481,35 @@ button.link:hover {
   gap: 0.25rem;
 }
 .backstage-docs li {
+  position: relative;
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--line);
+  padding: 0.55rem 0.7rem 0.55rem 0.8rem;
   border-radius: var(--r-sm);
-  background: var(--surface);
   cursor: pointer;
 }
 .backstage-docs li:hover {
-  border-color: var(--accent);
+  background: var(--surface-3);
 }
 .backstage-docs li.on {
   background: var(--accent-weak);
-  border-color: var(--accent);
+}
+.backstage-docs li.on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
 }
 .backstage-docs .meta {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
 }
 .ribbon-groups {
   display: flex;
@@ -442,6 +517,15 @@ button.link:hover {
   overflow-x: auto;
   align-items: stretch;
   min-height: 92px;
+}
+/* The curated (non-Home) tabs are a single compact row of icon buttons, Word
+   Online–style: drop the tall min-height so the ribbon only takes the height its
+   icons (plus the group caption) need. Groups still stretch to equal height so
+   the captions line up. The Home tab keeps its denser Font/Paragraph toolbar
+   (.formatbar) untouched. */
+.ribbon-groups:not(.formatbar) {
+  min-height: 0;
+  padding: 0.25rem 0.3rem;
 }
 .ribbon-group {
   display: flex;
@@ -530,6 +614,26 @@ button.link:hover {
   padding: 0.35rem;
   min-width: 30px;
   justify-content: center;
+}
+/* Word Online–style compact ribbon buttons: every command is the same uniform
+   icon button (its name is the tooltip), with a caret when it opens a menu. The
+   text label shows only as a fallback for a command that has no icon, so icons
+   and text never mix at different heights within a group. */
+.ribbon-btn.rb-compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.3rem 0.4rem;
+}
+.ribbon-btn.rb-compact .rb-label {
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.ribbon-btn.rb-compact .rb-caret {
+  margin-left: 0.05rem;
 }
 .ribbon-btn .rb-icon {
   color: var(--accent-ink);
@@ -820,12 +924,19 @@ button.link:hover {
   justify-content: space-between;
   padding: 0.8rem 1rem;
   border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 .modal-head h2 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.02rem;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--ink);
+}
+.modal-foot {
+  background: var(--surface-2);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
 .modal-x {
   border: none;
@@ -964,12 +1075,32 @@ button.link:hover {
   font-size: 1.25rem;
   background: var(--surface-2);
 }
+/* The Quick-Styles gallery flows top-to-bottom into a fixed THREE rows, then
+   wraps into further columns that scroll horizontally — so the gallery stays
+   within the ribbon's height instead of stacking ~9 rows tall and ballooning
+   the whole ribbon (Word shows its gallery the same bounded way). */
 .fb-styles {
   display: grid;
-  grid-template-columns: repeat(2, auto);
+  grid-auto-flow: column;
+  /* Two rows (not three) so the Styles gallery is the same height as the Font and
+     Paragraph groups, keeping the whole Home tab two rows tall. A wider block lets
+     the quick styles flow into more columns before the gallery scrolls. */
+  grid-template-rows: repeat(2, auto);
+  grid-auto-columns: max-content;
   gap: 0.2rem;
   align-content: center;
-  height: 100%;
+  max-width: 460px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* A thin, subtle scrollbar so it isn't mistaken for a control. */
+  scrollbar-width: thin;
+}
+.fb-styles::-webkit-scrollbar {
+  height: 6px;
+}
+.fb-styles::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 3px;
 }
 .fb-style {
   border: 1px solid var(--line);
@@ -1082,6 +1213,29 @@ button.link:hover {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+}
+.navpane.collapsed {
+  width: 34px;
+  overflow: hidden;
+}
+.navpane-collapse {
+  align-self: flex-end;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0.45rem 0.6rem 0.2rem;
+}
+.navpane-collapse:hover {
+  color: var(--ink);
+}
+.navpane.collapsed .navpane-collapse {
+  align-self: center;
+  width: 100%;
+  padding: 0.5rem 0;
+  text-align: center;
 }
 
 /* ─────────────────────────── Comments pane ─────────────────────────── */
@@ -1268,7 +1422,9 @@ button.link:hover {
   padding: 0.3rem 0.6rem;
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-sm);
+  background: var(--surface);
   cursor: pointer;
+  font: inherit;
   font-size: 0.78rem;
   color: var(--accent-ink);
   white-space: nowrap;
@@ -1276,6 +1432,124 @@ button.link:hover {
 .upload.busy {
   opacity: 0.6;
   cursor: default;
+}
+
+/* File ▸ New / Open action row (Blank document, Browse…, Start from a file…). */
+.backstage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.backstage-actions .upload {
+  padding: 0.6rem 1.1rem;
+  font-size: 0.9rem;
+}
+.backstage-pane h2 {
+  font-size: 1rem;
+  margin: 1.75rem 0 0.75rem;
+  color: var(--muted);
+}
+
+/* Start screen (empty state) + File ▸ Home/New template gallery — mirrors
+   WordCraft's backstage Home (greeting, template cards, recent). */
+.start-screen {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 2.5rem 3rem;
+  overflow-y: auto;
+}
+.start-greeting {
+  font-family: var(--font-display);
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 0 0 1.75rem;
+  color: var(--ink);
+}
+.start-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 1.25rem 0 0.75rem;
+}
+.start-section-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.start-recent-hint {
+  margin-top: 1rem;
+}
+.linklike {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--accent-ink);
+}
+.linklike:hover {
+  text-decoration: underline;
+}
+.template-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 1.1rem;
+}
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.15s ease;
+}
+.template-card:hover:not(:disabled) {
+  transform: translateY(-3px);
+}
+.template-card:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.template-thumb {
+  position: relative;
+  aspect-ratio: 85 / 110;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+/* Faint ruled lines so the thumbnail reads as a page of text. */
+.template-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 16% 18% auto 18%;
+  height: 46%;
+  background: repeating-linear-gradient(
+    var(--line) 0 2px,
+    transparent 2px 11px
+  );
+  opacity: 0.6;
+}
+.template-card:hover:not(:disabled) .template-thumb {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+.template-name {
+  font-size: 0.82rem;
+  color: var(--ink);
 }
 .doc-list {
   list-style: none;
@@ -1392,7 +1666,10 @@ button.link:hover {
   position: relative;
   flex: none;
   background: #fff;
-  box-shadow: var(--shadow-md);
+  /* A soft, slightly cool page elevation so the document floats over the canvas. */
+  box-shadow:
+    0 2px 4px rgba(15, 30, 50, 0.06),
+    0 14px 36px rgba(15, 30, 50, 0.11);
   cursor: text;
 }
 .paper-img {
@@ -1522,6 +1799,14 @@ button.link:hover {
   height: 1px;
   background: var(--line);
   margin: 0.3rem 0.2rem;
+}
+.ctx-head {
+  padding: 0.25rem 0.6rem 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
 }
 @keyframes caret-blink {
   50% {
@@ -2125,4 +2410,133 @@ button.link:hover {
 .proofing-suggestions .btn {
   padding: 0.15rem 0.5rem;
   font-size: 0.82rem;
+}
+
+/* ─────────────────────────── Finesse / polish ───────────────────────────
+   Smooth, consistent micro-transitions and focus treatment across the chrome,
+   so interactions feel finished rather than abrupt. Honours reduced-motion. */
+.ribbon-btn,
+.fb-btn,
+.fb-style,
+.pill,
+.qat-btn,
+.ribbon-tabs button,
+.ribbon-file,
+.doc-list li,
+.nav-thumb,
+.navpane-tabs button,
+.btn,
+.upload,
+.ctx-item,
+.group-launcher,
+.zoom-btn {
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease,
+    border-color 0.13s ease,
+    box-shadow 0.13s ease,
+    transform 0.13s ease;
+}
+/* A single, consistent keyboard focus ring from the brand token. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+  border-radius: var(--r-sm);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ───────────────── Ribbon & side-pane polish ─────────────────
+   A quieter, more finished chrome: neutral icons that pick up the accent on
+   interaction, rounded tabs/buttons, a faint header band on every side pane, a
+   clear selected-document spine, and thin unobtrusive scrollbars throughout. */
+
+/* Ribbon icons read neutral so a tab isn't a wall of blue; the accent appears on
+   hover/press. Buttons get a rounded hover and a soft pressed state. */
+.ribbon-btn .rb-icon {
+  color: var(--ink);
+}
+.ribbon-btn:hover:not(:disabled) .rb-icon {
+  color: var(--accent-ink);
+}
+.ribbon-btn.rb-compact {
+  border-radius: var(--r-sm);
+}
+.ribbon-btn:active:not(:disabled) {
+  background: var(--accent-weak);
+}
+
+/* Tab strip: rounded tabs, a slightly stronger active bar, a hover wash. */
+.ribbon-tabs button {
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  border-bottom-width: 2.5px;
+}
+.ribbon-tabs button:hover:not(.on) {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+/* Every side pane shares one finished look: a faint header band + tight type. */
+.comments-head,
+.styles-head,
+.review-head,
+.proofing-head {
+  background: var(--surface-2);
+  letter-spacing: -0.01em;
+}
+
+/* Thin, unobtrusive scrollbars across the chrome (not the document canvas). */
+.navpane,
+.nav-section,
+.comments-list,
+.styles-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.navpane::-webkit-scrollbar,
+.nav-section::-webkit-scrollbar,
+.comments-list::-webkit-scrollbar,
+.styles-list::-webkit-scrollbar {
+  width: 10px;
+}
+.navpane::-webkit-scrollbar-thumb,
+.nav-section::-webkit-scrollbar-thumb,
+.comments-list::-webkit-scrollbar-thumb,
+.styles-list::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 6px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Document list: a clear accent spine on the open document, tidy metadata. */
+.doc-list li {
+  position: relative;
+  padding-left: 0.65rem;
+}
+.doc-list li.on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.doc-list li.on .title {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.doc-list .title {
+  font-weight: 500;
+}
+.doc-list .meta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.01em;
 }

@@ -213,6 +213,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /v1/documents/{id}/download[?format=ext]` — the document as a downloadable
+         *     file: its own stored format by default, or converted to `format`. This is the
+         *     user-facing "Save a copy / Download as…" (PDF has its own `/pdf` endpoint).
+         *     Flushes the live session first so the bytes reflect unsaved edits (write-behind).
+         */
+        get: operations["get_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}/grants": {
         parameters: {
             query?: never;
@@ -312,6 +334,29 @@ export interface paths {
          *     exist and when the caller may not view it, matching `get_one`.
          */
         get: operations["get_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /v1/documents/{id}/raw` — the stored document's raw `.docx` bytes, if the
+         *     caller may view it. The SPA uses this to seed the client-side (WASM) engine; it
+         *     also doubles as the open-format export (no lock-in). Flushes the live session
+         *     first so the bytes reflect unsaved edits (write-behind). 404 hides a
+         *     non-viewable document, matching `get_one`/`get_pdf`.
+         */
+        get: operations["get_raw"];
         put?: never;
         post?: never;
         delete?: never;
@@ -501,6 +546,12 @@ export interface components {
             format: string;
             /** Format: uuid */
             id: string;
+            /**
+             * @description Whether the stored format is lossy (md, txt, …): saving keeps only what the
+             *     format can represent, so the UI can warn before an edit/download discards
+             *     formatting. Derived from `format`; see `crate::doc_format::is_lossy`.
+             */
+            lossy: boolean;
             title: string;
             /**
              * Format: int64
@@ -1023,6 +1074,46 @@ export interface operations {
             };
         };
     };
+    get_download: {
+        parameters: {
+            query?: {
+                /** @description Target format (md, txt, rtf, odt, tex, docx); default is the stored format */
+                format?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Document id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document's bytes in the chosen format */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Unsupported target format */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found, or not viewable by the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     add_grant: {
         parameters: {
             query?: never;
@@ -1231,6 +1322,36 @@ export interface operations {
             };
             /** @description The document could not be rendered */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_raw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Document id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored .docx bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": number[];
+                };
+            };
+            /** @description Not found, or not viewable by the caller */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -24,8 +24,9 @@ export type RibbonItemDef = {
   /** When set, the button opens a special picker instead of running directly.
    *  `tableGrid` = the Word-style hover grid that runs `command` with
    *  `{ rows, cols }`. `symbolGrid` = a grid of glyphs that runs `command` with
-   *  `{ char }`. */
-  picker?: "tableGrid" | "symbolGrid";
+   *  `{ char }`. `color` = a colour palette that runs `command` with
+   *  `{ color: "RRGGBB" | null }` ("No Color" clears it). */
+  picker?: "tableGrid" | "symbolGrid" | "color";
   /** When set, the button opens a modal dialog instead of running its command. */
   dialog?:
     | "link"
@@ -63,7 +64,26 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Illustrations",
         items: [
           { label: "Pictures", command: "insert.picture", icon: "picture", big: true },
-          { label: "Shapes", command: "insert.shape", icon: "shapes", big: true },
+          {
+            label: "Shapes",
+            command: "insert.shape",
+            icon: "shapes",
+            big: true,
+            choices: [
+              { label: "Rectangle", params: { kind: "rectangle" } },
+              { label: "Rounded Rectangle", params: { kind: "roundedRectangle" } },
+              { label: "Ellipse", params: { kind: "ellipse" } },
+              { label: "Triangle", params: { kind: "triangle" } },
+              { label: "Diamond", params: { kind: "diamond" } },
+              { label: "Line", params: { kind: "line" } },
+              { label: "Arrow", params: { kind: "arrow" } },
+              { label: "Star", params: { kind: "star" } },
+              { label: "Heart", params: { kind: "heart" } },
+              { label: "Straight Connector", params: { kind: "straightConnector" } },
+              { label: "Elbow Connector", params: { kind: "elbowConnector" } },
+              { label: "Curved Connector", params: { kind: "curvedConnector" } },
+            ],
+          },
           { label: "Drawing Canvas", command: "insert.canvas", icon: "canvas" },
         ],
       },
@@ -108,7 +128,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Drawing Tools",
         items: [
           { label: "Add Pen", command: "draw.addPen", icon: "addPen", big: true },
-          { label: "Remove Pen", command: "draw.removePen", icon: "removePen" },
+          { label: "Remove Pen", command: "draw.removePen", icon: "minus" },
         ],
       },
       {
@@ -133,14 +153,71 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
     groups: [
       {
         name: "Themes",
-        items: [{ label: "Themes", command: "design.theme", icon: "themes", big: true }],
+        items: [
+          {
+            label: "Themes",
+            command: "design.theme",
+            icon: "themes",
+            big: true,
+            // Built-in theme names from the engine (`design.themes`).
+            choices: [
+              { label: "Craft", params: { name: "Craft" } },
+              { label: "Studio", params: { name: "Studio" } },
+              { label: "Gallery", params: { name: "Gallery" } },
+              { label: "Atelier", params: { name: "Atelier" } },
+              { label: "Darkroom", params: { name: "Darkroom" } },
+              { label: "Sketchbook", params: { name: "Sketchbook" } },
+            ],
+          },
+        ],
       },
       {
         name: "Document Formatting",
         items: [
-          { label: "Colors", command: "design.themeColors", icon: "colors" },
-          { label: "Fonts", command: "design.themeFonts", icon: "fonts" },
-          { label: "Paragraph Spacing", command: "design.paragraphSpacing", icon: "paraSpacing" },
+          {
+            label: "Colors",
+            command: "design.themeColors",
+            icon: "colors",
+            // A theme's colour scheme, keyed by the same theme names.
+            choices: [
+              { label: "Craft", params: { name: "Craft" } },
+              { label: "Studio", params: { name: "Studio" } },
+              { label: "Gallery", params: { name: "Gallery" } },
+              { label: "Atelier", params: { name: "Atelier" } },
+              { label: "Darkroom", params: { name: "Darkroom" } },
+              { label: "Sketchbook", params: { name: "Sketchbook" } },
+            ],
+          },
+          {
+            label: "Fonts",
+            command: "design.themeFonts",
+            icon: "fonts",
+            // Heading/body font pairings (engine `design.themeFonts {heading, body}`).
+            choices: [
+              { label: "Aptos", params: { heading: "Aptos", body: "Aptos" } },
+              { label: "Calibri", params: { heading: "Calibri", body: "Calibri" } },
+              { label: "Cambria", params: { heading: "Cambria", body: "Cambria" } },
+              { label: "Georgia", params: { heading: "Georgia", body: "Georgia" } },
+              { label: "Arial", params: { heading: "Arial", body: "Arial" } },
+              { label: "Times New Roman", params: { heading: "Times New Roman", body: "Times New Roman" } },
+              { label: "Cambria / Calibri", params: { heading: "Cambria", body: "Calibri" } },
+              { label: "Georgia / Verdana", params: { heading: "Georgia", body: "Verdana" } },
+            ],
+          },
+          {
+            label: "Paragraph Spacing",
+            command: "design.paragraphSpacing",
+            icon: "paraSpacing",
+            choices: [
+              { label: "Default", params: { value: "default" } },
+              { label: "No Paragraph Space", params: { value: "none" } },
+              { label: "Compact", params: { value: "compact" } },
+              { label: "Tight", params: { value: "tight" } },
+              { label: "Open", params: { value: "open" } },
+              { label: "Relaxed", params: { value: "relaxed" } },
+              { label: "Double", params: { value: "double" } },
+            ],
+          },
           { label: "Effects", command: "design.effects", icon: "effectsDesign" },
         ],
       },
@@ -148,7 +225,7 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
         name: "Page Background",
         items: [
           { label: "Watermark", command: "design.watermark", icon: "watermark", big: true },
-          { label: "Page Color", command: "design.pageColor", icon: "pageColor", big: true },
+          { label: "Page Color", command: "design.pageColor", icon: "pageColor", big: true, picker: "color" },
           { label: "Page Borders", command: "design.pageBorders", icon: "pageBorders", big: true },
         ],
       },
@@ -196,7 +273,20 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
           },
           { label: "Page Setup", command: "layout.margins", icon: "margins", dialog: "pageSetup" },
           { label: "More Columns", command: "layout.columns", icon: "columns", dialog: "columns" },
-          { label: "Breaks", command: "layout.break", icon: "breaks" },
+          {
+            label: "Breaks",
+            command: "layout.break",
+            icon: "breaks",
+            choices: [
+              { label: "Page", params: { kind: "page" } },
+              { label: "Column", params: { kind: "column" } },
+              { label: "Text Wrapping", params: { kind: "textWrapping" } },
+              { label: "Next Page (Section)", params: { kind: "nextPage" } },
+              { label: "Continuous (Section)", params: { kind: "continuous" } },
+              { label: "Even Page (Section)", params: { kind: "evenPage" } },
+              { label: "Odd Page (Section)", params: { kind: "oddPage" } },
+            ],
+          },
           { label: "Line Numbers", command: "layout.lineNumbers", icon: "lineNumbers", dialog: "lineNumbers" },
           { label: "Hyphenation", command: "layout.hyphenation", icon: "hyphenation", dialog: "hyphenation" },
         ],
@@ -250,7 +340,20 @@ export const RIBBON_LAYOUT: RibbonTabDef[] = [
       {
         name: "Start Mail Merge",
         items: [
-          { label: "Start Mail Merge", command: "mailings.start", icon: "mailMerge", big: true },
+          {
+            label: "Start Mail Merge",
+            command: "mailings.start",
+            icon: "mailMerge",
+            big: true,
+            choices: [
+              { label: "Letters", params: { kind: "letters" } },
+              { label: "Email Messages", params: { kind: "emails" } },
+              { label: "Envelopes", params: { kind: "envelopes" } },
+              { label: "Labels", params: { kind: "labels" } },
+              { label: "Directory", params: { kind: "directory" } },
+              { label: "Normal Word Document", params: { kind: "normal" } },
+            ],
+          },
           { label: "Edit Recipient List", command: "mailings.editRecipients", icon: "editRecipients", big: true },
         ],
       },
@@ -402,18 +505,18 @@ export const TABLE_TAB: ContextualTabDef = {
     {
       name: "Rows & Columns",
       items: [
-        { label: "Insert Above", command: "table.insertRowAbove", icon: "insertRowAbove", big: true },
-        { label: "Insert Below", command: "table.insertRowBelow", icon: "insertRowBelow", big: true },
-        { label: "Insert Left", command: "table.insertColumnLeft", icon: "insertColumnLeft", big: true },
-        { label: "Insert Right", command: "table.insertColumnRight", icon: "insertColumnRight", big: true },
-        { label: "Delete Rows", command: "table.deleteRow", icon: "deleteRow", big: true },
-        { label: "Delete Columns", command: "table.deleteColumn", icon: "deleteColumn", big: true },
+        { label: "Insert Above", command: "table.insertRowAbove", icon: "insertAbove", big: true },
+        { label: "Insert Below", command: "table.insertRowBelow", icon: "insertBelow", big: true },
+        { label: "Insert Left", command: "table.insertColumnLeft", icon: "insertLeft", big: true },
+        { label: "Insert Right", command: "table.insertColumnRight", icon: "insertRight", big: true },
+        { label: "Delete Rows", command: "table.deleteRow", icon: "minus", big: true },
+        { label: "Delete Columns", command: "table.deleteColumn", icon: "minus", big: true },
       ],
     },
     {
       name: "Merge",
       items: [
-        { label: "Merge Cells", command: "table.merge", icon: "mergeCells", big: true },
+        { label: "Merge Cells", command: "table.merge", icon: "merge", big: true },
         { label: "Split Cells", command: "table.split", icon: "splitCells", big: true },
         { label: "Split Table", command: "table.splitTable", icon: "splitTable", big: true },
       ],
@@ -422,14 +525,14 @@ export const TABLE_TAB: ContextualTabDef = {
       name: "Cell Size",
       items: [
         { label: "Distribute Rows", command: "table.distributeRows", icon: "distributeRows", big: true },
-        { label: "Distribute Columns", command: "table.distributeColumns", icon: "distributeColumns", big: true },
+        { label: "Distribute Columns", command: "table.distributeColumns", icon: "distributeCols", big: true },
       ],
     },
     {
       name: "Data",
       items: [
         { label: "Formula", command: "table.formula", icon: "formula", big: true },
-        { label: "Convert to Text", command: "table.toText", icon: "convertToText", big: true },
+        { label: "Convert to Text", command: "table.toText", icon: "toText", big: true },
       ],
     },
     {

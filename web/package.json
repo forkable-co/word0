@@ -4,11 +4,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "pnpm build:wasm && pnpm optimise:wasm && tsc --noEmit && vite build && bash scripts/compress-dist.sh",
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "optimise:wasm": "bash scripts/optimise-wasm.sh",
     "typecheck": "tsc --noEmit",
     "gen-api": "openapi-typescript ../openapi.json -o src/api/schema.ts"
   },
   "dependencies": {
+    "@fontsource/archivo": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -16,6 +21,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "binaryen": "^132.0.0",
     "openapi-typescript": "^7.9.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.2"

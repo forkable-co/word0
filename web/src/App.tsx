@@ -17,6 +17,7 @@ import {
   type DocumentInspect,
   type DocumentSummary,
   type EngineCommand,
+  type FontSubst,
   type InspectBlock,
   type PageInfo,
   type SelRect,
@@ -33,6 +34,13 @@ import {
 } from "./api";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
+import { ClientEngine } from "./engine";
+import {
+  openLocalFile,
+  saveAs as saveFileAs,
+  writeToHandle,
+  supportsFileSystemAccess,
+} from "./localFiles";
 import {
   FontDialog,
   ParagraphDialog,
@@ -102,7 +110,10 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
   return (
     <div className="center">
       <form className="card auth" onSubmit={submit}>
-        <h1>word0</h1>
+        <h1 className="auth-wordmark brand-mark">
+          word0<span className="brand-dot" aria-hidden>.</span>
+        </h1>
+        <p className="auth-tagline">Your documents, beautifully in order.</p>
         <div className="tabs">
           <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>
             Log in
@@ -192,17 +203,20 @@ function Workspace({ user, onLogout }: { user: AuthResponse; onLogout: () => voi
 function Uploader({
   onCreated,
   onError,
+  label,
 }: {
   onCreated: (id: string) => void;
   onError: (msg: string) => void;
+  /** Button text (defaults to "+ Upload document"). */
+  label?: string;
 }) {
   const [busy, setBusy] = useState(false);
   return (
     <label className={`upload ${busy ? "busy" : ""}`}>
-      {busy ? "Uploading…" : "+ Upload .docx"}
+      {busy ? "Uploading…" : (label ?? "+ Upload document")}
       <input
         type="file"
-        accept=".docx"
+        accept=".docx,.md,.markdown,.txt,.text,.rtf,.odt,.tex,.latex,.html,.htm"
         hidden
         disabled={busy}
         onChange={async (e) => {
@@ -210,7 +224,10 @@ function Uploader({
           if (!file) return;
           setBusy(true);
           try {
-            const created = await api.createDocument(file, file.name.replace(/\.docx$/i, ""));
+            const created = await api.createDocument(
+              file,
+              file.name.replace(/\.[^.]+$/, ""),
+            );
             onCreated(created.id);
           } catch (err) {
             onError(err instanceof ApiError ? err.message : "Upload failed");
@@ -221,6 +238,99 @@ function Uploader({
         }}
       />
     </label>
+  );
+}
+
+// WordCraft's File ▸ New templates (crates/ui-egui/src/backstage.rs: TEMPLATES).
+// Each creates a new document from the engine's `file.new {template}`, via the
+// server's template-create path (api.createFromTemplate). Home shows the first
+// HOME_TEMPLATES; the New page shows them all.
+const TEMPLATES: { id: string; label: string }[] = [
+  { id: "blank", label: "Blank document" },
+  { id: "sample", label: "Studio handbook" },
+  { id: "letter", label: "Letter" },
+  { id: "resume", label: "Résumé" },
+  { id: "report", label: "Report" },
+];
+const HOME_TEMPLATES = 4;
+
+// The File backstage pages reachable with no document open (WordCraft's
+// Home / New / Open; Info needs a document).
+type BackstagePane = "home" | "new" | "open" | "info";
+
+// Time-of-day greeting, matching WordCraft's start screen (backstage/home.rs).
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+// A gallery of template cards; clicking one creates that document and opens it.
+function TemplateGallery({
+  limit,
+  onCreated,
+  onError,
+}: {
+  limit?: number;
+  onCreated: (id: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const list = limit ? TEMPLATES.slice(0, limit) : TEMPLATES;
+  const make = async (template: string, label: string) => {
+    setBusy(true);
+    try {
+      const created = await api.createFromTemplate(template, label === "Blank document" ? "Untitled" : label);
+      onCreated(created.id);
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Could not create the document");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="template-gallery">
+      {list.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className="template-card"
+          disabled={busy}
+          onClick={() => make(t.id, t.label)}
+        >
+          <span className={`template-thumb template-thumb-${t.id}`} aria-hidden />
+          <span className="template-name">{t.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The start screen shown when no document is open — WordCraft's File ▸ Home:
+// a greeting, the template row (with a link to the full New gallery), and a
+// pointer to recent documents (which live in word0's always-present sidebar).
+function StartScreen({
+  onCreated,
+  onError,
+  onMoreTemplates,
+}: {
+  onCreated: (id: string) => void;
+  onError: (msg: string) => void;
+  onMoreTemplates: () => void;
+}) {
+  return (
+    <div className="start-screen">
+      <h1 className="start-greeting">{greeting()}</h1>
+      <div className="start-section-head">
+        <h2>New</h2>
+        <button type="button" className="linklike" onClick={onMoreTemplates}>
+          More templates →
+        </button>
+      </div>
+      <TemplateGallery limit={HOME_TEMPLATES} onCreated={onCreated} onError={onError} />
+      <p className="muted start-recent-hint">
+        Your recent documents are in the sidebar, and under <strong>File ▸ Open</strong>.
+      </p>
+    </div>
   );
 }
 
@@ -262,6 +372,11 @@ function Editor({
   listError: string | null;
 }) {
   const id = selectedId;
+  // The client-side engine: edits apply to it locally (from both the ribbon and
+  // the canvas) so the active page renders instantly, with no server round-trip.
+  // One instance for the App's lifetime; it is (re)seeded per document.
+  const engineRef = useRef<ClientEngine | null>(null);
+  if (engineRef.current === null) engineRef.current = new ClientEngine();
   const [doc, setDoc] = useState<SessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -272,6 +387,54 @@ function Editor({
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
+  // Which backstage page to open on (File button → Home; "More templates" → New).
+  const [backstagePane, setBackstagePane] = useState<BackstagePane>("home");
+  const openBackstage = (p: BackstagePane = "home") => {
+    setBackstagePane(p);
+    setBackstage(true);
+  };
+
+  // Local files opened from disk (File System Access, ADR 0001): remember the
+  // handle per document so "Save to file" can write back in place. Editing still
+  // goes through the server for now; the saved bytes are the server's authority
+  // copy. A doc not opened from disk falls back to a Save-As picker.
+  const localHandles = useRef<Map<string, FileSystemFileHandle>>(new Map());
+  const openLocal = useCallback(async () => {
+    const picked = await openLocalFile();
+    if (!picked) return;
+    try {
+      const created = await api.createDocument(
+        picked.file,
+        picked.file.name.replace(/\.[^.]+$/, ""),
+      );
+      localHandles.current.set(created.id, picked.handle);
+      onUpload(created.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't open that file.");
+    }
+  }, [onUpload]);
+  const saveLocal = useCallback(async () => {
+    if (!id) return;
+    const summary = docs.find((d) => d.id === id);
+    const res = await fetch(api.downloadUrl(id));
+    if (!res.ok) {
+      setError("Couldn't read the document to save.");
+      return;
+    }
+    const bytes = await res.blob();
+    const name = `${summary?.title || "Document"}.${summary?.format || "docx"}`;
+    const existing = localHandles.current.get(id);
+    if (existing) {
+      if (await writeToHandle(existing, bytes)) setNotice("Saved to file.");
+      else setError("Couldn't save to the file.");
+    } else {
+      const handle = await saveFileAs(name, bytes);
+      if (handle) {
+        localHandles.current.set(id, handle);
+        setNotice("Saved to file.");
+      }
+    }
+  }, [id, docs]);
   const [dialog, setDialog] = useState<
     | "font"
     | "paragraph"
@@ -308,6 +471,9 @@ function Editor({
   // `commandsDisabled`. Lets the ribbon show real shortcuts without hardcoding them.
   const [cmdMeta, setCmdMeta] = useState<Map<string, EngineCommand>>(new Map());
   const [fonts, setFonts] = useState<string[]>([]);
+  // The subset of `fonts` that render identically in the client engine, so the font
+  // picker can surface them first (the server decides this — see api.fontCatalog).
+  const [renderableFonts, setRenderableFonts] = useState<string[]>([]);
 
   // Open a live session for the selected document (and release the previous one).
   useEffect(() => {
@@ -322,13 +488,26 @@ function Editor({
     setDoc(null);
     setCmdMeta(new Map());
     setFonts([]);
+    setRenderableFonts([]);
     setStyles([]);
     setModifyStyle(null);
+    engineRef.current?.reset();
     (async () => {
       try {
         const state = await api.openSession(id);
         if (cancelled) return;
         setDoc(state);
+        // Seed the client engine from the stored bytes so the active page renders
+        // locally (non-fatal: falls back to server-rendered pages if wasm or the
+        // fetch fails).
+        void (async () => {
+          try {
+            const bytes = await api.rawDoc(id);
+            if (!cancelled) await engineRef.current?.load(bytes);
+          } catch {
+            /* server-render fallback */
+          }
+        })();
         // Load the registry's labels/shortcuts for the ribbon (non-fatal: the
         // curated labels stand in if this fails).
         try {
@@ -340,8 +519,11 @@ function Editor({
         // Load the font catalog for the Font dialog (non-fatal: the dialog falls
         // back to a small built-in list).
         try {
-          const families = await api.fontCatalog(id);
-          if (!cancelled) setFonts(families);
+          const cat = await api.fontCatalog(id);
+          if (!cancelled) {
+            setFonts(cat.families);
+            setRenderableFonts(cat.renderable);
+          }
         } catch {
           /* keep the built-in fallback list */
         }
@@ -377,6 +559,9 @@ function Editor({
       setBusy(true);
       setNotice(null);
       setError(null);
+      // Apply to the client engine first so the active page updates instantly,
+      // then persist on the server (same command stream → no divergence).
+      engineRef.current?.apply(command, params);
       try {
         const state = await api.runEngine(id, command, params, doc.version);
         setDoc(state);
@@ -395,6 +580,9 @@ function Editor({
           );
           try {
             setDoc(await api.openSession(id));
+            // The client engine applied a command the server may have dropped;
+            // re-seed it from the server's truth so they match again.
+            void api.rawDoc(id).then((b) => engineRef.current?.load(b)).catch(() => {});
           } catch {
             /* surfaced below on next action */
           }
@@ -422,6 +610,8 @@ function Editor({
       let version = doc.version;
       try {
         for (const c of cmds) {
+          // Apply locally first for an instant active-page update, then persist.
+          engineRef.current?.apply(c.command, c.params);
           const state = await api.runEngine(id, c.command, c.params, version);
           version = state.version;
           setDoc(state);
@@ -432,6 +622,7 @@ function Editor({
           setError("Reopened at the latest version — try again.");
           try {
             setDoc(await api.openSession(id));
+            void api.rawDoc(id).then((b) => engineRef.current?.load(b)).catch(() => {});
           } catch {
             /* surfaced on next action */
           }
@@ -447,6 +638,55 @@ function Editor({
 
   // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
   const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
+
+  // The ribbon's Paste button must behave like Ctrl+V: the engine's `edit.paste`
+  // reads the engine's *internal* clipboard, which is empty unless the user copied
+  // within this session (so clicking it after an OS-level copy errored). Read the
+  // OS clipboard — the button click is the user gesture that permits it — and
+  // insert it as text via edit.pasteText. Mirrors the canvas's clipboardPaste.
+  const pasteOsClipboard = useCallback(() => {
+    if (!navigator.clipboard?.readText) {
+      setError("Pasting from the clipboard isn't available in this browser.");
+      return;
+    }
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text) void run("edit.pasteText", { text });
+      })
+      .catch(() => setError("Clipboard access was blocked — allow it to paste."));
+  }, [run]);
+
+  // Insert ▸ Pictures. With no params the engine's insert.picture emits a
+  // ui_request asking the host to open a picture dialog (the desktop app reads
+  // the file and re-runs the command with the bytes); word0 has no such host, so
+  // the click did nothing. Open a browser file picker, read the chosen image as
+  // base64, and run insert.picture with the data so it is inserted inline.
+  const insertPicture = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result;
+        if (typeof result !== "string") {
+          setError("Couldn't read the image.");
+          return;
+        }
+        // readAsDataURL gives "data:<type>;base64,<payload>"; the engine wants
+        // just the base64 payload.
+        const comma = result.indexOf(",");
+        const data = comma >= 0 ? result.slice(comma + 1) : result;
+        void run("insert.picture", { data, alt: file.name.replace(/\.[^.]+$/, "") });
+      };
+      reader.onerror = () => setError("Couldn't read the image.");
+      reader.readAsDataURL(file);
+    });
+    input.click();
+  }, [run]);
 
   // Re-read the style catalog after a create/delete (apply doesn't change it).
   const reloadStyles = useCallback(() => {
@@ -524,6 +764,10 @@ function Editor({
       {/* Title bar: quick-access actions · document title · account */}
       <div className="titlebar">
         <div className="qat">
+          <span className="brand-mark" aria-label="word0">
+            word0<span className="brand-dot" aria-hidden>.</span>
+          </span>
+          <span className="qat-sep" aria-hidden />
           <span
             className="autosave on"
             role="img"
@@ -586,12 +830,30 @@ function Editor({
           paragraph={doc?.paragraph}
           styles={styles}
           fonts={fonts}
+          renderableFonts={renderableFonts}
           cmdMeta={cmdMeta}
           disabledCommands={disabledCommands}
           onCommand={(cmdId, params) => {
-            void run(cmdId, params ?? {});
+            // A freshly inserted table must show visible gridlines even when the
+            // document's TableGrid style defines faint (e.g. light-grey) borders:
+            // chain an explicit all-black 0.5pt border on the new table. Routed
+            // through runSeq so the client and server engines replay the identical
+            // two-command stream and never diverge (the caret sits inside the new
+            // table after insert, so table.borders targets it).
+            if (cmdId === "insert.table") {
+              void runSeq([
+                { command: "insert.table", params: params ?? {} },
+                { command: "table.borders", params: { kind: "all", color: "000000", width: 0.5 } },
+              ]);
+            } else if (cmdId === "edit.paste") {
+              pasteOsClipboard();
+            } else if (cmdId === "insert.picture") {
+              insertPicture();
+            } else {
+              void run(cmdId, params ?? {});
+            }
           }}
-          onOpenBackstage={() => setBackstage(true)}
+          onOpenBackstage={() => openBackstage("home")}
           onOpenFind={setFindMode}
           onOpenDialog={setDialog}
           onTogglePane={(name) => {
@@ -605,7 +867,16 @@ function Editor({
           }}
         />
       ) : (
-        <div className="ribbon ribbon-placeholder" aria-hidden />
+        // No document open: the full ribbon needs a live session, but the File
+        // menu (Home / New / Open) must stay reachable. Show just the File tab;
+        // the start screen below carries the greeting + templates.
+        <div className="ribbon">
+          <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
+            <button className="ribbon-file" onClick={() => openBackstage("home")} title="File">
+              File
+            </button>
+          </nav>
+        </div>
       )}
 
       {findMode && doc && (
@@ -633,7 +904,11 @@ function Editor({
 
         <main className="doc-area">
           {!id ? (
-            <div className="center muted">Select a document, or upload a .docx to begin.</div>
+            <StartScreen
+              onCreated={onUpload}
+              onError={setError}
+              onMoreTemplates={() => openBackstage("new")}
+            />
           ) : error && !doc ? (
             <div className="center error">{error}</div>
           ) : !doc ? (
@@ -645,7 +920,11 @@ function Editor({
                   id={id}
                   version={doc.version}
                   selection={doc.selection}
+                  fontSubst={doc.fontSubst}
                   zoom={zoom}
+                  onZoom={setZoom}
+                  engine={engineRef.current}
+                  disabledCommands={disabledCommands}
                   onState={onCanvasState}
                   onError={setError}
                   onOpenFind={setFindMode}
@@ -846,6 +1125,7 @@ function Editor({
           title={title}
           user={user}
           docs={docs}
+          initialPane={backstagePane}
           onSelect={(d) => {
             onSelect(d);
             setBackstage(false);
@@ -854,6 +1134,12 @@ function Editor({
             onUpload(d);
             setBackstage(false);
           }}
+          onOpenLocal={async () => {
+            await openLocal();
+            setBackstage(false);
+          }}
+          onSaveLocal={saveLocal}
+          canLocalFiles={supportsFileSystemAccess()}
           onError={setError}
           onClose={() => setBackstage(false)}
         />
@@ -1457,6 +1743,27 @@ function ThemeToggle() {
 // Backstage — the File menu (Info / New / Export / Print / Open)
 // ---------------------------------------------------------------------------
 
+// Formats a document can be downloaded / saved as (PDF is handled separately via
+// the render endpoint). Order matches the "Save a copy as" list.
+const DOWNLOAD_FORMATS: { ext: string; label: string }[] = [
+  { ext: "docx", label: "Word (.docx)" },
+  { ext: "md", label: "Markdown (.md)" },
+  { ext: "txt", label: "Plain text (.txt)" },
+  { ext: "rtf", label: "Rich text (.rtf)" },
+  { ext: "odt", label: "OpenDocument (.odt)" },
+  { ext: "tex", label: "LaTeX (.tex)" },
+];
+
+/** A human label for a stored file-format token. */
+function formatLabel(fmt: string): string {
+  const f = fmt.toLowerCase();
+  return (
+    DOWNLOAD_FORMATS.find((d) => d.ext === f)?.label ??
+    ({ html: "HTML (.html)", htm: "HTML (.html)" } as Record<string, string>)[f] ??
+    fmt.toUpperCase()
+  );
+}
+
 // One comment (or reply) from the engine's `review.comments`.
 type DocComment = {
   id: number;
@@ -1596,8 +1903,12 @@ function Backstage({
   title,
   user,
   docs,
+  initialPane,
   onSelect,
   onUpload,
+  onOpenLocal,
+  onSaveLocal,
+  canLocalFiles,
   onError,
   onClose,
 }: {
@@ -1606,12 +1917,19 @@ function Backstage({
   title: string;
   user: AuthResponse;
   docs: DocumentSummary[];
+  initialPane: BackstagePane;
   onSelect: (id: string) => void;
   onUpload: (id: string) => void;
+  /** Open a file from the local disk (File System Access), remembering it. */
+  onOpenLocal: () => void;
+  /** Save the open document back to its disk file, or Save As if none. */
+  onSaveLocal: () => void;
+  /** Whether the File System Access pickers are available in this browser. */
+  canLocalFiles: boolean;
   onError: (msg: string) => void;
   onClose: () => void;
 }) {
-  const [pane, setPane] = useState<"info" | "new" | "open">("info");
+  const [pane, setPane] = useState<BackstagePane>(initialPane);
 
   // Close on Escape.
   useEffect(() => {
@@ -1623,15 +1941,22 @@ function Backstage({
   }, [onClose]);
 
   const pdfHref = id && doc ? api.pdfUrl(id, doc.version) : null;
+  // The open document's stored file format + lossiness, from its list entry.
+  const current = id ? docs.find((d) => d.id === id) : undefined;
+  const storedFormat = current?.format ?? "docx";
+  const storedLossy = current?.lossy ?? false;
 
   return (
     <div className="backstage">
       <nav className="backstage-nav">
+        <span className="brand-mark backstage-brand" aria-label="word0">
+          word0<span className="brand-dot" aria-hidden>.</span>
+        </span>
         <button className="backstage-back" onClick={onClose} title="Close (Esc)">
           ← Back
         </button>
-        <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
-          Info
+        <button className={pane === "home" ? "on" : ""} onClick={() => setPane("home")}>
+          Home
         </button>
         <button className={pane === "new" ? "on" : ""} onClick={() => setPane("new")}>
           New
@@ -1639,6 +1964,21 @@ function Backstage({
         <button className={pane === "open" ? "on" : ""} onClick={() => setPane("open")}>
           Open
         </button>
+        {id && (
+          <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
+            Info
+          </button>
+        )}
+        {id && canLocalFiles && (
+          <button className="backstage-link" onClick={onSaveLocal}>
+            Save to file
+          </button>
+        )}
+        {id && (
+          <a className="backstage-link" href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>
+            Download
+          </a>
+        )}
         {pdfHref && (
           <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
             Export PDF
@@ -1652,20 +1992,77 @@ function Backstage({
       </nav>
 
       <div className="backstage-body">
+        {pane === "home" && (
+          <div className="backstage-pane">
+            <h1 className="start-greeting">{greeting()}</h1>
+            <div className="start-section-head">
+              <h2>New</h2>
+              <button type="button" className="linklike" onClick={() => setPane("new")}>
+                More templates →
+              </button>
+            </div>
+            <TemplateGallery limit={HOME_TEMPLATES} onCreated={onUpload} onError={onError} />
+            <h2>Recent</h2>
+            <ul className="backstage-docs">
+              {docs.map((d) => (
+                <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
+                  <span className="title">{d.title || "Untitled"}</span>
+                  <span className="meta">
+                    {d.word_count} words · v{d.version}
+                  </span>
+                </li>
+              ))}
+              {docs.length === 0 && <li className="muted empty">No documents yet.</li>}
+            </ul>
+          </div>
+        )}
         {pane === "info" && (
           <div className="backstage-pane">
             <h1>{title}</h1>
             {doc ? (
-              <dl className="info-grid">
-                <dt>Words</dt>
-                <dd>{doc.words}</dd>
-                <dt>Paragraphs</dt>
-                <dd>{doc.paragraphs}</dd>
-                <dt>Version</dt>
-                <dd>{doc.version}</dd>
-                <dt>Tenant</dt>
-                <dd className="mono">{user.tenant_id}</dd>
-              </dl>
+              <>
+                <dl className="info-grid">
+                  <dt>Format</dt>
+                  <dd>{formatLabel(storedFormat)}</dd>
+                  <dt>Words</dt>
+                  <dd>{doc.words}</dd>
+                  <dt>Paragraphs</dt>
+                  <dd>{doc.paragraphs}</dd>
+                  <dt>Version</dt>
+                  <dd>{doc.version}</dd>
+                  <dt>Tenant</dt>
+                  <dd className="mono">{user.tenant_id}</dd>
+                </dl>
+                {storedLossy && (
+                  <p className="muted" role="note">
+                    This is a {formatLabel(storedFormat)} file: saving keeps text and basic
+                    structure only — rich formatting (fonts, colours, page layout) isn't stored in
+                    this format. Download a copy as Word (.docx) to keep everything.
+                  </p>
+                )}
+                {id && (
+                  <div className="backstage-downloads">
+                    <h2>Save a copy as</h2>
+                    <div className="download-formats">
+                      {DOWNLOAD_FORMATS.map((f) => (
+                        <a
+                          key={f.ext}
+                          className="backstage-link"
+                          href={api.downloadUrl(id, f.ext)}
+                          download={`${title}.${f.ext}`}
+                        >
+                          {f.label}
+                        </a>
+                      ))}
+                      {pdfHref && (
+                        <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
+                          PDF (.pdf)
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             ) : (
               <p className="muted">No document open.</p>
             )}
@@ -1674,13 +2071,30 @@ function Backstage({
         {pane === "new" && (
           <div className="backstage-pane">
             <h1>New document</h1>
-            <p className="muted">Upload a Word document (.docx) to start editing.</p>
-            <Uploader onCreated={onUpload} onError={onError} />
+            <TemplateGallery onCreated={onUpload} onError={onError} />
+            <p className="muted">
+              To open an existing file from your computer, use <strong>File ▸ Open ▸ Browse</strong>.
+            </p>
           </div>
         )}
         {pane === "open" && (
           <div className="backstage-pane">
             <h1>Open</h1>
+            <div className="backstage-actions">
+              {canLocalFiles ? (
+                <button type="button" className="upload" onClick={onOpenLocal}>
+                  Browse your computer…
+                </button>
+              ) : (
+                <Uploader onCreated={onUpload} onError={onError} label="Browse your computer…" />
+              )}
+            </div>
+            <p className="muted">
+              Open a file from your computer
+              {canLocalFiles ? " — edits save straight back to it" : ""}, or pick a recent
+              document.
+            </p>
+            <h2>Recent</h2>
             <ul className="backstage-docs">
               {docs.map((d) => (
                 <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
@@ -1703,15 +2117,16 @@ function Backstage({
 // Navigation pane — Documents / Headings / Pages (like WordCraft's nav pane)
 // ---------------------------------------------------------------------------
 
-const HEADING_STYLES = [
-  "Title",
-  "Heading 1",
-  "Heading 2",
-  "Heading 3",
-  "Heading 4",
-  "Heading 5",
-  "Heading 6",
-];
+// The engine's paragraph-style ids for the outline. It reports them without a
+// space ("Heading1".."Heading6", "Title"); accept the spaced display form too so
+// documents authored either way still populate the Headings pane. Returns the
+// indent level (Title = 0, Heading N = N), or null when the style isn't a heading.
+function headingLevel(style: string): number | null {
+  const s = style.replace(/\s+/g, "");
+  if (s === "Title") return 0;
+  const m = /^Heading([1-6])$/.exec(s);
+  return m ? Number(m[1]) : null;
+}
 
 type Heading = { index: number; level: number; text: string };
 
@@ -1738,38 +2153,89 @@ function NavPane({
 }) {
   const [tab, setTab] = useState<"docs" | "headings" | "pages">("docs");
   const [headings, setHeadings] = useState<Heading[] | null>(null);
+  // Let the user collapse the navigation pane to a thin rail, remembered across
+  // sessions. Reading/writing localStorage is guarded so a blocked store (private
+  // mode, etc.) just falls back to expanded.
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("word0.navCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("word0.navCollapsed", collapsed ? "1" : "0");
+    } catch {
+      /* ignore a blocked store */
+    }
+  }, [collapsed]);
 
-  // Build the heading outline from document.inspect when the Headings tab is open.
+  // Build the heading outline when the Headings tab is open. Reads the dedicated
+  // GET /inspect endpoint (a pure read on a throwaway session) rather than the
+  // shared `run` — running document.inspect through engine.execute bumps the live
+  // version, and this effect watches `version`, so that combination loops the
+  // session (hundreds of requests on a single click). The pure read does not bump
+  // the version, so depending on `version` here refreshes the outline after an
+  // edit without feeding back into itself.
   useEffect(() => {
     if (tab !== "headings" || !selectedId) return;
     let cancelled = false;
     setHeadings(null);
-    run("document.inspect", { text: true })
-      .then((st) => {
-        if (cancelled || !st) return;
-        const blocks = ((st.result as { blocks?: InspectBlock[] } | undefined)?.blocks ?? []).filter(
-          (b) => b.type === "paragraph" && b.style && HEADING_STYLES.includes(b.style),
-        );
-        setHeadings(
-          blocks.map((b) => ({
+    api
+      .inspect(selectedId)
+      .then((data) => {
+        if (cancelled) return;
+        const outline: Heading[] = [];
+        for (const b of data.blocks) {
+          if (b.type !== "paragraph" || !b.style) continue;
+          const level = headingLevel(b.style);
+          if (level === null) continue;
+          outline.push({
             index: b.index,
-            level: b.style === "Title" ? 0 : HEADING_STYLES.indexOf(b.style as string),
+            level,
             text: (b.text ?? "").trim() || "(untitled)",
-          })),
-        );
+          });
+        }
+        setHeadings(outline);
       })
       .catch(() => setHeadings([]));
     return () => {
       cancelled = true;
     };
-  }, [tab, selectedId, version, run]);
+  }, [tab, selectedId, version]);
 
   function scrollToPage(i: number) {
     document.querySelector(`.paper[data-page="${i}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
+  if (collapsed) {
+    return (
+      <aside className="navpane collapsed">
+        <button
+          className="navpane-collapse"
+          onClick={() => setCollapsed(false)}
+          title="Expand navigation"
+          aria-label="Expand navigation pane"
+          aria-expanded={false}
+        >
+          »
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="navpane">
+      <button
+        className="navpane-collapse"
+        onClick={() => setCollapsed(true)}
+        title="Collapse navigation"
+        aria-label="Collapse navigation pane"
+        aria-expanded={true}
+      >
+        «
+      </button>
       <nav className="navpane-tabs">
         <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
           Documents
@@ -2052,7 +2518,18 @@ function FindReplace({
 // requests, not dozens, while order is always preserved (merges touch only the
 // pending tail; everything else is appended).
 
-const RENDER_SCALE = 2;
+// Device-pixel-matched page render scale. Each page is rasterised at exactly the
+// resolution it's shown at — CSS size (`widthPt * zoom`) × the display's
+// devicePixelRatio — so the browser does NO resampling when it paints the bitmap.
+// The old fixed 2× bitmap shown at ~0.5× CSS was a 2:1 downscale, and a browser's
+// downsampler (Firefox's especially) drops 1-device-pixel hairlines like table cell
+// rules — the table's space was reserved but its borders/cells vanished. Matching
+// device pixels keeps every hairline crisp, in every browser, at every zoom.
+function pageScale(zoom: number): number {
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  // Never below 1×, so zooming out can't reintroduce sub-pixel hairlines.
+  return Math.max(1, zoom * dpr);
+}
 
 // A stable identity for an object box across layout refetches (index is not
 // stable as the document changes): its anchor position.
@@ -2188,7 +2665,11 @@ function CanvasEditor({
   id,
   version,
   selection,
+  fontSubst,
   zoom,
+  onZoom,
+  engine,
+  disabledCommands,
   onState,
   onError,
   onOpenFind,
@@ -2197,7 +2678,11 @@ function CanvasEditor({
   id: string;
   version: number;
   selection?: SelectionGeom;
+  fontSubst?: FontSubst[];
   zoom: number;
+  onZoom: (update: (z: number) => number) => void;
+  engine: ClientEngine | null;
+  disabledCommands: Set<string>;
   onState: (s: SessionState) => void;
   onError: (msg: string) => void;
   onOpenFind: (mode: "find" | "replace") => void;
@@ -2230,6 +2715,10 @@ function CanvasEditor({
   const queue = useRef<QueuedCmd[]>([]);
   const running = useRef(false);
   const dragging = useRef(false);
+  // A `pointerdown` carries no reliable click count (PointerEvent.detail is 0 in
+  // Chrome), so double-click-to-select-word / triple-click-to-select-paragraph is
+  // tracked by hand: a repeat primary click near the same spot, soon after.
+  const lastClick = useRef<{ t: number; x: number; y: number; page: number; n: number } | null>(null);
   // Set on teardown (document/view change): a queued command must not run later,
   // and an in-flight response must not apply to a session that's gone.
   const cancelled = useRef(false);
@@ -2285,13 +2774,121 @@ function CanvasEditor({
     const t = setTimeout(() => setRenderVersion(version), 300);
     return () => clearTimeout(t);
   }, [version]);
-  const caretPage = selection?.caret?.page ?? -1;
+  // Client-side (WASM) rendering + caret/selection overlay. When the in-browser
+  // engine is loaded AND reports the document font-covered (`engine.covered`, the
+  // parity gate), the client engine is the single interactive authority: every
+  // on-screen page is drawn from it into a <canvas>, and the caret/selection
+  // overlay is driven by its own geometry — both updating the instant an edit
+  // applies, with no server round-trip and no image swap. When it isn't
+  // ready/covered (engine never loaded, or a font the client can't match — a
+  // CJK/complex-script face, say), every page falls back to the server PNG and the
+  // server's selection state, so nothing ever renders or overlays misaligned.
+  const [localReady, setLocalReady] = useState((engine?.ready && engine?.covered) ?? false);
+  // The engine's own caret/selection geometry, refreshed on every local edit. The
+  // overlay prefers it over the server's `selection` prop: same engine + command
+  // stream, so they agree, but this one has no network latency — the caret moves
+  // with the keystroke. Null before the first local edit (or when the engine isn't
+  // the authority), and then the server's geometry drives, exactly as before.
+  const [localSel, setLocalSel] = useState<SelectionGeom | null>(null);
+  const effSel = localReady && localSel ? localSel : selection;
+
+  const caretPage = effSel?.caret?.page ?? -1;
   // Off-caret pages follow this debounced snapshot of the per-page keys.
   const [deferredKeys, setDeferredKeys] = useState<string[]>(info?.keys ?? []);
   useEffect(() => {
     const t = setTimeout(() => setDeferredKeys(info?.keys ?? []), 300);
     return () => clearTimeout(t);
   }, [info?.keys]);
+
+  // Each on-screen page's client-render <canvas>, keyed by page index. A redraw
+  // re-runs the engine's (incremental) layout + rasteriser for that page; only
+  // pages in view hold a canvas, so a keystroke repaints ~a windowful of pages,
+  // never the whole document.
+  const localCanvases = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const redrawLocalPage = useCallback(
+    (p: number) => {
+      const cv = localCanvases.current.get(p);
+      if (engine && cv) engine.renderInto(cv, p, pageScale(zoom));
+    },
+    [engine, zoom],
+  );
+  const redrawAllLocal = useCallback(() => {
+    if (!engine) return;
+    const scale = pageScale(zoom);
+    for (const [p, cv] of localCanvases.current) engine.renderInto(cv, p, scale);
+  }, [engine, zoom]);
+  // Repaint the on-screen pages other than the caret's on a short debounce, so an
+  // edit that reflows following pages coalesces into one burst once typing pauses
+  // and never makes every visible page re-rasterise on each keystroke (which would
+  // compete with the caret page). This is the client-side twin of the server's
+  // deferred off-caret page keys. The caret's own page always paints immediately.
+  const deferredRedraw = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleDeferredRedraw = useCallback(() => {
+    if (deferredRedraw.current != null) clearTimeout(deferredRedraw.current);
+    deferredRedraw.current = setTimeout(() => {
+      deferredRedraw.current = null;
+      redrawAllLocal();
+    }, 150);
+  }, [redrawAllLocal]);
+
+  // The engine calls `onApplied` after loading and after every applied edit (from
+  // the canvas or the ribbon): refresh readiness, pull the fresh local geometry for
+  // the overlay, repaint the caret's page at once and schedule the rest.
+  useEffect(() => {
+    if (!engine) return;
+    const sync = () => {
+      const ok = engine.ready && engine.covered;
+      setLocalReady(ok);
+      const g = ok ? engine.geometry() : null;
+      setLocalSel(g);
+      const cp = g?.caret?.page ?? -1;
+      if (ok && cp >= 0) redrawLocalPage(cp);
+      scheduleDeferredRedraw();
+    };
+    engine.onApplied = sync;
+    sync();
+    return () => {
+      engine.onApplied = null;
+      if (deferredRedraw.current != null) clearTimeout(deferredRedraw.current);
+    };
+  }, [engine, redrawLocalPage, scheduleDeferredRedraw]);
+
+  // New document: drop the previous document's predicted geometry, so the server's
+  // opened-session caret drives until the first local edit re-seeds it.
+  useEffect(() => {
+    setLocalSel(null);
+  }, [id]);
+
+  // The parity gate. Feed the engine the server's font-substitution set from each state
+  // and re-read coverage: the client may render locally only when its own substitutions
+  // match the server's exactly (every font resolves to the same face on both sides).
+  // A font the server has but the client lacks (a system face) makes them differ, so the
+  // document falls back to the correct server-rendered pages.
+  useEffect(() => {
+    if (!engine) return;
+    engine.setServerSubst(fontSubst);
+    setLocalReady(engine.ready && engine.covered);
+  }, [engine, fontSubst]);
+
+  // Repaint on readiness change (engine finished loading); the set of mounted page
+  // canvases may also have shifted as pages scrolled in and out.
+  useEffect(() => {
+    if (localReady) redrawAllLocal();
+  }, [localReady, redrawAllLocal]);
+
+  // Register (or drop) a page's client-render canvas, painting into it on mount so
+  // a page scrolling into view shows at once, not only on the next edit.
+  const setLocalCanvas = useCallback(
+    (p: number, el: HTMLCanvasElement | null) => {
+      if (el) {
+        localCanvases.current.set(p, el);
+        redrawLocalPage(p);
+      } else {
+        localCanvases.current.delete(p);
+      }
+    },
+    [redrawLocalPage],
+  );
 
   // Viewport virtualization: only pages in (or near) the scroll viewport mount a
   // page image; the rest are correctly-sized blank placeholders (sized from the
@@ -2355,6 +2952,27 @@ function CanvasEditor({
     };
   }, [canvasReady]);
 
+  // Ctrl/⌘ + mouse wheel over the canvas zooms the document view, not the whole
+  // browser page. The listener must be non-passive (addEventListener, not React's
+  // onWheel) so preventDefault actually suppresses the browser's page zoom; a
+  // trackpad pinch also arrives here as ctrlKey wheel events. Zoom is clamped to
+  // the same 50–200% range as the zoom control, stepped proportionally so a pinch
+  // feels smooth.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      onZoom((z) => {
+        const next = z * Math.exp(-e.deltaY * 0.002);
+        return Math.min(2, Math.max(0.5, Math.round(next * 100) / 100));
+      });
+    };
+    root.addEventListener("wheel", onWheel, { passive: false });
+    return () => root.removeEventListener("wheel", onWheel);
+  }, [canvasReady, onZoom]);
+
   // The structured read-model (document.inspect), for the accessible-text layer
   // behind the rendered pages. Debounced (renderVersion): best-effort, not visual.
   useEffect(() => {
@@ -2411,8 +3029,8 @@ function CanvasEditor({
   // off-screen, paging). Scrolls only the canvas container — never the window —
   // and only when the caret is actually outside the viewport (plus a margin), so
   // ordinary editing within view doesn't jump.
-  const caretKey = selection?.caret
-    ? `${selection.caret.page}:${selection.caret.x}:${selection.caret.top}`
+  const caretKey = effSel?.caret
+    ? `${effSel.caret.page}:${effSel.caret.x}:${effSel.caret.top}`
     : null;
   useEffect(() => {
     const canvas = rootRef.current;
@@ -2482,10 +3100,14 @@ function CanvasEditor({
 
   const enqueue = useCallback(
     (command: string, params: Record<string, unknown> = {}, after?: (s: SessionState) => void) => {
+      // Apply to the client engine first so the active page redraws this keystroke
+      // instantly (engine.onApplied repaints the caret page); the server runs the same
+      // command for persistence. No-op if the engine isn't loaded (server render).
+      engine?.apply(command, params);
       queue.current.push({ command, params, after });
       pump();
     },
-    [pump],
+    [engine, pump],
   );
 
   // Copy/cut: the engine returns the selected text; bridge it to the OS
@@ -2493,7 +3115,7 @@ function CanvasEditor({
   // one). Cut also deletes the selection server-side (bumps the version).
   const clipboardCopy = useCallback(
     (cut: boolean) => {
-      if (!selection || selection.collapsed) return;
+      if (!effSel || effSel.collapsed) return;
       enqueue(cut ? "edit.cut" : "edit.copy", {}, (state) => {
         const text = (state.result as { text?: string } | undefined)?.text;
         if (text && navigator.clipboard?.writeText) {
@@ -2503,7 +3125,7 @@ function CanvasEditor({
         }
       });
     },
-    [selection, enqueue, onError],
+    [effSel, enqueue, onError],
   );
 
   // Paste: read the OS clipboard (the keydown is the user gesture) and insert it
@@ -2522,8 +3144,12 @@ function CanvasEditor({
   }, [enqueue, onError]);
 
   // Typed text: merge into a pending `text.insert` at the tail if there is one.
+  // This path pushes straight to the queue (bypassing `enqueue`) to coalesce fast
+  // typing into one server request — so apply to the client engine here too, per
+  // character, for an instant local redraw (the server gets the coalesced insert).
   const typeText = useCallback(
     (ch: string) => {
+      engine?.apply("text.insert", { text: ch });
       const q = queue.current;
       const tail = q[q.length - 1];
       if (tail && tail.command === "text.insert") {
@@ -2533,12 +3159,16 @@ function CanvasEditor({
       }
       pump();
     },
-    [pump],
+    [engine, pump],
   );
 
   // Drag extend: replace a pending extend's target with the latest point.
   const extendTo = useCallback(
     (page: number, x: number, y: number) => {
+      // Like typeText, this bypasses `enqueue` to coalesce the drag — so apply the
+      // extend to the client engine here too, or its selection stays at the anchor
+      // and a later delete only removes one character locally.
+      engine?.apply("caret.set", { page, x, y, extend: true });
       const q = queue.current;
       const tail = q[q.length - 1];
       if (tail && tail.command === "caret.set" && tail.params.extend === true) {
@@ -2548,7 +3178,7 @@ function CanvasEditor({
       }
       pump();
     },
-    [pump],
+    [engine, pump],
   );
 
   // Find the page under a client point and the point within it, in layout points.
@@ -2580,16 +3210,31 @@ function CanvasEditor({
         enqueue("select.range", obj.select as unknown as Record<string, unknown>);
         setSelectedKey(objectKey(obj));
         dragging.current = false;
+        lastClick.current = null;
         return;
       }
       setSelectedKey(null);
     }
-    if (e.detail >= 3) {
+    // Multi-click: a second/third primary click near the same spot, within the
+    // double-click window, selects the word / paragraph. `e.detail` can't be used
+    // here (0 on pointerdown), so count clicks ourselves.
+    const now = Date.now();
+    const prev = lastClick.current;
+    const near =
+      e.button === 0 &&
+      prev != null &&
+      prev.page === pt.page &&
+      now - prev.t < 450 &&
+      Math.abs(prev.x - pt.x) < 4 &&
+      Math.abs(prev.y - pt.y) < 4;
+    const clicks = near && prev ? Math.min(prev.n + 1, 3) : 1;
+    lastClick.current = { t: now, x: pt.x, y: pt.y, page: pt.page, n: clicks };
+    if (clicks >= 3) {
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
       enqueue("select.paragraph", {});
       return;
     }
-    if (e.detail === 2) {
+    if (clicks === 2) {
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
       enqueue("select.word", {});
       return;
@@ -2692,7 +3337,7 @@ function CanvasEditor({
     e.preventDefault();
     // Keep an existing selection (so Cut/Copy act on it); otherwise place the
     // caret where the user right-clicked (so Paste lands there).
-    if (selection?.collapsed !== false)
+    if (effSel?.collapsed !== false)
       enqueue("caret.set", { page: pt.page, x: pt.x, y: pt.y });
     setMenu({ x: e.clientX, y: e.clientY });
     rootRef.current?.focus();
@@ -2814,8 +3459,8 @@ function CanvasEditor({
 
   if (!info) return <div className="center muted">Rendering…</div>;
 
-  const caret = selection?.caret ?? null;
-  const rects = selection?.rects ?? [];
+  const caret = effSel?.caret ?? null;
+  const rects = effSel?.rects ?? [];
   const selectedObject = objects.find((o) => objectKey(o) === selectedKey) ?? null;
   // What the selection box draws: the object's geometry, overridden live by an
   // in-progress drag's preview.
@@ -2863,13 +3508,17 @@ function CanvasEditor({
           objectBox={displayBox && displayBox.page === i ? displayBox : null}
           onObjectPointerDown={startObjectDrag}
           onMeasure={i === 0 ? setPageWidthPt : undefined}
+          localRender={localReady && (activePages.has(i) || i === caretPage)}
+          localCanvasRef={setLocalCanvas}
         />
       ))}
       {menu && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          hasSelection={selection?.collapsed === false}
+          hasSelection={effSel?.collapsed === false}
+          inTable={(effSel?.focus?.path?.length ?? 0) >= 4}
+          disabledCommands={disabledCommands}
           onClose={() => setMenu(null)}
           onCut={() => clipboardCopy(true)}
           onCopy={() => clipboardCopy(false)}
@@ -2886,6 +3535,8 @@ function ContextMenu({
   x,
   y,
   hasSelection,
+  inTable,
+  disabledCommands,
   onClose,
   onCut,
   onCopy,
@@ -2895,6 +3546,12 @@ function ContextMenu({
   x: number;
   y: number;
   hasSelection: boolean;
+  /** The caret/selection is inside a table cell (a cell path is ≥ 4 deep), so
+   *  the table operations apply. */
+  inTable: boolean;
+  /** Commands the engine reports disabled for the current state, to grey the
+   *  ones that need a particular selection (e.g. Merge needs several cells). */
+  disabledCommands: Set<string>;
   onClose: () => void;
   onCut: () => void;
   onCopy: () => void;
@@ -2930,6 +3587,33 @@ function ContextMenu({
         {item("Bold", "bold", () => onCommand("format.bold"))}
         {item("Italic", "italic", () => onCommand("format.italic"))}
         {item("Underline", "underline", () => onCommand("format.underline"))}
+        {inTable && (
+          <>
+            <div className="ctx-sep" />
+            <div className="ctx-head">Table</div>
+            {item("Insert Row Above", "insertAbove", () => onCommand("table.insertRowAbove"))}
+            {item("Insert Row Below", "insertBelow", () => onCommand("table.insertRowBelow"))}
+            {item("Insert Column Left", "insertLeft", () => onCommand("table.insertColumnLeft"))}
+            {item("Insert Column Right", "insertRight", () => onCommand("table.insertColumnRight"))}
+            <div className="ctx-sep" />
+            {item(
+              "Merge Cells",
+              "merge",
+              () => onCommand("table.merge"),
+              disabledCommands.has("table.merge"),
+            )}
+            {item(
+              "Split Cell",
+              "splitCells",
+              () => onCommand("table.split"),
+              disabledCommands.has("table.split"),
+            )}
+            <div className="ctx-sep" />
+            {item("Delete Row", "deleteRows", () => onCommand("table.deleteRow"))}
+            {item("Delete Column", "deleteColumns", () => onCommand("table.deleteColumn"))}
+            {item("Delete Table", "deleteTable", () => onCommand("table.deleteTable"))}
+          </>
+        )}
         <div className="ctx-sep" />
         {item("Select all", "selectAll", () => onCommand("select.all"))}
       </div>
@@ -3038,6 +3722,8 @@ function PagePaper({
   objectBox,
   onObjectPointerDown,
   onMeasure,
+  localRender,
+  localCanvasRef,
 }: {
   id: string;
   page: number;
@@ -3053,6 +3739,13 @@ function PagePaper({
   objectBox: { rect: RectPt; deg: number; dragging: boolean } | null;
   onObjectPointerDown: (e: React.PointerEvent, mode: "move" | "resize" | "rotate", handle: ResizeHandle | null) => void;
   onMeasure?: (widthPt: number) => void;
+  /** When true, this page is drawn from the client engine into a <canvas> instead
+   *  of fetching the server image (every on-screen page under client-side
+   *  rendering). */
+  localRender?: boolean;
+  /** Receives this page's <canvas> element (with its page index) so the parent can
+   *  register it and draw into it. */
+  localCanvasRef?: (page: number, el: HTMLCanvasElement | null) => void;
 }) {
   // Double-buffer the page raster: `shownSrc` is the last fully-decoded image,
   // kept on screen while the new image loads underneath it, so an edit never
@@ -3060,7 +3753,8 @@ function PagePaper({
   // without this the page goes white for that long on every change). The URL is
   // keyed on the page's content fingerprint (`imageKey`), so it changes — and the
   // page refetches — only when this page's content actually changed.
-  const src = api.pageUrl(id, page, imageKey, RENDER_SCALE);
+  const scale = pageScale(zoom);
+  const src = api.pageUrl(id, page, imageKey, scale);
   const [shownSrc, setShownSrc] = useState(src);
 
   // Size from the server's layout dimensions, so an off-screen page is a
@@ -3071,6 +3765,16 @@ function PagePaper({
     [registerEl, page],
   );
 
+  // Canvas path: hand the element to the parent to draw into, and report this
+  // page's width once (the ruler needs it; the image path gets it from onLoad).
+  const canvasRef = useCallback(
+    (el: HTMLCanvasElement | null) => {
+      localCanvasRef?.(page, el);
+      if (el) onMeasure?.(widthPt);
+    },
+    [localCanvasRef, onMeasure, widthPt, page],
+  );
+
   return (
     <div
       className="paper"
@@ -3078,7 +3782,9 @@ function PagePaper({
       ref={ref}
       style={{ width: widthPt * zoom, height: heightPt * zoom }}
     >
-      {!active ? null : (
+      {!active ? null : localRender ? (
+        <canvas className="paper-img" ref={canvasRef} aria-hidden />
+      ) : (
         <>
           {shownSrc !== src && (
             <img className="paper-img" src={shownSrc} alt="" aria-hidden draggable={false} />
@@ -3090,7 +3796,7 @@ function PagePaper({
             draggable={false}
             style={shownSrc !== src ? { position: "absolute", inset: 0 } : undefined}
             onLoad={(e) => {
-              onMeasure?.(e.currentTarget.naturalWidth / RENDER_SCALE);
+              onMeasure?.(e.currentTarget.naturalWidth / scale);
               setShownSrc(src);
             }}
           />

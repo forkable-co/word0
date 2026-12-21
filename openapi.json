@@ -543,6 +543,59 @@
         }
       }
     },
+    "/v1/documents/{id}/download": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/download[?format=ext]` — the document as a downloadable\nfile: its own stored format by default, or converted to `format`. This is the\nuser-facing \"Save a copy / Download as…\" (PDF has its own `/pdf` endpoint).\nFlushes the live session first so the bytes reflect unsaved edits (write-behind).",
+        "operationId": "get_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Target format (md, txt, rtf, odt, tex, docx); default is the stored format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document's bytes in the chosen format",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported target format"
+          },
+          "404": {
+            "description": "Not found, or not viewable by the caller"
+          }
+        }
+      }
+    },
     "/v1/documents/{id}/grants": {
       "post": {
         "tags": [
@@ -795,6 +848,47 @@
           },
           "500": {
             "description": "The document could not be rendered"
+          }
+        }
+      }
+    },
+    "/v1/documents/{id}/raw": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "`GET /v1/documents/{id}/raw` — the stored document's raw `.docx` bytes, if the\ncaller may view it. The SPA uses this to seed the client-side (WASM) engine; it\nalso doubles as the open-format export (no lock-in). Flushes the live session\nfirst so the bytes reflect unsaved edits (write-behind). 404 hides a\nnon-viewable document, matching `get_one`/`get_pdf`.",
+        "operationId": "get_raw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored .docx bytes",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not viewable by the caller"
           }
         }
       }
@@ -1161,6 +1255,7 @@
           "id",
           "title",
           "format",
+          "lossy",
           "byte_len",
           "word_count",
           "created_at",
@@ -1180,6 +1275,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "lossy": {
+            "type": "boolean",
+            "description": "Whether the stored format is lossy (md, txt, …): saving keeps only what the\nformat can represent, so the UI can warn before an edit/download discards\nformatting. Derived from `format`; see `crate::doc_format::is_lossy`."
           },
           "title": {
             "type": "string"

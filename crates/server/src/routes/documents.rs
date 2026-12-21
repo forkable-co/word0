@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use tower_sessions::Session;
 use uuid::Uuid;
-use wordcraft_doc::StoryRef;
+use wordcraft_doc::{Document, StoryRef};
+use wordcraft_engine::Session as EngineSession;
 use zero_auth::CurrentUser;
 use zero_authz::ObjectRef;
 
@@ -59,8 +60,24 @@ pub async fn create(
 ) -> Result<Json<CreatedDocument>> {
     let user = require_user(&session).await?;
 
-    let doc =
-        wordcraft_docx::read(&body).map_err(|_| AppError::BadRequest("could not parse .docx"))?;
+    // The document's format: an explicit `x-format`, else the `x-filename`
+    // extension, else docx (the historical default). Unknown extensions fall back
+    // to docx so an unlabelled upload behaves exactly as before.
+    let format = header_str(&headers, "x-format")
+        .map(|f| crate::doc_format::normalize(&f))
+        .filter(|f| crate::doc_format::is_supported(f))
+        .or_else(|| {
+            header_str(&headers, "x-filename").and_then(|n| crate::doc_format::detect_from_filename(&n))
+        })
+        .unwrap_or_else(|| crate::doc_format::DEFAULT_FORMAT.to_string());
+
+    // Three create paths: from a named template (`x-template`, the File ▸ New
+    // gallery — WordCraft's `file.new {template}`), from uploaded bytes, or a
+    // blank document from an empty body.
+    let (doc, body) = match header_str(&headers, "x-template") {
+        Some(template) => document_from_template(&template, &format)?,
+        None => read_or_blank(&format, body)?,
+    };
     let text = doc.plain_text(StoryRef::Body);
     let words = text.split_whitespace().count();
     let byte_len = body.len();
@@ -69,10 +86,11 @@ pub async fn create(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let id: Uuid = sqlx::query_scalar(
         "insert into documents (tenant_id, title, format, byte_len, word_count, bytes) \
-         values ($1, $2, 'docx', $3, $4, $5) returning id",
+         values ($1, $2, $3, $4, $5, $6) returning id",
     )
     .bind(user.tenant_id)
     .bind(&title)
+    .bind(&format)
     .bind(byte_len as i32)
     .bind(words as i32)
     .bind(body.as_ref())
@@ -98,11 +116,64 @@ pub async fn create(
     }))
 }
 
+/// Parse an uploaded document, or synthesise a blank one when the body is empty.
+///
+/// An empty body is the "New ▸ Blank document" path: zero bytes would otherwise
+/// fail to parse, so instead we create the engine's empty [`Document`] and store
+/// it serialised to `format` (default docx) — a real, round-trippable file of
+/// that format, not zero bytes — so a blank document behaves like any other and
+/// keeps full fidelity on later edits and download. A non-empty body is parsed
+/// and its bytes are kept verbatim.
+fn read_or_blank(format: &str, body: Bytes) -> Result<(Document, Bytes)> {
+    if body.is_empty() {
+        let doc = Document::new();
+        let bytes = crate::doc_format::write(format, &doc).map_err(|e| {
+            AppError::Internal(anyhow::anyhow!("blank {format} document serialise failed: {e}"))
+        })?;
+        Ok((doc, Bytes::from(bytes)))
+    } else {
+        let doc = crate::doc_format::read(format, &body)
+            .map_err(|_| AppError::BadRequest("could not parse document in the given format"))?;
+        Ok((doc, body))
+    }
+}
+
+/// The built-in templates `file.new` understands (WordCraft's File ▸ New gallery).
+/// Kept here so an unknown id is rejected rather than silently falling back to a
+/// blank document (the engine's own default for an unrecognised template).
+const TEMPLATES: [&str; 5] = ["blank", "sample", "letter", "resume", "report"];
+
+/// Create a new document from a built-in template, serialised to `format`.
+///
+/// Runs the engine's `file.new {template}` on a fresh session — the same command
+/// WordCraft's File ▸ New uses — then serialises the resulting document so the
+/// stored file is a real, round-trippable document of that format. `file.new` is
+/// refused over `engine.execute` (it is session/app-level, not a DocCtx edit), so
+/// document creation from a template lives here, at the resource boundary.
+fn document_from_template(template: &str, format: &str) -> Result<(Document, Bytes)> {
+    if !TEMPLATES.contains(&template) {
+        return Err(AppError::BadRequest("unknown template"));
+    }
+    let mut session = EngineSession::new(Document::new());
+    session
+        .run("file.new", &json!({ "template": template }))
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("template {template} failed: {e}")))?;
+    let doc = session.doc.clone();
+    let bytes = crate::doc_format::write(format, &doc).map_err(|e| {
+        AppError::Internal(anyhow::anyhow!("template {template} serialise failed: {e}"))
+    })?;
+    Ok((doc, Bytes::from(bytes)))
+}
+
 #[derive(Serialize, utoipa::ToSchema)]
 pub struct DocumentSummary {
     id: Uuid,
     title: String,
     format: String,
+    /// Whether the stored format is lossy (md, txt, …): saving keeps only what the
+    /// format can represent, so the UI can warn before an edit/download discards
+    /// formatting. Derived from `format`; see `crate::doc_format::is_lossy`.
+    lossy: bool,
     byte_len: i32,
     word_count: i32,
     created_at: String,
@@ -111,15 +182,16 @@ pub struct DocumentSummary {
     version: i64,
 }
 
-fn summary(r: &sqlx::postgres::PgRow) -> DocumentSummary {
+fn summary(d: &crate::store::DocSummary) -> DocumentSummary {
     DocumentSummary {
-        id: r.get("id"),
-        title: r.get("title"),
-        format: r.get("format"),
-        byte_len: r.get("byte_len"),
-        word_count: r.get("word_count"),
-        created_at: r.get("created_at"),
-        version: r.get("version"),
+        id: d.id,
+        title: d.title.clone(),
+        lossy: crate::doc_format::is_lossy(&d.format),
+        format: d.format.clone(),
+        byte_len: d.byte_len,
+        word_count: d.word_count,
+        created_at: d.created_at.clone(),
+        version: d.version,
     }
 }
 
@@ -138,20 +210,21 @@ pub async fn list(
 ) -> Result<Json<Vec<DocumentSummary>>> {
     let user = require_user(&session).await?;
 
-    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
-    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
-    let rows = sqlx::query(
-        "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
-         from documents order by created_at desc",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    tx.commit().await?;
-
-    let docs = rows
+    // Authz engine (built from the tenant's grants) filters within the tenant;
+    // the store returns the tenant's documents (RLS-scoped).
+    let engine = {
+        let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+        let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+        tx.commit().await?;
+        engine
+    };
+    let docs = st
+        .store
+        .list(user.tenant_id)
+        .await?
         .iter()
-        .filter(|r| {
-            let obj = ObjectRef::new(authz::DOCUMENT, r.get::<Uuid, _>("id"));
+        .filter(|d| {
+            let obj = ObjectRef::new(authz::DOCUMENT, d.id);
             engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj)
         })
         .map(summary)
@@ -184,19 +257,16 @@ pub async fn get_one(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query(
-        "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
-         from documents where id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    tx.commit().await?;
 
-    row.as_ref()
+    st.store
+        .head(user.tenant_id, id)
+        .await?
+        .as_ref()
         .map(summary)
         .map(Json)
         .ok_or(AppError::NotFound)
@@ -230,19 +300,19 @@ pub async fn get_pdf(
     let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
     let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
     let obj = ObjectRef::new(authz::DOCUMENT, id);
-    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
         return Err(AppError::NotFound);
     }
-    let row = sqlx::query("select title, bytes from documents where id = $1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    let row = row.ok_or(AppError::NotFound)?;
-    let title: String = row.get("title");
-    let bytes: Vec<u8> = row.get("bytes");
+    let stored = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let title = stored.title;
 
-    let doc = wordcraft_docx::read(&bytes)
+    let doc = crate::doc_format::read(&stored.format, &stored.bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
     let pdf = wordcraft_pdf::export(&doc, &Default::default())
         .map_err(|e| AppError::Internal(anyhow::anyhow!("pdf export failed: {e}")))?;
@@ -257,6 +327,68 @@ pub async fn get_pdf(
             ),
         ],
         pdf,
+    ))
+}
+
+/// `GET /v1/documents/{id}/raw` — the stored document's raw `.docx` bytes, if the
+/// caller may view it. The SPA uses this to seed the client-side (WASM) engine; it
+/// also doubles as the open-format export (no lock-in). Flushes the live session
+/// first so the bytes reflect unsaved edits (write-behind). 404 hides a
+/// non-viewable document, matching `get_one`/`get_pdf`.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/raw", tag = "documents",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "The stored .docx bytes",
+            content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            body = Vec<u8>),
+        (status = 404, description = "Not found, or not viewable by the caller"),
+    ),
+)]
+pub async fn get_raw(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+    // Seed / export at the document's current state (write-behind).
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
+        return Err(AppError::NotFound);
+    }
+    // Bytes come from the document store (ADR 0001), not an inline query. 404 both
+    // when it doesn't exist and when the caller may not view it (above).
+    let doc = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let stored: Vec<u8> = doc.bytes;
+    let format: String = doc.format;
+    // The client-side (WASM) engine always reads .docx, so hand it docx whatever
+    // the document is stored as. A docx document returns its stored bytes
+    // unchanged (the previous behaviour); other formats are parsed and re-written
+    // as docx for the session seed.
+    let bytes = if crate::doc_format::normalize(&format) == crate::doc_format::DEFAULT_FORMAT {
+        stored
+    } else {
+        let doc = crate::doc_format::read(&format, &stored)
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
+        wordcraft_docx::write(&doc)
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("docx seed failed: {e:?}")))?
+    };
+    Ok((
+        [(
+            CONTENT_TYPE,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+        )],
+        bytes,
     ))
 }
 
@@ -276,6 +408,99 @@ fn pdf_filename(title: &str) -> String {
         .collect();
     let stem = stem.trim_matches('_');
     format!("{}.pdf", if stem.is_empty() { "document" } else { stem })
+}
+
+/// A safe ASCII filename stem (no quotes, control chars or path separators), for a
+/// `Content-Disposition` filename.
+fn safe_stem(title: &str) -> String {
+    let stem: String = title
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(80)
+        .collect();
+    let stem = stem.trim_matches('_');
+    if stem.is_empty() { "document".to_string() } else { stem.to_string() }
+}
+
+/// Query for [`get_download`]: an optional target format to convert to.
+#[derive(Deserialize)]
+pub struct DownloadQuery {
+    /// Format extension to convert to (`md`, `txt`, `rtf`, `odt`, `tex`, `docx`…).
+    /// Omitted: the document's own stored format.
+    pub format: Option<String>,
+}
+
+/// `GET /v1/documents/{id}/download[?format=ext]` — the document as a downloadable
+/// file: its own stored format by default, or converted to `format`. This is the
+/// user-facing "Save a copy / Download as…" (PDF has its own `/pdf` endpoint).
+/// Flushes the live session first so the bytes reflect unsaved edits (write-behind).
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/download", tag = "documents",
+    params(
+        ("id" = Uuid, Path, description = "Document id"),
+        ("format" = Option<String>, Query, description = "Target format (md, txt, rtf, odt, tex, docx); default is the stored format"),
+    ),
+    responses(
+        (status = 200, description = "The document's bytes in the chosen format", body = Vec<u8>),
+        (status = 400, description = "Unsupported target format"),
+        (status = 404, description = "Not found, or not viewable by the caller"),
+    ),
+)]
+pub async fn get_download(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+    Query(q): Query<DownloadQuery>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    let can_view = engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj);
+    tx.commit().await?;
+    if !can_view {
+        return Err(AppError::NotFound);
+    }
+    // Bytes come from the document store (ADR 0001), not an inline query.
+    let doc = st
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let title: String = doc.title;
+    let stored: Vec<u8> = doc.bytes;
+    let stored_format = crate::doc_format::normalize(&doc.format);
+
+    let target = match q.format {
+        Some(f) => {
+            let n = crate::doc_format::normalize(&f);
+            if !crate::doc_format::is_supported(&n) {
+                return Err(AppError::BadRequest("unsupported download format"));
+            }
+            n
+        }
+        None => stored_format.clone(),
+    };
+
+    let bytes = if target == stored_format {
+        stored
+    } else {
+        let doc = crate::doc_format::read(&stored_format, &stored)
+            .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
+        crate::doc_format::write(&target, &doc)
+            .map_err(|_| AppError::BadRequest("could not convert to the requested format"))?
+    };
+
+    let filename = format!("{}.{}", safe_stem(&title), target);
+    Ok((
+        [
+            (CONTENT_TYPE, crate::doc_format::content_type(&target).to_string()),
+            (CONTENT_DISPOSITION, format!("attachment; filename=\"{filename}\"")),
+        ],
+        bytes,
+    ))
 }
 
 /// Compare or Combine. Both run the engine's diff; Word treats Combine as the
@@ -387,6 +612,7 @@ pub async fn compare(
     // Load both sides (view-checked) and release the tenant transaction before
     // the CPU-bound compare, which touches no DB.
     let (orig_title, orig_bytes, rev_bytes) = {
+        // View-check both sides, then load their bytes from the store.
         let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
         let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
         for did in [id, req.revised_id] {
@@ -395,21 +621,18 @@ pub async fn compare(
                 return Err(AppError::NotFound);
             }
         }
-        let orig = sqlx::query("select title, bytes from documents where id = $1")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
-        let rev = sqlx::query("select bytes from documents where id = $1")
-            .bind(req.revised_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
         tx.commit().await?;
-        let orig_title: String = orig.get("title");
-        let orig_bytes: Vec<u8> = orig.get("bytes");
-        let rev_bytes: Vec<u8> = rev.get("bytes");
-        (orig_title, orig_bytes, rev_bytes)
+        let orig = st
+            .store
+            .read(user.tenant_id, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        let rev = st
+            .store
+            .read(user.tenant_id, req.revised_id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        (orig.title, orig.bytes, rev.bytes)
     };
 
     let opts = CompareOpts {
@@ -663,6 +886,12 @@ fn title_from_headers(headers: &HeaderMap) -> Option<String> {
     (!t.is_empty()).then(|| t.chars().take(200).collect())
 }
 
+/// A trimmed, non-empty request-header value (ASCII-safe), capped for safety.
+fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
+    let v = headers.get(name).and_then(|v| v.to_str().ok())?.trim();
+    (!v.is_empty()).then(|| v.chars().take(200).collect())
+}
+
 /// First non-empty line of the body, as a fallback title.
 fn first_line(text: &str) -> String {
     text.lines()
@@ -675,6 +904,59 @@ fn first_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::pdf_filename;
+
+    // An empty upload (the "New ▸ Blank document" path) must become a real,
+    // round-trippable docx — not zero bytes, which previously failed to parse.
+    #[test]
+    fn blank_body_synthesises_a_round_trippable_docx() {
+        use axum::body::Bytes;
+        use wordcraft_doc::StoryRef;
+
+        let (doc, bytes) = super::read_or_blank("docx", Bytes::new()).expect("blank docx");
+        assert!(!bytes.is_empty(), "a blank doc serialises to real bytes");
+        assert_eq!(doc.plain_text(StoryRef::Body).trim(), "", "the blank doc has no text");
+        // The stored bytes re-read as an (empty) docx — they are a genuine file.
+        let reparsed = crate::doc_format::read("docx", &bytes).expect("re-read blank docx");
+        assert_eq!(reparsed.plain_text(StoryRef::Body).trim(), "");
+    }
+
+    // A non-empty upload is parsed and its bytes stored unchanged (not replaced).
+    #[test]
+    fn nonempty_body_is_parsed_and_kept_verbatim() {
+        use axum::body::Bytes;
+        use wordcraft_doc::StoryRef;
+
+        let md = Bytes::from_static(b"# Title\n\nHello.");
+        let (doc, bytes) = super::read_or_blank("md", md.clone()).expect("md parses");
+        assert_eq!(bytes, md, "the uploaded bytes are stored unchanged");
+        assert!(doc.plain_text(StoryRef::Body).contains("Hello"));
+    }
+
+    // Every built-in template produces a real, round-trippable docx; the content
+    // templates (not "blank") actually carry text.
+    #[test]
+    fn templates_produce_round_trippable_docx() {
+        use wordcraft_doc::StoryRef;
+
+        for t in super::TEMPLATES {
+            let (doc, bytes) = super::document_from_template(t, "docx")
+                .unwrap_or_else(|_| panic!("template {t} creates a doc"));
+            assert!(!bytes.is_empty(), "template {t} serialises to real bytes");
+            let reparsed =
+                crate::doc_format::read("docx", &bytes).unwrap_or_else(|_| panic!("re-read {t}"));
+            let a = doc.plain_text(StoryRef::Body);
+            let b = reparsed.plain_text(StoryRef::Body);
+            assert_eq!(a, b, "template {t} round-trips through docx");
+            if t != "blank" {
+                assert!(!a.trim().is_empty(), "content template {t} carries text");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_template_is_rejected() {
+        assert!(super::document_from_template("nope", "docx").is_err());
+    }
 
     #[test]
     fn pdf_filename_is_sanitized() {

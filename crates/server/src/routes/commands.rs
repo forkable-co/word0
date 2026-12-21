@@ -146,12 +146,13 @@ pub async fn run_command(
     }
 
     // Load the document (RLS-scoped) and its current version, and parse it.
-    let row = sqlx::query("select bytes, version from documents where id = $1")
+    let row = sqlx::query("select bytes, format, version from documents where id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
     let row = row.ok_or(AppError::NotFound)?;
     let bytes: Vec<u8> = row.get("bytes");
+    let format: String = row.get("format");
     let mut version: i64 = row.get("version");
 
     // Optimistic-concurrency guard: reject a stale write before touching the
@@ -162,20 +163,21 @@ pub async fn run_command(
         ));
     }
 
-    let doc = wordcraft_docx::read(&bytes)
+    let doc = crate::doc_format::read(&format, &bytes)
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
-    let ctx = DocCtx::new(doc);
+    let ctx = DocCtx::new_with_format(doc, &format);
 
     let result = reg
         .dispatch(&ctx, &req.command, req.params, can_edit)
         .await
         .map_err(map_cmd_err)?;
 
-    // Persist a writing command's result back to the row, bumping the version.
+    // Persist a writing command's result back to the row, bumping the version —
+    // in the document's own stored format.
     if writes {
         let doc = ctx.into_doc();
-        let out = wordcraft_docx::write(&doc)
-            .map_err(|e| AppError::Internal(anyhow::anyhow!("re-serialize failed: {e:?}")))?;
+        let out = crate::doc_format::write(&format, &doc)
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("re-serialize failed: {e}")))?;
         let words = doc.plain_text(StoryRef::Body).split_whitespace().count() as i32;
         version = sqlx::query_scalar(
             "update documents set bytes = $1, byte_len = $2, word_count = $3, \

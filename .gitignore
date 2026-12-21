@@ -1,2 +1,8 @@
 target/
 .env
+
+# word0-wasm build output
+crates/word0-wasm/target/
+
+# Generated wasm-bindgen output (built by scripts/build-wasm.sh)
+web/src/wasm/

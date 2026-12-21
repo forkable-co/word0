@@ -146,15 +146,18 @@ function TableGridButton({
     <>
       <button
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu has-icon rb-big"
+        className="ribbon-btn rb-has-menu rb-compact"
         title={item.label}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={() => open(!menu.open)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        <span className="rb-label">{item.label}</span>
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
         <span className="rb-caret" aria-hidden>
           ▾
         </span>
@@ -219,15 +222,18 @@ function SymbolGridButton({
     <>
       <button
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu has-icon rb-big"
+        className="ribbon-btn rb-has-menu rb-compact"
         title={item.label}
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={menu.open}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        <span className="rb-label">{item.label}</span>
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
         <span className="rb-caret" aria-hidden>
           ▾
         </span>
@@ -248,6 +254,67 @@ function SymbolGridButton({
               >
                 {ch}
               </button>
+            ))}
+          </div>
+        </MenuPortal>
+      )}
+    </>
+  );
+}
+
+// Design › Page Background › Page Color: a ribbon colour-picker button. Opens the
+// shared palette (PALETTE, below) and runs `design.pageColor {color: RRGGBB|null}`;
+// "No Color" passes null to clear the page colour.
+function PageColorButton({
+  item,
+  busy,
+  onCommand,
+}: {
+  item: RibbonItemDef;
+  busy: boolean;
+  onCommand: (id: string, params?: unknown) => void;
+}) {
+  const menu = useMenu();
+  const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
+  const pick = (color: string | null) => {
+    menu.setOpen(false);
+    onCommand(item.command, { color });
+  };
+  return (
+    <>
+      <button
+        ref={menu.btnRef}
+        className="ribbon-btn rb-has-menu rb-compact"
+        title={item.label}
+        disabled={busy}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onClick={() => menu.setOpen(!menu.open)}
+      >
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
+        <span className="rb-caret" aria-hidden>
+          ▾
+        </span>
+      </button>
+      {menu.open && (
+        <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
+          <button className="color-reset" disabled={busy} onClick={() => pick(null)}>
+            No Color
+          </button>
+          <div className="color-grid">
+            {PALETTE.map((c) => (
+              <button
+                key={c}
+                className="color-swatch"
+                style={{ background: `#${c}` }}
+                aria-label={`#${c}`}
+                disabled={busy}
+                onClick={() => pick(c)}
+              />
             ))}
           </div>
         </MenuPortal>
@@ -285,6 +352,7 @@ export function Ribbon({
   paragraph,
   styles,
   fonts,
+  renderableFonts,
   cmdMeta,
   disabledCommands,
   busy,
@@ -307,6 +375,9 @@ export function Ribbon({
   styles?: StyleInfo[];
   /** Available font families from the engine catalog, for the font box. */
   fonts?: string[];
+  /** The subset of `fonts` that render identically in the client engine, shown first
+   *  in the font box so a WYSIWYG-live font is one click away. */
+  renderableFonts?: string[];
   /** Engine command catalog (labels/shortcuts) keyed by id. */
   cmdMeta: Map<string, EngineCommand>;
   /** Ids the engine reports disabled right now, for live grey-out. */
@@ -355,6 +426,7 @@ export function Ribbon({
           paragraph={paragraph}
           styles={styles}
           fonts={fonts}
+          renderableFonts={renderableFonts}
           busy={busy}
           enrich={enrich}
           onCommand={onCommand}
@@ -403,7 +475,16 @@ function RibbonButtonView({
   onOpenDialog: (name: DialogName) => void;
   onTogglePane: (name: PaneName) => void;
 }) {
-  const unavailable = isUnavailable(item.command);
+  // Unavailable = not runnable over the HTTP command surface. Two cases: the
+  // static dialog/window prefixes (ui.*, file.*), and a command that the engine
+  // catalog doesn't register at all (e.g. draw.inkToMath, review.blockAuthors,
+  // review.translate — WordCraft ribbon entries word0 hasn't wired up). The
+  // catalog check is guarded on the catalog being loaded so nothing flickers
+  // disabled during the initial fetch. Dialog/pane/picker buttons branch out
+  // before this is consulted, so a pane like file.accessibility still works.
+  const catalogLoaded = enrich.cmdMeta.size > 0;
+  const unavailable =
+    isUnavailable(item.command) || (catalogLoaded && !enrich.cmdMeta.has(item.command));
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
   const menu = useMenu();
   const { title, disabledByEngine } = enrichButton(enrich, item.command, item.label);
@@ -416,13 +497,16 @@ function RibbonButtonView({
     const pane = item.pane;
     return (
       <button
-        className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+        className="ribbon-btn rb-compact"
         title={item.label}
         disabled={busy}
         onClick={() => onTogglePane(pane)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        {item.big && <span className="rb-label">{item.label}</span>}
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
       </button>
     );
   }
@@ -432,13 +516,16 @@ function RibbonButtonView({
     const dialog = item.dialog;
     return (
       <button
-        className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+        className="ribbon-btn rb-compact"
         title={item.label}
         disabled={busy}
         onClick={() => onOpenDialog(dialog)}
       >
-        {ic && <Icon name={ic} className="rb-icon" />}
-        {item.big && <span className="rb-label">{item.label}</span>}
+        {ic ? (
+          <Icon name={ic} className="rb-icon" />
+        ) : (
+          <span className="rb-label">{item.label}</span>
+        )}
       </button>
     );
   }
@@ -450,6 +537,9 @@ function RibbonButtonView({
   if (item.picker === "symbolGrid") {
     return <SymbolGridButton item={item} busy={busy} onCommand={onCommand} />;
   }
+  if (item.picker === "color") {
+    return <PageColorButton item={item} busy={busy} onCommand={onCommand} />;
+  }
 
   // A button with choices opens a menu (each choice runs the command with its
   // own params); without choices it runs the command directly.
@@ -458,15 +548,18 @@ function RibbonButtonView({
       <>
         <button
           ref={menu.btnRef}
-          className={`ribbon-btn rb-has-menu${item.big ? " has-icon rb-big" : " rb-small"}`}
+          className="ribbon-btn rb-has-menu rb-compact"
           title={tip}
           disabled={busy || unavailable}
           aria-haspopup="menu"
           aria-expanded={menu.open}
           onClick={() => menu.setOpen(!menu.open)}
         >
-          {ic && <Icon name={ic} className="rb-icon" />}
-          {item.big && <span className="rb-label">{item.label}</span>}
+          {ic ? (
+            <Icon name={ic} className="rb-icon" />
+          ) : (
+            <span className="rb-label">{item.label}</span>
+          )}
           <span className="rb-caret" aria-hidden>
             ▾
           </span>
@@ -489,13 +582,16 @@ function RibbonButtonView({
 
   return (
     <button
-      className={`ribbon-btn${item.big ? " has-icon rb-big" : " rb-small"}`}
+      className="ribbon-btn rb-compact"
       title={tip}
       disabled={busy || unavailable || disabledByEngine}
       onClick={() => onCommand(item.command)}
     >
-      {ic && <Icon name={ic} className="rb-icon" />}
-      {item.big && <span className="rb-label">{item.label}</span>}
+      {ic ? (
+        <Icon name={ic} className="rb-icon" />
+      ) : (
+        <span className="rb-label">{item.label}</span>
+      )}
     </button>
   );
 }
@@ -672,6 +768,7 @@ function FormatBar({
   paragraph,
   styles,
   fonts,
+  renderableFonts,
   busy,
   enrich,
   onCommand,
@@ -683,6 +780,7 @@ function FormatBar({
   paragraph?: ParagraphState | null;
   styles?: StyleInfo[];
   fonts?: string[];
+  renderableFonts?: string[];
   busy: boolean;
   enrich: RibbonEnrich;
   onCommand: (id: string, params?: unknown) => void;
@@ -699,7 +797,12 @@ function FormatBar({
   const fontBase = fonts && fonts.length ? fonts : FB_FONTS;
   const fontFamilies = font && !fontBase.includes(font) ? [font, ...fontBase] : fontBase;
   const fontRecents = getRecentFonts().filter((r) => fontFamilies.includes(r));
-  const fontRest = fontFamilies.filter((n) => !fontRecents.includes(n));
+  // After recents, the fonts that render live (identically) in the editor come first,
+  // then the rest — so a WYSIWYG-live font is near the top, not buried in the system list.
+  const renderableSet = new Set(renderableFonts ?? []);
+  const afterRecents = fontFamilies.filter((n) => !fontRecents.includes(n));
+  const fontRenderable = afterRecents.filter((n) => renderableSet.has(n));
+  const fontRest = afterRecents.filter((n) => !renderableSet.has(n));
   const applyFont = (name: string) => {
     if (!name) return;
     addRecentFont(name);
@@ -802,7 +905,16 @@ function FormatBar({
                   ))}
                 </optgroup>
               )}
-              <optgroup label="All fonts">
+              {fontRenderable.length > 0 && (
+                <optgroup label="Renders live">
+                  {fontRenderable.map((n) => (
+                    <option key={`live-${n}`} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={fontRenderable.length > 0 ? "Other fonts" : "All fonts"}>
                 {fontRest.map((n) => (
                   <option key={n} value={n}>
                     {n}
@@ -948,8 +1060,10 @@ function FormatBar({
             </button>
           ))}
         </div>
-        <GroupLauncher label="Styles pane" onClick={() => onTogglePane("styles")} />
-        <div className="ribbon-group-name">Styles</div>
+        <div className="ribbon-group-name">
+          Styles
+          <GroupLauncher label="Styles pane" onClick={() => onTogglePane("styles")} />
+        </div>
       </div>
 
       <div className="ribbon-group">

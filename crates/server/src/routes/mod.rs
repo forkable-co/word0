@@ -36,6 +36,10 @@ const AUTHZ_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// The document backing store (ADR 0001). Today a `PgStore` over `pool`; the
+    /// seam cloud/local stores will implement. Byte reads go through this; the
+    /// write/create paths are migrated in later steps.
+    pub store: std::sync::Arc<dyn crate::store::DocumentStore>,
     /// Live, per-document editing sessions (caret/selection persist across calls).
     pub live: crate::live::LiveStore,
     /// Cache of rendered page PNGs, keyed by content fingerprint; shared across
@@ -65,10 +69,12 @@ pub fn session_layer(secure_cookies: bool) -> SessionManagerLayer<MemoryStore> {
 pub fn router(
     pool: PgPool,
     live: crate::live::LiveStore,
+    store: std::sync::Arc<dyn crate::store::DocumentStore>,
     sessions: SessionManagerLayer<MemoryStore>,
     web_dist: &str,
 ) -> Router {
     let state = AppState {
+        store,
         pool,
         live,
         render_cache: crate::render_cache::RenderCache::new(RENDER_CACHE_BYTES),
@@ -100,7 +106,15 @@ pub fn router(
         .route("/health", get(|| async { "ok" }))
         // `/` redirects to the SPA; its hashed assets come from disk.
         .route("/", get(|| async { Redirect::temporary("/app/") }))
-        .nest_service("/app/assets", ServeDir::new(format!("{web_dist}/assets")))
+        // Serve a precompressed `.br`/`.gz` sibling when the browser accepts it (the
+        // production build writes them, see web/scripts/compress-dist.sh) — the ~60 MB
+        // wasm engine ships to the client as ~10 MB brotli. Falls back to the raw file.
+        .nest_service(
+            "/app/assets",
+            ServeDir::new(format!("{web_dist}/assets"))
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         .route("/v1/auth/signup", post(crate::auth::signup))
         .route("/v1/auth/login", post(crate::auth::login))
         .route("/v1/auth/logout", post(crate::auth::logout))
@@ -113,6 +127,8 @@ pub fn router(
         )
         .route("/v1/documents/{id}", get(documents::get_one))
         .route("/v1/documents/{id}/pdf", get(documents::get_pdf))
+        .route("/v1/documents/{id}/raw", get(documents::get_raw))
+        .route("/v1/documents/{id}/download", get(documents::get_download))
         .route("/v1/documents/{id}/compare", post(documents::compare))
         .route(
             "/v1/documents/{id}/compare/upload",

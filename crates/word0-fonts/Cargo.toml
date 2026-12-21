@@ -1,0 +1,19 @@
+# word0's deterministic metric-compatible font bundle. Registers the same open,
+# metric-compatible substitute faces (Liberation Sans/Serif/Mono — the metric
+# twins of Arial/Times New Roman/Courier New, and the consistent substitute for
+# Calibri/Cambria) into WordCraft's process-global FontDb. Compiled into BOTH the
+# native server render path AND the wasm client engine, so a given document
+# resolves every font to the *same bytes* on both sides: the server-drawn
+# caret/selection geometry then lines up with the client-rasterised canvas
+# (otherwise the two diverge — server picks a system font, the wasm falls back to
+# Source Sans 3 — and the overlays sit off the glyphs).
+[package]
+name = "word0-fonts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+wordcraft-fonts = { workspace = true }
