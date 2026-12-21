@@ -26,14 +26,14 @@ zero-command = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa6
 # storytold/craft-libs git deps, so making word0 conformant means vendoring/forking
 # the needed engine crates (and their craft-libs deps) into forkable-co. Tracked,
 # not resolved in this PR.
-wordcraft-doc = { path = "../wordcraft/crates/doc" }
-wordcraft-docx = { path = "../wordcraft/crates/docx" }
-wordcraft-engine = { path = "../wordcraft/crates/engine" }
-wordcraft-pdf = { path = "../wordcraft/crates/pdf" }
-wordcraft-layout = { path = "../wordcraft/crates/layout" }
-wordcraft-render = { path = "../wordcraft/crates/render" }
-wordcraft-fonts = { path = "../wordcraft/crates/fonts" }
-wordcraft-formats = { path = "../wordcraft/crates/formats" }
+wordcraft-doc = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-docx = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-engine = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-pdf = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-layout = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-render = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-fonts = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-formats = { git = "https://github.com/storytold/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
 
 # --- word0's own crates ---------------------------------------------------------
 # Deterministic metric-compatible font bundle, shared by the server and (by path,
