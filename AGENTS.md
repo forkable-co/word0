@@ -64,8 +64,8 @@ database/migrations, tests, releases, naming/routes, dependency pins, i18n or ac
 
 word0 is a multi-user, multi-tenant web word processor: WordCraft's headless
 document engine (DOCX/document model) driven server-side on the forkable platform.
-It is a fork-in-progress of the WordCraft desktop app (`../wordcraft`); the egui
-GUI is not carried over — the editing surface is being rebuilt as a React SPA.
+It is a server-side fork of the WordCraft desktop app; the egui GUI is not
+carried over — the editing surface is being rebuilt as a React SPA.
 
 **Stack.** Rust backend (`crates/server`: Axum + SQLx + Postgres with Row-Level
 Security; `zero-tenant`/`zero-http`/`zero-authz` from 0-libs). WordCraft engine
@@ -86,10 +86,11 @@ Vite + TypeScript SPA in `web/` (in progress). OpenAPI client to come.
 - Migrations are embedded; every new table ships its RLS policy
   (`using (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)`).
 
-**Known spike debt (not conformant yet).**
-- 0-libs and the WordCraft engine crates are consumed as local **path-deps**; the
-  target is 0-libs pinned to one git rev from forkable-co, and the needed engine
-  crates (plus their storytold/craft-libs deps) vendored/forked into forkable-co.
+**Dependencies.**
+- `0-libs` crates (`zero-*`) are git deps pinned to one `rev` from `forkable-co/0-libs`.
+- The WordCraft engine crates come from `forkable-co/wordcraft` (a fork of
+  `storytold/wordcraft`, MIT/Apache-2.0) pinned to one `rev`; its `craft-libs` deps
+  stay vetted third-party git deps. No external path-deps — a clean checkout resolves.
 
 **Commands.**
 - `cargo clippy --all-targets -- -D warnings` · `cargo test` · `cargo test -- --ignored`
