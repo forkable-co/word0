@@ -13,17 +13,13 @@ license = "MPL-2.0"
 
 [workspace.dependencies]
 # --- Platform substrate (forkable-co 0-libs) ------------------------------------
-# CONFORMANCE TARGET: the platform requires these as git deps from forkable-co,
-# all pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9):
-#   zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "<rev>" }
-# This skeleton path-deps the local 0-libs checkout instead, because the repo is
-# private (no CI/network auth here yet) and it keeps one `sqlx 0.9` across the
-# graph. Swap to the git+rev form before this leaves spike status.
-zero-tenant = { path = "../0-libs/crates/zero-tenant" }
-zero-http = { path = "../0-libs/crates/zero-http" }
-zero-auth = { path = "../0-libs/crates/zero-auth" }
-zero-authz = { path = "../0-libs/crates/zero-authz" }
-zero-command = { path = "../0-libs/crates/zero-command" }
+# All pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9); a rev move
+# is its own PR (versioning.md). 0-libs is public, so CI resolves it with no token.
+zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-http = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-auth = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-authz = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-command = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
 
 # --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
 # SPIKE SHORTCUT + CONFORMANCE DEBT: local path-deps. The engine crates pull
