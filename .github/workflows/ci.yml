@@ -66,6 +66,11 @@ jobs:
       database_url: "postgres://word0_app:word0_app@localhost:5432/word0"
       role_setup_sql: "db/init/01-app-role.sql"
       integration: true
+      # Licence gate folded in (was a separate `license` job / runner).
+      license_config: deny.toml
+      license_manifests: |
+        Cargo.toml
+        crates/word0-wasm/Cargo.toml
 
   web:
     needs: changes
@@ -76,13 +81,3 @@ jobs:
       wasm_bindgen_version: "0.2.127"
       apt_packages: brotli
       build_script: build
-
-  license:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    uses: forkable-co/0-common-actions/.github/workflows/license-ci.yml@main
-    with:
-      manifests: |
-        Cargo.toml
-        crates/word0-wasm/Cargo.toml
-      config: deny.toml
