@@ -13,31 +13,27 @@ license = "MPL-2.0"
 
 [workspace.dependencies]
 # --- Platform substrate (forkable-co 0-libs) ------------------------------------
-# CONFORMANCE TARGET: the platform requires these as git deps from forkable-co,
-# all pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9):
-#   zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "<rev>" }
-# This skeleton path-deps the local 0-libs checkout instead, because the repo is
-# private (no CI/network auth here yet) and it keeps one `sqlx 0.9` across the
-# graph. Swap to the git+rev form before this leaves spike status.
-zero-tenant = { path = "../0-libs/crates/zero-tenant" }
-zero-http = { path = "../0-libs/crates/zero-http" }
-zero-auth = { path = "../0-libs/crates/zero-auth" }
-zero-authz = { path = "../0-libs/crates/zero-authz" }
-zero-command = { path = "../0-libs/crates/zero-command" }
+# All pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9); a rev move
+# is its own PR (versioning.md). 0-libs is public, so CI resolves it with no token.
+zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-http = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-auth = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-authz = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-command = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
 
 # --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
-# SPIKE SHORTCUT + CONFORMANCE DEBT: local path-deps. The engine crates pull
-# storytold/craft-libs git deps, so making word0 conformant means vendoring/forking
-# the needed engine crates (and their craft-libs deps) into forkable-co. Tracked,
-# not resolved in this PR.
-wordcraft-doc = { path = "../wordcraft/crates/doc" }
-wordcraft-docx = { path = "../wordcraft/crates/docx" }
-wordcraft-engine = { path = "../wordcraft/crates/engine" }
-wordcraft-pdf = { path = "../wordcraft/crates/pdf" }
-wordcraft-layout = { path = "../wordcraft/crates/layout" }
-wordcraft-render = { path = "../wordcraft/crates/render" }
-wordcraft-fonts = { path = "../wordcraft/crates/fonts" }
-wordcraft-formats = { path = "../wordcraft/crates/formats" }
+# Forked into forkable-co/wordcraft (from storytold/wordcraft, MIT/Apache-2.0) and
+# pinned to one rev, so word0 controls availability and can patch upstream. The
+# engine's own storytold/craft-libs git dep (krilla) stays a vetted third-party
+# upstream (core.md rule 9), pinned below to one rev.
+wordcraft-doc = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-docx = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-engine = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-pdf = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-layout = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-render = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-fonts = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-formats = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
 
 # --- word0's own crates ---------------------------------------------------------
 # Deterministic metric-compatible font bundle, shared by the server and (by path,

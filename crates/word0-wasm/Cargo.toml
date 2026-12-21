@@ -17,11 +17,11 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-wordcraft-doc = { path = "../../../wordcraft/crates/doc" }
-wordcraft-docx = { path = "../../../wordcraft/crates/docx" }
-wordcraft-engine = { path = "../../../wordcraft/crates/engine" }
-wordcraft-layout = { path = "../../../wordcraft/crates/layout" }
-wordcraft-render = { path = "../../../wordcraft/crates/render" }
+wordcraft-doc = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-docx = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-engine = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-layout = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
+wordcraft-render = { git = "https://github.com/forkable-co/wordcraft", rev = "7374341f4754ab27e21ed29d8810944c40e3990b" }
 # word0's deterministic font bundle — the SAME faces the server registers, so the
 # client resolves every font to identical bytes (overlays line up). Path-dep into
 # word0's main workspace; builds fine for wasm32 (bundled TTFs, no system scan).
