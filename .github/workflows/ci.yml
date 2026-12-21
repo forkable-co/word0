@@ -1,12 +1,12 @@
 name: CI
 
-# Backend gate: clippy (-D warnings), unit tests, and the RLS integration tier
-# against a Postgres service, via the reusable rust-ci workflow. word0 connects
-# as the NOSUPERUSER `word0_app` role (RLS enforced); db/init/01-app-role.sql
-# creates it as the superuser.
+# backend: clippy (-D warnings), unit tests, and the RLS integration tier against
+# a Postgres service, via rust-ci. word0 connects as the NOSUPERUSER `word0_app`
+# role (RLS enforced); db/init/01-app-role.sql creates it as the superuser.
 #
-# The web/wasm build (pnpm build -> build:wasm) needs a Rust+wasm32+wasm-bindgen
-# toolchain the stock web-ci doesn't provide; a web job is a separate follow-up.
+# web: the SPA build (`pnpm build`), via web-ci with its optional wasm toolchain —
+# `build:wasm` compiles crates/word0-wasm to wasm + wasm-bindgen (version-pinned to
+# the wasm-bindgen crate), then vite build + brotli precompress.
 
 on:
   push:
@@ -23,3 +23,11 @@ jobs:
       database_url: "postgres://word0_app:word0_app@localhost:5432/word0"
       role_setup_sql: "db/init/01-app-role.sql"
       integration: true
+
+  web:
+    uses: forkable-co/0-common-actions/.github/workflows/web-ci.yml@main
+    with:
+      rust_wasm: true
+      wasm_bindgen_version: "0.2.127"
+      apt_packages: brotli
+      build_script: build
