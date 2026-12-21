@@ -16,10 +16,11 @@ RUN rustup target add wasm32-unknown-unknown \
  && apt-get install -y --no-install-recommends nodejs \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable && corepack prepare pnpm@10 --activate
-# word0-wasm is its own workspace; it path-deps word0-fonts and git-deps the engine.
-COPY crates/word0-wasm ./crates/word0-wasm
-COPY crates/word0-fonts ./crates/word0-fonts
-COPY web ./web
+# Copy the whole context: word0-wasm is its own workspace but path-deps word0-fonts,
+# which inherits edition/version from the root workspace manifest — so the root
+# Cargo.toml + its members must be present for `build:wasm` to resolve. .dockerignore
+# keeps target/, node_modules/ and dist/ out of the context.
+COPY . .
 WORKDIR /src/web
 RUN pnpm install --frozen-lockfile && pnpm build
 
