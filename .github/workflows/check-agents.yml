@@ -1,0 +1,17 @@
+name: check-agents
+
+# Fail a PR whose committed AGENTS.md / CLAUDE.md or `standards` skill is missing,
+# hand-edited, or out of date with the pinned 0-contrib standards (.0-contrib-ref).
+# The rendering + diff logic lives in the reusable workflow; this only wires it up.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-agents:
+    uses: forkable-co/0-common-actions/.github/workflows/check-agents.yml@main
