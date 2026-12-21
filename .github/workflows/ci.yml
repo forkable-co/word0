@@ -7,6 +7,10 @@ name: CI
 # web: the SPA build (`pnpm build`), via web-ci with its optional wasm toolchain —
 # `build:wasm` compiles crates/word0-wasm to wasm + wasm-bindgen (version-pinned to
 # the wasm-bindgen crate), then vite build + brotli precompress.
+#
+# license: cargo-deny enforces deny.toml's licence allow-list over the whole
+# dependency graph (licensing.md: permissive/weak-copyleft, MPL-compatible; no
+# GPL/AGPL), across both the root and word0-wasm workspaces.
 
 on:
   push:
@@ -31,3 +35,15 @@ jobs:
       wasm_bindgen_version: "0.2.127"
       apt_packages: brotli
       build_script: build
+
+  license:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: Licence policy — root workspace
+        run: cargo deny check licenses
+      - name: Licence policy — word0-wasm workspace
+        run: cargo deny --manifest-path crates/word0-wasm/Cargo.toml --config deny.toml check licenses
