@@ -37,13 +37,9 @@ jobs:
       build_script: build
 
   license:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
-      - name: Licence policy — root workspace
-        run: cargo deny check licenses
-      - name: Licence policy — word0-wasm workspace
-        run: cargo deny --manifest-path crates/word0-wasm/Cargo.toml --config deny.toml check licenses
+    uses: forkable-co/0-common-actions/.github/workflows/license-ci.yml@main
+    with:
+      manifests: |
+        Cargo.toml
+        crates/word0-wasm/Cargo.toml
+      config: deny.toml
