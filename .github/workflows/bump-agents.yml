@@ -1,0 +1,22 @@
+name: bump-agents
+
+# Scheduled: when 0-contrib's main advances past the pinned `.0-contrib-ref`, re-render
+# AGENTS.md / CLAUDE.md + the generated `standards` skill against latest, bump the pin,
+# and open a PR. The rendering/diff logic lives in the reusable workflow; this only wires
+# it up. Trigger it by hand any time via "Run workflow".
+#
+# Requires the repo setting Actions > General > Workflow permissions >
+# "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    uses: forkable-co/0-common-actions/.github/workflows/bump-agents.yml@main
