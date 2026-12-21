@@ -1,5 +1,9 @@
 name: CI
 
+# A `changes` job detects which parts of the tree a PR/push touched, and each
+# heavy job runs only when relevant — so a docs-only change doesn't trigger the
+# ~11-min release wasm build (`web`) or the Rust tiers.
+#
 # backend: clippy (-D warnings), unit tests, and the RLS integration tier against
 # a Postgres service, via rust-ci. word0 connects as the NOSUPERUSER `word0_app`
 # role (RLS enforced); db/init/01-app-role.sql creates it as the superuser.
@@ -17,8 +21,36 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            rust:
+              - '**/Cargo.toml'
+              - '**/Cargo.lock'
+              - 'crates/**'
+              - 'db/**'
+              - 'deny.toml'
+              - '.github/workflows/ci.yml'
+            web:
+              - 'web/**'
+              - 'crates/word0-wasm/**'
+              - '.github/workflows/ci.yml'
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     uses: forkable-co/0-common-actions/.github/workflows/rust-ci.yml@main
     with:
       db_user: word0
@@ -29,6 +61,8 @@ jobs:
       integration: true
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     uses: forkable-co/0-common-actions/.github/workflows/web-ci.yml@main
     with:
       rust_wasm: true
@@ -37,6 +71,8 @@ jobs:
       build_script: build
 
   license:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     uses: forkable-co/0-common-actions/.github/workflows/license-ci.yml@main
     with:
       manifests: |
