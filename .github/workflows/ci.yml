@@ -1,0 +1,25 @@
+name: CI
+
+# Backend gate: clippy (-D warnings), unit tests, and the RLS integration tier
+# against a Postgres service, via the reusable rust-ci workflow. word0 connects
+# as the NOSUPERUSER `word0_app` role (RLS enforced); db/init/01-app-role.sql
+# creates it as the superuser.
+#
+# The web/wasm build (pnpm build -> build:wasm) needs a Rust+wasm32+wasm-bindgen
+# toolchain the stock web-ci doesn't provide; a web job is a separate follow-up.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    uses: forkable-co/0-common-actions/.github/workflows/rust-ci.yml@main
+    with:
+      db_user: word0
+      db_password: word0
+      db_name: word0
+      database_url: "postgres://word0_app:word0_app@localhost:5432/word0"
+      role_setup_sql: "db/init/01-app-role.sql"
+      integration: true
