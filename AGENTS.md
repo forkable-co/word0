@@ -1,4 +1,4 @@
-<!-- 0-contrib:start source=546ff66bfc9046062d0dde55b90a6b67983a0514 -->
+<!-- 0-contrib:start source=220d377ba113464a2b8e13d04454fcf698b7570f -->
 # Rules for contributors in forkable-co 0-suite repositories
 
 Source: the `standards/` files in [forkable-co/0-contrib](https://github.com/forkable-co/0-contrib); **do not edit this copy** — it is
@@ -40,8 +40,11 @@ When you depart from a SHOULD, say so and why in the PR.
 
 8. Reusable plumbing (auth, tenancy, authz, HTTP scaffolding, the command layer, codecs, protocols) lives in
    `0-libs`. Extend it instead of copying into an app. **App-specific policy stays in the app.**
-9. An app MUST NOT depend on another app's crates. Git dependencies come only from `forkable-co`, with all
-   `0-libs` crates at one `rev` that is merged on `0-libs` `main`; a `rev` move is its own PR.
+9. An app MUST NOT depend on another app's crates. Shared platform code (`0-libs`) is a git dependency from
+   `forkable-co` only, with all `0-libs` crates at one `rev` merged on `0-libs` `main`; a `rev` move is its
+   own PR. A **third-party upstream** MAY be a git dependency when no suitable published release exists,
+   pinned to an exact `rev` and meeting `licensing.md` (permissive / weak-copyleft, MPL-compatible, notices
+   kept). Fork it into `forkable-co` when the app must patch it or needs insulation from upstream.
 
 
 ## Untrusted input (always on)
