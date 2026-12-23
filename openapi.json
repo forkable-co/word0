@@ -919,6 +919,39 @@
         }
       }
     },
+    "/v1/documents/{id}/session/events": {
+      "get": {
+        "tags": [
+          "editing"
+        ],
+        "summary": "`GET /v1/documents/{id}/session/events` — the document's live patch stream.",
+        "description": "A `view`-gated Server-Sent Events channel: each `version` event carries the\ndocument version some writer reached, so a watcher re-opens the session to\nrefresh its text/counts and re-fetch the page images. One-way (server→client);\nedits keep flowing through `…/session/run`. A `resync` event means this watcher\nfell behind the channel buffer and should re-read from scratch — the same action\nit takes for any patch, so the client treats the two alike. The stream is\ntenant-scoped by the subscription key, so it never carries another tenant's\ndocument.",
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE stream of version patches (text/event-stream)",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "404": {
+            "description": "Document not found or not viewable"
+          }
+        }
+      }
+    },
     "/v1/documents/{id}/session/open": {
       "post": {
         "tags": [

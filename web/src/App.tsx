@@ -545,6 +545,57 @@ function Editor({
     };
   }, [id]);
 
+  // Keep the latest known version in a ref so the live-events handler can compare
+  // against it without re-subscribing on every edit.
+  const versionRef = useRef(0);
+  useEffect(() => {
+    versionRef.current = doc?.version ?? 0;
+  }, [doc?.version]);
+
+  // Live patch stream (SSE): when another client's write moves this document, the
+  // server publishes the new version here. We re-open the session — refreshing the
+  // text, counts and version (which re-fetches the page images) — and re-seed the
+  // client engine from the peer's new bytes. Debounced so a burst of peer edits
+  // collapses into one re-open; the writer's own edits echo back as a version-equal
+  // patch and are ignored by the `> versionRef.current` guard. Non-fatal: if the
+  // stream is unavailable the editor still works, it just won't auto-refresh.
+  useEffect(() => {
+    if (!id) return;
+    const es = new EventSource(`/v1/documents/${id}/session/events`, {
+      withCredentials: true,
+    });
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const resync = () => {
+      if (timer !== undefined) return; // one re-open per debounce window
+      timer = setTimeout(async () => {
+        timer = undefined;
+        try {
+          const state = await api.openSession(id);
+          if (cancelled || state.version <= versionRef.current) return;
+          setDoc(state);
+          void api
+            .rawDoc(id)
+            .then((b) => engineRef.current?.load(b))
+            .catch(() => {});
+        } catch {
+          /* transient; the next event retries */
+        }
+      }, 300);
+    };
+    es.addEventListener("version", (e) => {
+      const v = Number((e as MessageEvent).data);
+      if (Number.isFinite(v) && v > versionRef.current) resync();
+    });
+    es.addEventListener("resync", () => resync());
+    // The browser auto-reconnects on transient errors; nothing to do here.
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      es.close();
+    };
+  }, [id]);
+
   // Commands the engine reports disabled right now (from the latest state), so
   // the ribbon greys out the matching buttons.
   const disabledCommands = new Set(doc?.commandsDisabled ?? []);

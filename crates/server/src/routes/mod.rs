@@ -42,6 +42,9 @@ pub struct AppState {
     pub store: std::sync::Arc<dyn crate::store::DocumentStore>,
     /// Live, per-document editing sessions (caret/selection persist across calls).
     pub live: crate::live::LiveStore,
+    /// Per-`(tenant, document)` live patch channels: a write publishes the new
+    /// version here and every watcher (the `…/session/events` SSE stream) refreshes.
+    pub channels: crate::live::LiveChannels,
     /// Cache of rendered page PNGs, keyed by content fingerprint; shared across
     /// all viewers of a document (they share one live session, so one fingerprint
     /// per page), so a page is rendered once and served to everyone.
@@ -77,6 +80,7 @@ pub fn router(
         store,
         pool,
         live,
+        channels: crate::live::LiveChannels::new(),
         render_cache: crate::render_cache::RenderCache::new(RENDER_CACHE_BYTES),
         render_pool: crate::render_pool::RenderPool::new(
             crate::render_pool::default_concurrency(),
@@ -146,6 +150,7 @@ pub fn router(
         .route("/v1/documents/{id}/session/open", post(live::open))
         .route("/v1/documents/{id}/session/run", post(live::run))
         .route("/v1/documents/{id}/session/close", post(live::close))
+        .route("/v1/documents/{id}/session/events", get(live::events))
         .fallback(spa_fallback)
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .layer(sessions)
