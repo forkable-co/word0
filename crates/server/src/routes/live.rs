@@ -27,7 +27,7 @@ use crate::auth::require_user;
 use crate::authz;
 use crate::commands::{DocCtx, registry};
 use crate::error::{AppError, Result};
-use crate::live::{Handle, LiveStore};
+use crate::live::{Handle, LiveDoc, LiveHandleExt, LiveStore};
 use crate::routes::AppState;
 use crate::routes::commands::map_cmd_err;
 use crate::store::{DocBody, DocumentStore, Written};
@@ -64,7 +64,7 @@ pub(crate) async fn ensure_handle(
         .map_err(|_| AppError::Internal(anyhow::anyhow!("stored document failed to parse")))?;
     Ok(st.live.get_or_insert(
         (tenant, id),
-        DocCtx::new_with_format(doc, &format),
+        LiveDoc::new(DocCtx::new_with_format(doc, &format), version),
         version,
     ))
 }
@@ -245,7 +245,7 @@ async fn run_on_session(
 
     let rev_before = handle.ctx.doc_rev().map_err(map_cmd_err)?;
     let result = reg
-        .dispatch(handle.ctx.as_ref(), &req.command, req.params, can_edit)
+        .dispatch(&handle.ctx.doc, &req.command, req.params, can_edit)
         .await
         .map_err(map_cmd_err)?;
     let mutated = writes && handle.ctx.doc_rev().map_err(map_cmd_err)? != rev_before;
@@ -264,12 +264,12 @@ async fn run_on_session(
 /// matches after the debounce) persists — so continuous typing writes to Postgres
 /// about once per `FLUSH_DEBOUNCE`, not once per keystroke.
 fn schedule_flush(st: &AppState, tenant: Uuid, id: Uuid, handle: Handle) {
-    let g = handle.flush.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let g = handle.ctx.flush.generation.fetch_add(1, Ordering::SeqCst) + 1;
     let store = st.store.clone();
     let live = st.live.clone();
     tokio::spawn(async move {
         tokio::time::sleep(FLUSH_DEBOUNCE).await;
-        if handle.flush.generation.load(Ordering::SeqCst) != g {
+        if handle.ctx.flush.generation.load(Ordering::SeqCst) != g {
             return; // a newer edit arrived; its own timer will flush.
         }
         if let Err(e) = flush_once(&store, &live, tenant, id, &handle).await {
@@ -289,9 +289,9 @@ async fn flush_once(
     id: Uuid,
     handle: &Handle,
 ) -> Result<()> {
-    let _guard = handle.flush.lock.lock().await;
+    let _guard = handle.ctx.flush.lock.lock().await;
     let target = handle.version.load(Ordering::SeqCst);
-    let base = handle.flush.persisted.load(Ordering::SeqCst);
+    let base = handle.ctx.flush.persisted.load(Ordering::SeqCst);
     if target <= base {
         return Ok(());
     }
@@ -308,7 +308,7 @@ async fn flush_once(
     };
     match store.write(tenant, id, body, base).await? {
         Written::Ok(v) => {
-            handle.flush.persisted.store(v, Ordering::SeqCst);
+            handle.ctx.flush.persisted.store(v, Ordering::SeqCst);
             Ok(())
         }
         Written::Conflict => {
