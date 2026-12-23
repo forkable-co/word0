@@ -653,22 +653,25 @@ function Editor({
   // stale version (which calling `run` repeatedly would, since it reads the
   // version from its own closure). A conflict or unknown outcome resyncs.
   const runSeq = useCallback(
-    async (cmds: { command: string; params: unknown }[]) => {
-      if (!id || !doc || cmds.length === 0) return;
+    async (cmds: { command: string; params: unknown }[]): Promise<SessionState | null> => {
+      if (!id || !doc || cmds.length === 0) return null;
       setBusy(true);
       setNotice(null);
       setError(null);
       let version = doc.version;
+      let last: SessionState | null = null;
       try {
         for (const c of cmds) {
           // Apply locally first for an instant active-page update, then persist.
           engineRef.current?.apply(c.command, c.params);
           const state = await api.runEngine(id, c.command, c.params, version);
           version = state.version;
+          last = state;
           setDoc(state);
         }
         refresh();
       } catch (err) {
+        last = null;
         if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
           setError("Reopened at the latest version — try again.");
           try {
@@ -683,6 +686,7 @@ function Editor({
       } finally {
         setBusy(false);
       }
+      return last;
     },
     [doc, id, refresh],
   );
@@ -805,7 +809,26 @@ function Editor({
     if (!insert.trim()) return;
     const text = insert;
     setInsert("");
-    await run("text.insert", { text }, "Inserted at cursor");
+    // "Insert at the cursor" targets the caret the user sees, which lives in the
+    // client engine. The warm server session carries its own caret — another
+    // client's edit, or edits made before this view opened, can have moved it — so
+    // a bare `text.insert` can land at a different offset on the server than in the
+    // local view, leaving the two out of sync. When the local caret is collapsed,
+    // pin the server caret to its document position first: the two engines still
+    // hold the same structure here, so the position is valid on both, and the text
+    // then lands where the user sees it. Fall back to a bare insert when the caret
+    // can't be read or a selection is active (the server caret governs, as before).
+    const geom = engineRef.current?.geometry();
+    const pos = geom && geom.collapsed ? geom.focus : null;
+    if (pos) {
+      const st = await runSeq([
+        { command: "caret.set", params: { pos } },
+        { command: "text.insert", params: { text } },
+      ]);
+      if (st) setNotice(`Inserted at cursor — v${st.version}.`);
+    } else {
+      await run("text.insert", { text }, "Inserted at cursor");
+    }
   }
 
   const title = docs.find((d) => d.id === id)?.title || (id ? "Untitled" : "No document open");
