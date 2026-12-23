@@ -1826,6 +1826,8 @@ const DOWNLOAD_FORMATS: { ext: string; label: string }[] = [
   { ext: "rtf", label: "Rich text (.rtf)" },
   { ext: "odt", label: "OpenDocument (.odt)" },
   { ext: "tex", label: "LaTeX (.tex)" },
+  { ext: "flatopc", label: "Word XML Document (.xml)" },
+  { ext: "word2003", label: "Word 2003 XML (.xml)" },
 ];
 
 /** A human label for a stored file-format token. */
