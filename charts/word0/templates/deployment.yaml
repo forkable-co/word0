@@ -39,6 +39,16 @@ spec:
                 secretKeyRef:
                   name: {{ include "word0.fullname" . }}
                   key: DATABASE_URL
+            {{- if .Values.id0.jwks }}
+            # Accept id0 identity tokens (the suite shared sign-in), validated
+            # against this JWKS. Unset → word0 runs its own password login.
+            - name: ID0_JWKS_JSON
+              value: {{ .Values.id0.jwks | quote }}
+            - name: ID0_ISSUER
+              value: {{ .Values.id0.issuer | quote }}
+            - name: ID0_AUDIENCE
+              value: {{ .Values.id0.audience | quote }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /health

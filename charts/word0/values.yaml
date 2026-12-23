@@ -57,6 +57,15 @@ externalDatabase:
   # e.g. postgres://word0_app:...@db.example.org:5432/word0
   url: ""
 
+# --- Shared identity (id0) ------------------------------------------------------
+# When part of a forkable suite behind id0, set `jwks` to id0's published JWKS so
+# word0 accepts id0 tokens (shared sign-in). Leave empty for a standalone word0
+# with its own password login. The umbrella chart wires this for you.
+id0:
+  jwks: ""
+  issuer: id0
+  audience: 0-suite
+
 # Extra env for the server (e.g. MAX_CONNECTIONS is set from here).
 env:
   MAX_CONNECTIONS: "10"
