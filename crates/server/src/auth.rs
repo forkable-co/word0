@@ -24,8 +24,9 @@ use crate::routes::AppState;
 const K_UID: &str = "uid";
 const K_TID: &str = "tid";
 
-/// Write the logged-in identity into the session.
-async fn set_session(session: &Session, user: CurrentUser) -> Result<(), AppError> {
+/// Write the logged-in identity into the session. `pub(crate)` so the id0 client
+/// path (`src/id0.rs`) establishes a session the same way password login does.
+pub(crate) async fn set_session(session: &Session, user: CurrentUser) -> Result<(), AppError> {
     let err = || AppError::Internal(anyhow::anyhow!("session write failed"));
     session
         .insert(K_UID, user.user_id)

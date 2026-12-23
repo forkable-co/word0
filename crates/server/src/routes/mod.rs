@@ -57,6 +57,10 @@ pub struct AppState {
     /// (every keystroke on the live path) doesn't reload the tenant's grant set
     /// from Postgres to re-confirm a permission that hasn't changed.
     pub authz: crate::authz::AuthzCache,
+    /// When set, word0 also accepts id0-issued bearer tokens (validated against
+    /// id0's JWKS). `None` → password login only. The `bearer_auth` middleware
+    /// reads this; everything else is unchanged.
+    pub id0: Option<std::sync::Arc<crate::id0::Verifier>>,
 }
 
 /// Build the session-manager layer.
@@ -75,6 +79,7 @@ pub fn router(
     store: std::sync::Arc<dyn crate::store::DocumentStore>,
     sessions: SessionManagerLayer<MemoryStore>,
     web_dist: &str,
+    id0: Option<std::sync::Arc<crate::id0::Verifier>>,
 ) -> Router {
     let state = AppState {
         store,
@@ -86,6 +91,7 @@ pub fn router(
             crate::render_pool::default_concurrency(),
         ),
         authz: crate::authz::AuthzCache::new(AUTHZ_CACHE_TTL),
+        id0,
     };
 
     // The built SPA under /app: real files in /app/assets/* are served from disk;
@@ -123,6 +129,7 @@ pub fn router(
         .route("/v1/auth/login", post(crate::auth::login))
         .route("/v1/auth/logout", post(crate::auth::logout))
         .route("/v1/auth/me", get(crate::auth::me))
+        .route("/enter", get(crate::id0::enter))
         .route("/v1/convert", post(convert::convert))
         .route("/v1/openapi.json", get(crate::openapi::openapi_json))
         .route(
@@ -153,6 +160,13 @@ pub fn router(
         .route("/v1/documents/{id}/session/events", get(live::events))
         .fallback(spa_fallback)
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
+        // Runs inside the session layer (so `Session` is available): when id0 is
+        // enabled, a valid id0 bearer token establishes the session. A no-op when
+        // id0 is unset or no/invalid token is present.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::id0::bearer_auth,
+        ))
         .layer(sessions)
         .with_state(state)
 }

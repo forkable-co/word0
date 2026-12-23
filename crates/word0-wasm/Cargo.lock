@@ -3335,7 +3335,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "word0-fonts"
 version = "0.0.0"
 dependencies = [
- "wordcraft-fonts",
+ "wordcraft-fonts 0.22.0",
 ]
 
 [[package]]
@@ -3421,7 +3421,7 @@ dependencies = [
  "wordcraft-doc",
  "wordcraft-docbin",
  "wordcraft-docx",
- "wordcraft-fonts",
+ "wordcraft-fonts 0.21.0",
  "wordcraft-formats",
  "wordcraft-geom",
  "wordcraft-layout",
@@ -3434,6 +3434,22 @@ dependencies = [
 name = "wordcraft-fonts"
 version = "0.21.0"
 source = "git+https://github.com/forkable-co/wordcraft?rev=7374341f4754ab27e21ed29d8810944c40e3990b#7374341f4754ab27e21ed29d8810944c40e3990b"
+dependencies = [
+ "brotli-decompressor 5.0.3",
+ "harfrust 0.15.0",
+ "kurbo",
+ "log",
+ "serde_json",
+ "skrifa 0.47.0",
+ "unicode-bidi",
+ "unicode-script",
+ "wuff",
+]
+
+[[package]]
+name = "wordcraft-fonts"
+version = "0.22.0"
+source = "git+https://github.com/forkable-co/wordcraft?rev=e059dd7ec2d5477a367195d7789ad085a39a8368#e059dd7ec2d5477a367195d7789ad085a39a8368"
 dependencies = [
  "brotli-decompressor 5.0.3",
  "harfrust 0.15.0",
@@ -3502,7 +3518,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
  "wordcraft-doc",
- "wordcraft-fonts",
+ "wordcraft-fonts 0.21.0",
  "wordcraft-geom",
 ]
 
@@ -3520,7 +3536,7 @@ dependencies = [
  "log",
  "thiserror",
  "wordcraft-doc",
- "wordcraft-fonts",
+ "wordcraft-fonts 0.21.0",
  "wordcraft-geom",
  "wordcraft-layout",
 ]
@@ -3535,7 +3551,7 @@ dependencies = [
  "log",
  "vello_cpu",
  "wordcraft-doc",
- "wordcraft-fonts",
+ "wordcraft-fonts 0.21.0",
  "wordcraft-geom",
  "wordcraft-layout",
 ]
