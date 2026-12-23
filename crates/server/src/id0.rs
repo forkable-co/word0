@@ -162,7 +162,46 @@ async fn establish(
     .await?;
     tx.commit().await?;
 
+    // Stash the suite context the token carried (profile + the org's entitled
+    // products) so `/v1/suite` can serve it to an in-app shell without re-reading
+    // id0. Best-effort: failures here don't block the sign-in.
+    let _ = session.insert(S_ENT, &claims.entitlements).await;
+    let _ = session.insert(S_EMAIL, &claims.email).await;
+    let _ = session.insert(S_NAME, &claims.name).await;
+
     crate::auth::set_session(session, CurrentUser { user_id, tenant_id: org_id }).await
+}
+
+/// Session keys for the suite context an id0 token carried (read by `/v1/suite`).
+const S_ENT: &str = "id0_ent";
+const S_EMAIL: &str = "id0_email";
+const S_NAME: &str = "id0_name";
+
+/// `GET /v1/suite` — the signed-in user's cross-product context: profile, active
+/// org, and the products the org is entitled to (so an in-app shell can render the
+/// app switcher). Populated by the id0 client path; empty `products` for a plain
+/// password session (no id0 token), where the suite shell simply shows this app.
+#[derive(serde::Serialize)]
+pub struct SuiteContext {
+    authenticated: bool,
+    org: Option<Uuid>,
+    email: Option<String>,
+    name: Option<String>,
+    products: Vec<String>,
+}
+
+pub async fn suite(session: Session) -> axum::Json<SuiteContext> {
+    let org: Option<Uuid> = session.get("tid").await.unwrap_or(None);
+    let products: Vec<String> = session.get(S_ENT).await.unwrap_or(None).unwrap_or_default();
+    let email: Option<String> = session.get(S_EMAIL).await.unwrap_or(None);
+    let name: Option<String> = session.get(S_NAME).await.unwrap_or(None);
+    axum::Json(SuiteContext {
+        authenticated: org.is_some(),
+        org,
+        email,
+        name,
+        products,
+    })
 }
 
 /// `GET /enter?token=…` — a browser entry point for the Phase-0 portal/iframe flow:
