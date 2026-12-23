@@ -4614,6 +4614,7 @@ dependencies = [
  "zero-authz",
  "zero-command",
  "zero-http",
+ "zero-live",
  "zero-tenant",
 ]
 
@@ -4887,7 +4888,7 @@ dependencies = [
 [[package]]
 name = "zero-auth"
 version = "0.1.0"
-source = "git+https://github.com/forkable-co/0-libs?rev=f34d97aa60b387f7f1466a94c94bc01791035140#f34d97aa60b387f7f1466a94c94bc01791035140"
+source = "git+https://github.com/forkable-co/0-libs?rev=398034e27247ac034ebe834c6073fa5520e5d1ed#398034e27247ac034ebe834c6073fa5520e5d1ed"
 dependencies = [
  "argon2",
  "password-hash",
@@ -4901,7 +4902,7 @@ dependencies = [
 [[package]]
 name = "zero-authz"
 version = "0.1.0"
-source = "git+https://github.com/forkable-co/0-libs?rev=f34d97aa60b387f7f1466a94c94bc01791035140#f34d97aa60b387f7f1466a94c94bc01791035140"
+source = "git+https://github.com/forkable-co/0-libs?rev=398034e27247ac034ebe834c6073fa5520e5d1ed#398034e27247ac034ebe834c6073fa5520e5d1ed"
 dependencies = [
  "uuid",
 ]
@@ -4909,7 +4910,7 @@ dependencies = [
 [[package]]
 name = "zero-command"
 version = "0.1.0"
-source = "git+https://github.com/forkable-co/0-libs?rev=f34d97aa60b387f7f1466a94c94bc01791035140#f34d97aa60b387f7f1466a94c94bc01791035140"
+source = "git+https://github.com/forkable-co/0-libs?rev=398034e27247ac034ebe834c6073fa5520e5d1ed#398034e27247ac034ebe834c6073fa5520e5d1ed"
 dependencies = [
  "async-trait",
  "serde",
@@ -4920,7 +4921,7 @@ dependencies = [
 [[package]]
 name = "zero-http"
 version = "0.1.0"
-source = "git+https://github.com/forkable-co/0-libs?rev=f34d97aa60b387f7f1466a94c94bc01791035140#f34d97aa60b387f7f1466a94c94bc01791035140"
+source = "git+https://github.com/forkable-co/0-libs?rev=398034e27247ac034ebe834c6073fa5520e5d1ed#398034e27247ac034ebe834c6073fa5520e5d1ed"
 dependencies = [
  "anyhow",
  "axum",
@@ -4930,9 +4931,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zero-live"
+version = "0.1.0"
+source = "git+https://github.com/forkable-co/0-libs?rev=398034e27247ac034ebe834c6073fa5520e5d1ed#398034e27247ac034ebe834c6073fa5520e5d1ed"
+dependencies = [
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "zero-tenant"
 version = "0.1.0"
-source = "git+https://github.com/forkable-co/0-libs?rev=f34d97aa60b387f7f1466a94c94bc01791035140#f34d97aa60b387f7f1466a94c94bc01791035140"
+source = "git+https://github.com/forkable-co/0-libs?rev=398034e27247ac034ebe834c6073fa5520e5d1ed#398034e27247ac034ebe834c6073fa5520e5d1ed"
 dependencies = [
  "sqlx",
  "uuid",

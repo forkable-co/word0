@@ -15,11 +15,12 @@ license = "MPL-2.0"
 # --- Platform substrate (forkable-co 0-libs) ------------------------------------
 # All pinned to ONE rev merged on 0-libs `main` (0-contrib core.md §9); a rev move
 # is its own PR (versioning.md). 0-libs is public, so CI resolves it with no token.
-zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
-zero-http = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
-zero-auth = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
-zero-authz = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
-zero-command = { git = "https://github.com/forkable-co/0-libs", rev = "f34d97aa60b387f7f1466a94c94bc01791035140" }
+zero-tenant = { git = "https://github.com/forkable-co/0-libs", rev = "398034e27247ac034ebe834c6073fa5520e5d1ed" }
+zero-http = { git = "https://github.com/forkable-co/0-libs", rev = "398034e27247ac034ebe834c6073fa5520e5d1ed" }
+zero-auth = { git = "https://github.com/forkable-co/0-libs", rev = "398034e27247ac034ebe834c6073fa5520e5d1ed" }
+zero-authz = { git = "https://github.com/forkable-co/0-libs", rev = "398034e27247ac034ebe834c6073fa5520e5d1ed" }
+zero-command = { git = "https://github.com/forkable-co/0-libs", rev = "398034e27247ac034ebe834c6073fa5520e5d1ed" }
+zero-live = { git = "https://github.com/forkable-co/0-libs", rev = "398034e27247ac034ebe834c6073fa5520e5d1ed" }
 
 # --- WordCraft engine (byte-oriented codec + model, driven server-side) ---------
 # Forked into forkable-co/wordcraft (from storytold/wordcraft, MIT/Apache-2.0) and

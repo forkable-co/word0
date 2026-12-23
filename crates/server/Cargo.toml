@@ -16,6 +16,7 @@ zero-http.workspace = true
 zero-auth = { workspace = true, features = ["pg"] }
 zero-authz.workspace = true
 zero-command.workspace = true
+zero-live.workspace = true
 async-trait.workspace = true
 tower-sessions.workspace = true
 wordcraft-doc.workspace = true
