@@ -51,6 +51,7 @@ use crate::{
         live::open,
         live::run,
         live::close,
+        live::events,
     ),
     components(schemas(
         auth::AuthResponse,
@@ -109,6 +110,7 @@ mod tests {
             "/v1/documents/{id}/session/open",
             "/v1/documents/{id}/session/run",
             "/v1/documents/{id}/session/close",
+            "/v1/documents/{id}/session/events",
         ] {
             assert!(paths.contains_key(expected), "missing path {expected}");
         }

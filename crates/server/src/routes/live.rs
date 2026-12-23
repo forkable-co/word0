@@ -13,12 +13,16 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt};
 use tower_sessions::Session;
 use uuid::Uuid;
 use zero_authz::ObjectRef;
@@ -27,7 +31,7 @@ use crate::auth::require_user;
 use crate::authz;
 use crate::commands::{DocCtx, registry};
 use crate::error::{AppError, Result};
-use crate::live::{Handle, LiveDoc, LiveHandleExt, LiveStore};
+use crate::live::{Handle, LiveDoc, LiveHandleExt, LiveStore, Patch};
 use crate::routes::AppState;
 use crate::routes::commands::map_cmd_err;
 use crate::store::{DocBody, DocumentStore, Written};
@@ -253,8 +257,13 @@ async fn run_on_session(
     if mutated {
         // Apply now (in memory), persist later. Bump the in-memory version so the
         // client refetches page fingerprints immediately, and schedule the flush.
-        handle.version.fetch_add(1, Ordering::SeqCst);
+        let v = handle.version.fetch_add(1, Ordering::SeqCst) + 1;
         schedule_flush(st, tenant, id, handle.clone());
+        // Tell every other watcher of this document that it moved, so they re-open
+        // and re-fetch their pages (best-effort; no watchers = no-op). The writer's
+        // own `…/session/events` stream echoes this back as a version-equal patch,
+        // which its client ignores.
+        st.channels.broadcast((tenant, id), Patch { version: v });
     }
     state(handle, Some(result))
 }
@@ -367,4 +376,52 @@ pub async fn close(
     let _ = flush_if_dirty(&st, user.tenant_id, id).await;
     st.live.remove((user.tenant_id, id));
     Ok(Json(json!({ "ok": true })))
+}
+
+/// `GET /v1/documents/{id}/session/events` — the document's live patch stream.
+///
+/// A `view`-gated Server-Sent Events channel: each `version` event carries the
+/// document version some writer reached, so a watcher re-opens the session to
+/// refresh its text/counts and re-fetch the page images. One-way (server→client);
+/// edits keep flowing through `…/session/run`. A `resync` event means this watcher
+/// fell behind the channel buffer and should re-read from scratch — the same action
+/// it takes for any patch, so the client treats the two alike. The stream is
+/// tenant-scoped by the subscription key, so it never carries another tenant's
+/// document.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/session/events", tag = "editing",
+    params(("id" = Uuid, Path, description = "Document id")),
+    responses(
+        (status = 200, description = "SSE stream of version patches (text/event-stream)", content_type = "text/event-stream"),
+        (status = 404, description = "Document not found or not viewable"),
+    ),
+)]
+pub async fn events(
+    State(st): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<Sse<impl Stream<Item = std::result::Result<Event, Infallible>>>> {
+    let user = require_user(&session).await?;
+    // `view` is enough to watch; 404 hides a non-viewable document. Read the grant
+    // set inside a tenant transaction so RLS scopes it to this tenant.
+    let mut tx = zero_tenant::begin_tenant(&st.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&st.authz, &mut tx, user.tenant_id).await?;
+    let obj = ObjectRef::new(authz::DOCUMENT, id);
+    if !engine.check(user.tenant_id, user.user_id, authz::VIEW, &obj) {
+        return Err(AppError::NotFound);
+    }
+    tx.commit().await?;
+
+    let rx = st.channels.subscribe((user.tenant_id, id));
+    let stream = BroadcastStream::new(rx).map(|item| {
+        Ok(match item {
+            Ok(patch) => Event::default()
+                .event("version")
+                .data(patch.version.to_string()),
+            // The watcher lagged past the buffer: tell it to re-read from scratch.
+            Err(_lagged) => Event::default().event("resync").data(""),
+        })
+    });
+
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
 }

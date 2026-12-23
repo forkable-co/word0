@@ -29,6 +29,7 @@ wordcraft-formats.workspace = true
 word0-fonts.workspace = true
 axum.workspace = true
 tokio.workspace = true
+tokio-stream.workspace = true
 # Specified in full (not via workspace) so the `migrate` feature is on for the
 # embedded migrations; features union with other crates' sqlx to one 0.9 build.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }

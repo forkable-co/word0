@@ -77,6 +77,26 @@ pub type Handle = zero_live::Handle<LiveDoc>;
 /// `sweep` (which would drop unsaved edits).
 pub type LiveStore = zero_live::LiveStore<LiveDoc>;
 
+/// Per-`(tenant, document)` live patch channels: on a write the new version is
+/// published here and every watcher of that document (the `…/session/events` SSE
+/// stream) re-opens to refresh its text and page images. Specialised from the
+/// shared [`zero_live`] broadcast; the subscription key is `(tenant_id,
+/// document_id)`, so a patch never crosses a tenant boundary.
+pub type LiveChannels = zero_live::LiveChannels<Patch>;
+
+/// A patch broadcast to every client watching a document: the authoritative
+/// `version` the document reached after a write. The first cut carries only the
+/// version — a watcher re-reads off the warm session (text, counts, and page
+/// images, which are keyed by content fingerprint) rather than receiving the
+/// changed region inline; a later slice can attach the changed region once the
+/// engine surfaces it.
+#[derive(Clone, Copy, Debug)]
+pub struct Patch {
+    /// The document version the write reached. This is the in-memory version the
+    /// client sees at once; write-behind persists it to Postgres shortly after.
+    pub version: i64,
+}
+
 /// `dirty` for a live handle: whether the in-memory document is ahead of what
 /// Postgres holds (so a read of the stored bytes must flush first).
 pub trait LiveHandleExt {

@@ -385,6 +385,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{id}/session/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /v1/documents/{id}/session/events` — the document's live patch stream.
+         * @description A `view`-gated Server-Sent Events channel: each `version` event carries the
+         *     document version some writer reached, so a watcher re-opens the session to
+         *     refresh its text/counts and re-fetch the page images. One-way (server→client);
+         *     edits keep flowing through `…/session/run`. A `resync` event means this watcher
+         *     fell behind the channel buffer and should re-read from scratch — the same action
+         *     it takes for any patch, so the client treats the two alike. The stream is
+         *     tenant-scoped by the subscription key, so it never carries another tenant's
+         *     document.
+         */
+        get: operations["events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}/session/open": {
         parameters: {
             query?: never;
@@ -1373,6 +1400,36 @@ export interface operations {
         responses: {
             /** @description Session closed (or was not open) */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Document id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream of version patches (text/event-stream) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Document not found or not viewable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

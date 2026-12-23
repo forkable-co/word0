@@ -44,6 +44,8 @@ word0-fonts = { path = "crates/word0-fonts" }
 # --- Third-party (versions aligned with 0-libs) ---------------------------------
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+# BroadcastStream bridges the per-document live patch broadcast into an SSE response.
+tokio-stream = { version = "0.1", features = ["sync"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
