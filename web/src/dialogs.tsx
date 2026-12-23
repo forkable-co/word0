@@ -14,6 +14,7 @@ import type {
   DocumentSummary,
   FormatState,
   ParagraphState,
+  SessionState,
   StyleInfo,
   TabStop,
   WordCount,
@@ -21,8 +22,10 @@ import type {
 import { addRecentFont, getRecentFonts } from "./recentFonts";
 
 /** Run a list of commands one after another (each awaits the last, so each uses
- *  the version the previous one produced). */
-export type RunSeq = (cmds: { command: string; params: unknown }[]) => Promise<void>;
+ *  the version the previous one produced). Resolves to the final command's session
+ *  state, or null if nothing ran or the sequence failed; callers that only need the
+ *  side effects can ignore it. */
+export type RunSeq = (cmds: { command: string; params: unknown }[]) => Promise<SessionState | null>;
 
 function Modal({
   title,
