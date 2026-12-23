@@ -63,19 +63,35 @@ pub async fn create(
     // The document's format: an explicit `x-format`, else the `x-filename`
     // extension, else docx (the historical default). Unknown extensions fall back
     // to docx so an unlabelled upload behaves exactly as before.
-    let format = header_str(&headers, "x-format")
+    let explicit = header_str(&headers, "x-format")
         .map(|f| crate::doc_format::normalize(&f))
-        .filter(|f| crate::doc_format::is_supported(f))
-        .or_else(|| {
-            header_str(&headers, "x-filename").and_then(|n| crate::doc_format::detect_from_filename(&n))
-        })
+        .filter(|f| crate::doc_format::is_supported(f));
+    // A bare `.xml` upload is a Word XML file (Flat OPC or Word 2003) whose flavour
+    // the name can't reveal; the bytes are sniffed to pick it. An explicit
+    // `x-format` always wins over this.
+    let is_bare_xml = explicit.is_none()
+        && header_str(&headers, "x-filename")
+            .and_then(|n| n.rsplit_once('.').map(|(_, e)| crate::doc_format::normalize(e)))
+            .as_deref()
+            == Some("xml");
+    let mut format = explicit
+        .or_else(|| header_str(&headers, "x-filename").and_then(|n| crate::doc_format::detect_from_filename(&n)))
         .unwrap_or_else(|| crate::doc_format::DEFAULT_FORMAT.to_string());
 
-    // Three create paths: from a named template (`x-template`, the File ▸ New
-    // gallery — WordCraft's `file.new {template}`), from uploaded bytes, or a
-    // blank document from an empty body.
+    // Four create paths: from a named template (`x-template`, the File ▸ New
+    // gallery — WordCraft's `file.new {template}`), a Word XML (`.xml`) upload
+    // whose flavour is sniffed, uploaded bytes of a known format, or a blank
+    // document from an empty body.
     let (doc, body) = match header_str(&headers, "x-template") {
         Some(template) => document_from_template(&template, &format)?,
+        None if is_bare_xml && !body.is_empty() => {
+            // Store it verbatim at its real flavour, so later edits round-trip to
+            // the same `.xml` format rather than silently changing it.
+            format = crate::doc_format::sniff_word_xml(&body)
+                .ok_or(AppError::BadRequest("unrecognised .xml upload (not a Word XML file)"))?
+                .to_string();
+            read_or_blank(&format, body)?
+        }
         None => read_or_blank(&format, body)?,
     };
     let text = doc.plain_text(StoryRef::Body);
@@ -438,7 +454,7 @@ pub struct DownloadQuery {
     get, path = "/v1/documents/{id}/download", tag = "documents",
     params(
         ("id" = Uuid, Path, description = "Document id"),
-        ("format" = Option<String>, Query, description = "Target format (md, txt, rtf, odt, tex, docx); default is the stored format"),
+        ("format" = Option<String>, Query, description = "Target format (docx, md, txt, rtf, odt, tex, html, flatopc, word2003); flatopc and word2003 are served as .xml; default is the stored format"),
     ),
     responses(
         (status = 200, description = "The document's bytes in the chosen format", body = Vec<u8>),
@@ -493,7 +509,7 @@ pub async fn get_download(
             .map_err(|_| AppError::BadRequest("could not convert to the requested format"))?
     };
 
-    let filename = format!("{}.{}", safe_stem(&title), target);
+    let filename = format!("{}.{}", safe_stem(&title), crate::doc_format::file_extension(&target));
     Ok((
         [
             (CONTENT_TYPE, crate::doc_format::content_type(&target).to_string()),

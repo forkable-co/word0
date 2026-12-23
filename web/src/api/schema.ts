@@ -1104,7 +1104,7 @@ export interface operations {
     get_download: {
         parameters: {
             query?: {
-                /** @description Target format (md, txt, rtf, odt, tex, docx); default is the stored format */
+                /** @description Target format (docx, md, txt, rtf, odt, tex, html, flatopc, word2003); flatopc and word2003 are served as .xml; default is the stored format */
                 format?: string;
             };
             header?: never;
