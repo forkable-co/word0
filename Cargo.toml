@@ -66,6 +66,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 utoipa = { version = "5", features = ["uuid"] }
 # Static file serving for the built SPA under /app (MIT).
 tower-http = { version = "0.6", features = ["fs"] }
+# Validate id0-issued identity tokens (RS256) against id0's JWKS — the flagged,
+# additive id0 client path (0-contrib docs/platform-identity-and-shell.md).
+jsonwebtoken = "9"
 
 # The engine's PDF stack (wordcraft-pdf → craft-pdf) is written against
 # storytold's fork of krilla, not the crates.io release (which has since broken

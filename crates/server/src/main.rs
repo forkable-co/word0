@@ -16,6 +16,7 @@ mod commands;
 mod config;
 mod doc_format;
 mod error;
+mod id0;
 mod live;
 mod openapi;
 mod render_cache;
@@ -88,8 +89,26 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    // Optional id0 client path (0-contrib docs/platform-identity-and-shell.md): when
+    // id0's JWKS is configured, word0 also accepts id0 bearer tokens. Default: off,
+    // password login only.
+    let id0 = match cfg.id0.as_ref() {
+        Some(c) => {
+            tracing::info!(
+                "id0 client enabled: accepting id0 bearer tokens (issuer {}, audience {})",
+                c.issuer,
+                c.audience
+            );
+            Some(std::sync::Arc::new(id0::Verifier::from_config(c)?))
+        }
+        None => {
+            tracing::info!("id0 client disabled (ID0_JWKS_JSON unset): password login only");
+            None
+        }
+    };
+
     let sessions = routes::session_layer(cfg.secure_cookies);
-    let app = routes::router(pool, live, store, sessions, &cfg.web_dist);
+    let app = routes::router(pool, live, store, sessions, &cfg.web_dist, id0);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
         .await

@@ -1,0 +1,228 @@
+//! Accepting id0 identity tokens — the flagged, additive client path.
+//!
+//! When configured with id0's JWKS (`config.id0`, from `ID0_JWKS_JSON`), word0 ALSO
+//! accepts an id0-issued RS256 JWT on the `Authorization: Bearer` header. A
+//! middleware validates it against the JWKS, projects the `(user, org)` into word0's
+//! own tables, and establishes the session — so `require_user` and everything
+//! downstream (RLS, `zero-authz`) are unchanged. Password login (`src/auth.rs`) is
+//! untouched and stays the default; this path exists only when id0 is configured.
+//!
+//! Projection: word0 reuses id0's `sub`/`org` uuids directly as its own
+//! `users.id`/`tenants.id`, so ids are consistent suite-wide and no mapping table is
+//! needed. (An app whose ids weren't uuids would add a dedicated `app_user`
+//! projection table instead — see 0-contrib `docs/platform-identity-and-shell.md` §6.)
+
+use std::collections::HashMap;
+
+use axum::body::Body;
+use axum::extract::{Query, State};
+use axum::http::Request;
+use axum::http::StatusCode;
+use axum::http::header::AUTHORIZATION;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Redirect, Response};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+use serde::Deserialize;
+use tower_sessions::Session;
+use uuid::Uuid;
+use zero_auth::CurrentUser;
+
+use crate::config::Id0Config;
+use crate::error::AppError;
+use crate::routes::AppState;
+
+/// The product key word0 requires in a token's entitlements before serving it.
+const PRODUCT: &str = "word0";
+
+/// The subset of id0's claims word0 reads.
+#[derive(Deserialize)]
+struct Id0Claims {
+    sub: String,
+    org: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    entitlements: Vec<String>,
+}
+
+/// Validates id0 tokens against id0's published JWKS. Built once at startup.
+pub struct Verifier {
+    keys: HashMap<String, DecodingKey>,
+    validation: Validation,
+}
+
+impl Verifier {
+    /// Build from id0's JWKS JSON and the expected issuer/audience.
+    pub fn from_config(cfg: &Id0Config) -> anyhow::Result<Self> {
+        let doc: serde_json::Value = serde_json::from_str(&cfg.jwks_json)
+            .map_err(|e| anyhow::anyhow!("ID0_JWKS_JSON is not valid JSON: {e}"))?;
+        let mut keys = HashMap::new();
+        for k in doc["keys"].as_array().into_iter().flatten() {
+            let (Some(kid), Some(n), Some(e)) =
+                (k["kid"].as_str(), k["n"].as_str(), k["e"].as_str())
+            else {
+                continue;
+            };
+            let key = DecodingKey::from_rsa_components(n, e)
+                .map_err(|e| anyhow::anyhow!("bad RSA key in ID0_JWKS_JSON: {e}"))?;
+            keys.insert(kid.to_string(), key);
+        }
+        anyhow::ensure!(!keys.is_empty(), "ID0_JWKS_JSON contained no usable RSA keys");
+
+        let mut validation = Validation::new(Algorithm::RS256);
+        validation.set_issuer(std::slice::from_ref(&cfg.issuer));
+        validation.set_audience(std::slice::from_ref(&cfg.audience));
+        Ok(Self { keys, validation })
+    }
+
+    /// Validate a token (signature, `kid`, `iss`, `aud`, `exp`) and return its claims.
+    fn verify(&self, token: &str) -> Result<Id0Claims, AppError> {
+        let header = jsonwebtoken::decode_header(token).map_err(|_| AppError::Unauthorized)?;
+        let kid = header.kid.ok_or(AppError::Unauthorized)?;
+        let key = self.keys.get(&kid).ok_or(AppError::Unauthorized)?;
+        let data = jsonwebtoken::decode::<Id0Claims>(token, key, &self.validation)
+            .map_err(|_| AppError::Unauthorized)?;
+        Ok(data.claims)
+    }
+}
+
+/// Middleware: when id0 is enabled and the request carries a valid id0 bearer token
+/// (and isn't already session-authenticated), project the identity and set the
+/// session so `require_user` picks it up. An absent or invalid token passes through
+/// untouched — password-session auth still applies, so this never breaks a request.
+pub async fn bearer_auth(
+    State(state): State<AppState>,
+    session: Session,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    if let Some(verifier) = &state.id0 {
+        let already = session.get::<Uuid>("uid").await.ok().flatten().is_some();
+        if !already && let Some(token) = bearer(&req) {
+            match verifier.verify(token) {
+                Ok(claims) => {
+                    if let Err(e) = establish(&state, &session, &claims).await {
+                        tracing::debug!("id0 token validated but not established: {e:?}");
+                    }
+                }
+                Err(_) => tracing::debug!("id0 bearer token rejected"),
+            }
+        }
+    }
+    next.run(req).await
+}
+
+fn bearer(req: &Request<Body>) -> Option<&str> {
+    req.headers()
+        .get(AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
+
+/// Project an id0 identity into word0's tables and set the session. Idempotent: a
+/// returning user just refreshes their profile. `CurrentUser` and RLS are unchanged
+/// — word0's `tenant_id` is the id0 `org`, its `user_id` the id0 `sub`.
+async fn establish(
+    state: &AppState,
+    session: &Session,
+    claims: &Id0Claims,
+) -> Result<(), AppError> {
+    if !claims.entitlements.iter().any(|e| e == PRODUCT) {
+        return Err(AppError::Forbidden); // the org isn't entitled to word0
+    }
+    let user_id: Uuid = claims.sub.parse().map_err(|_| AppError::Unauthorized)?;
+    let org_id: Uuid = claims.org.parse().map_err(|_| AppError::Unauthorized)?;
+
+    // Org (tenant) + user are the global directory (no RLS); membership is tenant data.
+    sqlx::query("insert into tenants (id, slug, name) values ($1, $2, $2) on conflict (id) do nothing")
+        .bind(org_id)
+        .bind(org_id.to_string())
+        .execute(&state.pool)
+        .await?;
+    sqlx::query(
+        "insert into users (id, email, display_name) values ($1, $2, $3) \
+         on conflict (id) do update set email = excluded.email, display_name = excluded.display_name",
+    )
+    .bind(user_id)
+    .bind(&claims.email)
+    .bind(&claims.name)
+    .execute(&state.pool)
+    .await?;
+    let mut tx = zero_tenant::begin_tenant(&state.pool, org_id).await?;
+    sqlx::query(
+        "insert into memberships (tenant_id, user_id, role) values ($1, $2, 'member') \
+         on conflict (tenant_id, user_id) do nothing",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    crate::auth::set_session(session, CurrentUser { user_id, tenant_id: org_id }).await
+}
+
+/// `GET /enter?token=…` — a browser entry point for the Phase-0 portal/iframe flow:
+/// validate an id0 token, establish the session, and redirect into the app. A
+/// production gateway injects the token as a header instead of a URL parameter (a
+/// token in a query is visible in logs), and full OIDC replaces this with the
+/// authorization-code redirect — so this endpoint only does anything when id0 is
+/// configured, and is the one browser-facing concession of the flagged client.
+#[derive(Deserialize)]
+pub struct EnterQuery {
+    token: String,
+}
+
+pub async fn enter(
+    State(state): State<AppState>,
+    session: Session,
+    Query(q): Query<EnterQuery>,
+) -> Response {
+    if let Some(verifier) = &state.id0
+        && let Ok(claims) = verifier.verify(&q.token)
+        && establish(&state, &session, &claims).await.is_ok()
+    {
+        return Redirect::to("/app/").into_response();
+    }
+    (StatusCode::UNAUTHORIZED, "id0 token rejected").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A JWKS with one RSA key builds a verifier; an empty/garbage JWKS is rejected,
+    // and a non-token string never validates. (The positive validate+project path is
+    // covered end-to-end by the live id0↔word0 integration test — see the PR.)
+    const SAMPLE_JWKS: &str = r#"{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"id0-1","n":"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw","e":"AQAB"}]}"#;
+
+    fn cfg(jwks: &str) -> Id0Config {
+        Id0Config {
+            jwks_json: jwks.to_string(),
+            issuer: "id0".into(),
+            audience: "0-suite".into(),
+        }
+    }
+
+    #[test]
+    fn builds_a_verifier_from_a_jwks() {
+        let v = Verifier::from_config(&cfg(SAMPLE_JWKS)).expect("verifier");
+        assert!(v.keys.contains_key("id0-1"));
+    }
+
+    #[test]
+    fn rejects_an_empty_or_garbage_jwks() {
+        assert!(Verifier::from_config(&cfg(r#"{"keys":[]}"#)).is_err());
+        assert!(Verifier::from_config(&cfg("not json")).is_err());
+    }
+
+    #[test]
+    fn a_non_token_never_validates() {
+        let v = Verifier::from_config(&cfg(SAMPLE_JWKS)).unwrap();
+        assert!(v.verify("not.a.jwt").is_err());
+        assert!(v.verify("").is_err());
+    }
+}
