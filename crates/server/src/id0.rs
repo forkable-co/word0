@@ -71,10 +71,31 @@ pub struct Verifier {
 }
 
 impl Verifier {
-    /// Build from id0's JWKS JSON and the expected issuer/audience.
-    pub fn from_config(cfg: &Id0Config) -> anyhow::Result<Self> {
-        let doc: serde_json::Value = serde_json::from_str(&cfg.jwks_json)
-            .map_err(|e| anyhow::anyhow!("ID0_JWKS_JSON is not valid JSON: {e}"))?;
+    /// Build from config: use the inline JWKS JSON if given, else fetch it from the
+    /// configured JWKS URL once at startup. (Key rotation currently surfaces as a 401
+    /// the operator restarts on — the same posture as id0 itself.)
+    pub async fn from_config(cfg: &Id0Config) -> anyhow::Result<Self> {
+        let jwks_json = match (&cfg.jwks_json, &cfg.jwks_url) {
+            (Some(json), _) => json.clone(),
+            (None, Some(url)) => reqwest::Client::new()
+                .get(url)
+                .send()
+                .await
+                .map_err(|e| anyhow::anyhow!("fetching ID0_JWKS_URL {url}: {e}"))?
+                .error_for_status()
+                .map_err(|e| anyhow::anyhow!("fetching ID0_JWKS_URL {url}: {e}"))?
+                .text()
+                .await
+                .map_err(|e| anyhow::anyhow!("reading ID0_JWKS_URL {url}: {e}"))?,
+            (None, None) => anyhow::bail!("id0 config has neither ID0_JWKS_JSON nor ID0_JWKS_URL"),
+        };
+        Self::from_jwks_json(&jwks_json, &cfg.issuer, &cfg.audience)
+    }
+
+    /// Build from a JWKS JSON document and the expected issuer/audience.
+    pub fn from_jwks_json(jwks_json: &str, issuer: &str, audience: &str) -> anyhow::Result<Self> {
+        let doc: serde_json::Value = serde_json::from_str(jwks_json)
+            .map_err(|e| anyhow::anyhow!("JWKS is not valid JSON: {e}"))?;
         let mut keys = HashMap::new();
         for k in doc["keys"].as_array().into_iter().flatten() {
             let (Some(kid), Some(n), Some(e)) =
@@ -83,14 +104,14 @@ impl Verifier {
                 continue;
             };
             let key = DecodingKey::from_rsa_components(n, e)
-                .map_err(|e| anyhow::anyhow!("bad RSA key in ID0_JWKS_JSON: {e}"))?;
+                .map_err(|e| anyhow::anyhow!("bad RSA key in JWKS: {e}"))?;
             keys.insert(kid.to_string(), key);
         }
-        anyhow::ensure!(!keys.is_empty(), "ID0_JWKS_JSON contained no usable RSA keys");
+        anyhow::ensure!(!keys.is_empty(), "JWKS contained no usable RSA keys");
 
         let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(std::slice::from_ref(&cfg.issuer));
-        validation.set_audience(std::slice::from_ref(&cfg.audience));
+        validation.set_issuer(std::slice::from_ref(&issuer.to_string()));
+        validation.set_audience(std::slice::from_ref(&audience.to_string()));
         Ok(Self { keys, validation })
     }
 
@@ -258,29 +279,25 @@ mod tests {
     // covered end-to-end by the live id0↔word0 integration test — see the PR.)
     const SAMPLE_JWKS: &str = r#"{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"id0-1","n":"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw","e":"AQAB"}]}"#;
 
-    fn cfg(jwks: &str) -> Id0Config {
-        Id0Config {
-            jwks_json: jwks.to_string(),
-            issuer: "id0".into(),
-            audience: "0-suite".into(),
-        }
+    fn mkv(jwks: &str) -> anyhow::Result<Verifier> {
+        Verifier::from_jwks_json(jwks, "id0", "0-suite")
     }
 
     #[test]
     fn builds_a_verifier_from_a_jwks() {
-        let v = Verifier::from_config(&cfg(SAMPLE_JWKS)).expect("verifier");
+        let v = mkv(SAMPLE_JWKS).expect("verifier");
         assert!(v.keys.contains_key("id0-1"));
     }
 
     #[test]
     fn rejects_an_empty_or_garbage_jwks() {
-        assert!(Verifier::from_config(&cfg(r#"{"keys":[]}"#)).is_err());
-        assert!(Verifier::from_config(&cfg("not json")).is_err());
+        assert!(mkv(r#"{"keys":[]}"#).is_err());
+        assert!(mkv("not json").is_err());
     }
 
     #[test]
     fn a_non_token_never_validates() {
-        let v = Verifier::from_config(&cfg(SAMPLE_JWKS)).unwrap();
+        let v = mkv(SAMPLE_JWKS).unwrap();
         assert!(v.verify("not.a.jwt").is_err());
         assert!(v.verify("").is_err());
     }

@@ -20,12 +20,15 @@ pub struct Config {
     pub id0: Option<Id0Config>,
 }
 
-/// Settings for accepting id0 identity tokens. Enabled by providing id0's JWKS
-/// (the public keys that validate its tokens). Phase 0: the JWKS is configured
-/// statically; a later slice can fetch and rotate it from id0's JWKS URL.
+/// Settings for accepting identity-provider (Keycloak) tokens. Enabled by providing
+/// the provider's JWKS — either a URL to fetch at startup (`ID0_JWKS_URL`, e.g.
+/// `{keycloak}/realms/forkable/protocol/openid-connect/certs`) or the JSON inline
+/// (`ID0_JWKS_JSON`). The URL is preferred: no paste, and it tracks key material.
 pub struct Id0Config {
-    /// id0's JWKS document (JSON) — the public keys word0 validates tokens with.
-    pub jwks_json: String,
+    /// The JWKS as JSON, if configured inline.
+    pub jwks_json: Option<String>,
+    /// The JWKS URL to fetch at startup, if configured.
+    pub jwks_url: Option<String>,
     /// The `iss` claim word0 requires.
     pub issuer: String,
     /// The `aud` claim word0 requires.
@@ -46,11 +49,16 @@ impl Config {
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
             web_dist: std::env::var("WEB_DIST").unwrap_or_else(|_| "web/dist".to_string()),
-            id0: std::env::var("ID0_JWKS_JSON").ok().map(|jwks_json| Id0Config {
-                jwks_json,
-                issuer: std::env::var("ID0_ISSUER").unwrap_or_else(|_| "id0".to_string()),
-                audience: std::env::var("ID0_AUDIENCE").unwrap_or_else(|_| "0-suite".to_string()),
-            }),
+            id0: {
+                let jwks_json = std::env::var("ID0_JWKS_JSON").ok().filter(|s| !s.is_empty());
+                let jwks_url = std::env::var("ID0_JWKS_URL").ok().filter(|s| !s.is_empty());
+                (jwks_json.is_some() || jwks_url.is_some()).then(|| Id0Config {
+                    jwks_json,
+                    jwks_url,
+                    issuer: std::env::var("ID0_ISSUER").unwrap_or_else(|_| "id0".to_string()),
+                    audience: std::env::var("ID0_AUDIENCE").unwrap_or_else(|_| "0-suite".to_string()),
+                })
+            },
         })
     }
 }

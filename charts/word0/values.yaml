@@ -62,6 +62,10 @@ externalDatabase:
 # word0 accepts id0 tokens (shared sign-in). Leave empty for a standalone word0
 # with its own password login. The umbrella chart wires this for you.
 id0:
+  # Prefer jwksUrl — fetched at startup, no paste. e.g.
+  #   https://id.example.org/realms/forkable/protocol/openid-connect/certs
+  jwksUrl: ""
+  # Or paste the JWKS JSON inline (used only when jwksUrl is empty).
   jwks: ""
   issuer: id0
   audience: 0-suite

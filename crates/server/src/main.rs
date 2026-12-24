@@ -99,10 +99,12 @@ async fn main() -> anyhow::Result<()> {
                 c.issuer,
                 c.audience
             );
-            Some(std::sync::Arc::new(id0::Verifier::from_config(c)?))
+            Some(std::sync::Arc::new(id0::Verifier::from_config(c).await?))
         }
         None => {
-            tracing::info!("id0 client disabled (ID0_JWKS_JSON unset): password login only");
+            tracing::info!(
+                "id0 client disabled (neither ID0_JWKS_URL nor ID0_JWKS_JSON set): password login only"
+            );
             None
         }
     };
