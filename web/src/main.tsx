@@ -14,8 +14,13 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "@fontsource/archivo/700.css";
 import "@fontsource/archivo/800.css";
 import "@fontsource/archivo/900.css";
-import "./tokens.css";
+// Design-token contract + component styles from the shared kit (published to
+// npmjs, no longer vendored). Order matters: tokens define the variables, the
+// per-app brand layer overrides the BRAND group, then the kit's component CSS
+// and the app CSS consume them.
+import "@forkable-co/tokens/tokens.css";
 import "./brand.css";
+import "@forkable-co/ui/ui.css";
 import "./app.css";
 
 // Restore the saved theme before first paint (tokens.css reads [data-theme]).
