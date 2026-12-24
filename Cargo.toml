@@ -48,6 +48,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 # BroadcastStream bridges the per-document live patch broadcast into an SSE response.
 tokio-stream = { version = "0.1", features = ["sync"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
+# Startup fetch of the identity provider's JWKS (ID0_JWKS_URL); rustls, no OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

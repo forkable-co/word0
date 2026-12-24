@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 zero-tenant.workspace = true
 zero-http.workspace = true
+reqwest.workspace = true
 zero-auth = { workspace = true, features = ["pg"] }
 zero-authz.workspace = true
 zero-command.workspace = true
