@@ -5,7 +5,7 @@
 // same version). Styled with the forkable tokens.
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { Button, Dialog } from "@forkable-co/ui";
 import { api } from "./api";
 import type {
   CompareMode,
@@ -27,55 +27,49 @@ import { addRecentFont, getRecentFonts } from "./recentFonts";
  *  side effects can ignore it. */
 export type RunSeq = (cmds: { command: string; params: unknown }[]) => Promise<SessionState | null>;
 
+// Shared shell for every Word-style dialog, now delegating to the suite kit's
+// Dialog + Button (@forkable-co/ui) instead of hand-rolled modal markup. The kit
+// handles the portal, backdrop, focus trap, Escape/outside-click dismissal and
+// the close affordance; we keep the Cancel/OK footer contract the dialogs rely
+// on (OK fires onOk only — each dialog applies then closes itself).
 function Modal({
   title,
   onClose,
   onOk,
   okLabel = "OK",
+  size,
   children,
 }: {
   title: string;
   onClose: () => void;
   onOk?: () => void;
   okLabel?: string;
+  size?: "sm" | "md" | "lg";
   children: React.ReactNode;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return createPortal(
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="modal-head">
-          <h2>{title}</h2>
-          <button className="modal-x" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
-        <div className="modal-body">{children}</div>
-        <div className="modal-foot">
-          <button className="btn" onClick={onClose}>
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={title}
+      size={size}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
-          </button>
+          </Button>
           {onOk && (
-            <button className="btn primary" onClick={onOk}>
+            <Button variant="primary" onClick={onOk}>
               {okLabel}
-            </button>
+            </Button>
           )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      }
+    >
+      {children}
+    </Dialog>
   );
 }
 
