@@ -1,10 +1,10 @@
 /* word0 brand layer — reflects the care0 product family (evo/platform): the
  * signature azure accent with its trailing-dot wordmark, cool blue-grey chrome,
  * and the Archivo / IBM Plex Sans / IBM Plex Mono type system. It overrides only
- * the BRAND group of the vendored @0/tokens contract (tokens.css), as that file
- * intends, so the substrate stays in sync with upstream. Imported after
- * tokens.css and before app.css. Dark is declared twice (OS-preference and
- * explicit data-theme), mirroring tokens.css — keep the two blocks identical.
+ * the BRAND group of the @forkable-co/tokens contract, as that package intends,
+ * so the substrate stays in sync with upstream. Imported after
+ * @forkable-co/tokens and before @forkable-co/ui + app.css. Dark is declared
+ * twice (OS-preference and explicit data-theme) — keep the two blocks identical.
  */
 
 :root {
