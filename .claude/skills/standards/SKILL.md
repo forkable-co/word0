@@ -3,7 +3,7 @@ name: standards
 description: forkable-co 0-suite engineering standards (generated from 0-contrib). Load before writing code, opening a PR, or touching auth, security, the database/migrations, tests, naming/routes, dependency pins/releases, i18n or accessibility.
 ---
 
-<!-- 0-contrib:start source=546ff66bfc9046062d0dde55b90a6b67983a0514 -->
+<!-- 0-contrib:start source=220d377ba113464a2b8e13d04454fcf698b7570f -->
 # 0-suite standards (full detail)
 
 Generated from `standards/` in https://github.com/forkable-co/0-contrib — **do not edit this copy**; change a rule via a PR there, then
