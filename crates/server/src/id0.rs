@@ -34,17 +34,34 @@ use crate::routes::AppState;
 /// The product key word0 requires in a token's entitlements before serving it.
 const PRODUCT: &str = "word0";
 
-/// The subset of id0's claims word0 reads.
+/// The subset of the Keycloak token word0 reads. The caller's org (word0's tenant)
+/// and its entitlements come from Keycloak Organization membership — the
+/// `organization` claim: `{ "<alias>": { "id": <uuid>, "entitlements": [...] } }`.
 #[derive(Deserialize)]
 struct Id0Claims {
     sub: String,
-    org: String,
     #[serde(default)]
     email: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
+    organization: HashMap<String, OrgClaim>,
+}
+
+/// One Keycloak Organization in the token's `organization` claim.
+#[derive(Deserialize)]
+struct OrgClaim {
+    id: String,
+    #[serde(default)]
     entitlements: Vec<String>,
+}
+
+impl Id0Claims {
+    /// The caller's org — word0's tenant. The suite model is one org per user; if a
+    /// token ever carries several, the first is used.
+    fn org(&self) -> Option<&OrgClaim> {
+        self.organization.values().next()
+    }
 }
 
 /// Validates id0 tokens against id0's published JWKS. Built once at startup.
@@ -130,11 +147,14 @@ async fn establish(
     session: &Session,
     claims: &Id0Claims,
 ) -> Result<(), AppError> {
-    if !claims.entitlements.iter().any(|e| e == PRODUCT) {
+    let Some(org) = claims.org() else {
+        return Err(AppError::Forbidden); // no org membership → no tenant for the suite
+    };
+    if !org.entitlements.iter().any(|e| e == PRODUCT) {
         return Err(AppError::Forbidden); // the org isn't entitled to word0
     }
     let user_id: Uuid = claims.sub.parse().map_err(|_| AppError::Unauthorized)?;
-    let org_id: Uuid = claims.org.parse().map_err(|_| AppError::Unauthorized)?;
+    let org_id: Uuid = org.id.parse().map_err(|_| AppError::Unauthorized)?;
 
     // Org (tenant) + user are the global directory (no RLS); membership is tenant data.
     sqlx::query("insert into tenants (id, slug, name) values ($1, $2, $2) on conflict (id) do nothing")
@@ -165,7 +185,7 @@ async fn establish(
     // Stash the suite context the token carried (profile + the org's entitled
     // products) so `/v1/suite` can serve it to an in-app shell without re-reading
     // id0. Best-effort: failures here don't block the sign-in.
-    let _ = session.insert(S_ENT, &claims.entitlements).await;
+    let _ = session.insert(S_ENT, &org.entitlements).await;
     let _ = session.insert(S_EMAIL, &claims.email).await;
     let _ = session.insert(S_NAME, &claims.name).await;
 
