@@ -1206,16 +1206,6 @@ button.link:hover {
   padding: 0.7rem 0.8rem;
   border-bottom: 1px solid var(--line);
 }
-.comments-new textarea {
-  resize: vertical;
-  padding: 0.4rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.85rem;
-}
 .comments-new .ui-btn {
   align-self: flex-end;
 }
@@ -2284,18 +2274,6 @@ button.link:hover {
 .alt-text-label {
   font-size: 0.72rem;
   color: var(--muted);
-}
-.alt-text-input {
-  width: 100%;
-  resize: vertical;
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.3rem 0.4rem;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--bg, #fff);
-  color: var(--ink);
-  box-sizing: border-box;
 }
 .alt-text-actions {
   display: flex;
