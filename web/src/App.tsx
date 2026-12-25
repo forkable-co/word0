@@ -127,21 +127,21 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
           <>
             <label>
               Your name
-              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
+              <TextField value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
             </label>
             <label>
               Organization
-              <input value={orgName} onChange={(e) => setOrgName(e.target.value)} required />
+              <TextField value={orgName} onChange={(e) => setOrgName(e.target.value)} required />
             </label>
           </>
         )}
         <label>
           Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <TextField type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
         <label>
           Password
-          <input
+          <TextField
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -150,9 +150,9 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
           />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="primary" disabled={busy}>
-          {busy ? "…" : mode === "signup" ? "Create account" : "Log in"}
-        </button>
+        <Button variant="primary" type="submit" loading={busy}>
+          {mode === "signup" ? "Create account" : "Log in"}
+        </Button>
       </form>
     </div>
   );
