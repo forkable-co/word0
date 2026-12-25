@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button, Checkbox, Select, Textarea, TextField } from "@forkable-co/ui";
+import { Button, Checkbox, Select, Slider, Textarea, TextField } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -1169,15 +1169,14 @@ function Editor({
               >
                 −
               </button>
-              <input
+              <Slider
                 className="zoom-slider"
-                type="range"
                 min={50}
                 max={200}
                 step={10}
                 value={Math.round(zoom * 100)}
-                aria-label="Zoom"
-                onChange={(e) => setZoom(Math.round(Number(e.target.value)) / 100)}
+                ariaLabel="Zoom"
+                onValueChange={(v) => setZoom(Math.round(v) / 100)}
               />
               <button
                 className="zoom-btn"
