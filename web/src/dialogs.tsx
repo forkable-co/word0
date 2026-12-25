@@ -5,7 +5,7 @@
 // same version). Styled with the forkable tokens.
 
 import { useEffect, useState } from "react";
-import { Button, Dialog, Select, TextField } from "@forkable-co/ui";
+import { Button, Checkbox, ColorField, Dialog, FileField, RadioGroup, Select, TextField } from "@forkable-co/ui";
 import { api } from "./api";
 import type {
   CompareMode,
@@ -151,10 +151,7 @@ export function FontDialog({
   const substituted = shownAs !== null && shownAs !== font && font !== "";
 
   const check = (label: string, on: boolean, set: (v: boolean) => void) => (
-    <label className="dlg-check">
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
-      {label}
-    </label>
+    <Checkbox label={label} checked={on} onCheckedChange={set} />
   );
 
   return (
@@ -162,27 +159,18 @@ export function FontDialog({
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Font</span>
-          {/* Kept native: the kit Select has no <optgroup>, and this list groups
-              Recent vs All fonts. Revisit if the kit gains grouped options. */}
-          <select value={families.includes(font) ? font : ""} onChange={(e) => setFont(e.target.value)}>
-            <option value="">{font || "(mixed)"}</option>
-            {recents.length > 0 && (
-              <optgroup label="Recent">
-                {recents.map((n) => (
-                  <option key={`r-${n}`} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label="All fonts">
-              {rest.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </optgroup>
-          </select>
+          <Select
+            ariaLabel="Font"
+            value={families.includes(font) ? font : ""}
+            onChange={setFont}
+            placeholder={font || "(mixed)"}
+            options={[
+              ...(recents.length > 0
+                ? [{ label: "Recent", options: recents.map((n) => ({ value: n, label: n })) }]
+                : []),
+              { label: "All fonts", options: rest.map((n) => ({ value: n, label: n })) },
+            ]}
+          />
           {substituted && (
             <span className="dlg-hint">Not installed — shown as {shownAs}</span>
           )}
@@ -201,8 +189,7 @@ export function FontDialog({
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Color</span>
-          <input
-            type="color"
+          <ColorField
             value={color === "auto" ? "#000000" : `#${color}`}
             onChange={(e) => setColor(e.target.value.slice(1).toUpperCase())}
           />
@@ -319,10 +306,7 @@ export function ParagraphDialog({
   );
 
   const check = (label: string, on: boolean, set: (v: boolean) => void) => (
-    <label className="dlg-check">
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
-      {label}
-    </label>
+    <Checkbox label={label} checked={on} onCheckedChange={set} />
   );
 
   return (
@@ -469,14 +453,7 @@ export function NewStyleDialog({
           ]}
         />
       </label>
-      <label className="dlg-check">
-        <input
-          type="checkbox"
-          checked={fromSelection}
-          onChange={(e) => setFromSelection(e.target.checked)}
-        />
-        Use the current selection's formatting
-      </label>
+      <Checkbox label="Use the current selection's formatting" checked={fromSelection} onCheckedChange={setFromSelection} />
     </Modal>
   );
 }
@@ -657,8 +634,7 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Colour</span>
-          <input
-            type="color"
+          <ColorField
             value={`#${borderColor}`}
             disabled={!kind || kind === "none"}
             onChange={(e) => setBorderColor(e.target.value.slice(1).toUpperCase())}
@@ -667,14 +643,10 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
       </fieldset>
       <fieldset className="dlg-effects">
         <legend>Shading</legend>
-        <label className="dlg-check">
-          <input type="checkbox" checked={shade} onChange={(e) => setShade(e.target.checked)} />
-          Fill
-        </label>
+        <Checkbox label="Fill" checked={shade} onCheckedChange={setShade} />
         <label className="dlg-field dlg-field-sm">
           <span>Colour</span>
-          <input
-            type="color"
+          <ColorField
             value={`#${fill}`}
             disabled={!shade}
             onChange={(e) => setFill(e.target.value.slice(1).toUpperCase())}
@@ -894,10 +866,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
           />
         </label>
       </div>
-      <label className="dlg-check">
-        <input type="checkbox" checked={equal} onChange={(e) => setEqual(e.target.checked)} />
-        Equal column width
-      </label>
+      <Checkbox label="Equal column width" checked={equal} onCheckedChange={setEqual} />
       {!equal && (
         <fieldset className="dlg-effects">
           <legend>Column widths (points)</legend>
@@ -923,10 +892,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
           ))}
         </fieldset>
       )}
-      <label className="dlg-check">
-        <input type="checkbox" checked={separator} onChange={(e) => setSeparator(e.target.checked)} />
-        Line between columns
-      </label>
+      <Checkbox label="Line between columns" checked={separator} onCheckedChange={setSeparator} />
     </Modal>
   );
 }
@@ -1072,14 +1038,8 @@ export function HyphenationDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose
 
   return (
     <Modal title="Hyphenation" onClose={onClose} onOk={apply} okLabel="Apply">
-      <label className="dlg-check">
-        <input type="checkbox" checked={automatic} onChange={(e) => setAutomatic(e.target.checked)} />
-        Automatically hyphenate document
-      </label>
-      <label className="dlg-check">
-        <input type="checkbox" checked={caps} onChange={(e) => setCaps(e.target.checked)} />
-        Hyphenate words in CAPITALS
-      </label>
+      <Checkbox label="Automatically hyphenate document" checked={automatic} onCheckedChange={setAutomatic} />
+      <Checkbox label="Hyphenate words in CAPITALS" checked={caps} onCheckedChange={setCaps} />
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
           <span>Hyphenation zone (pt)</span>
@@ -1153,14 +1113,7 @@ export function ModifyStyleDialog({
           ]}
         />
       </label>
-      <label className="dlg-check">
-        <input
-          type="checkbox"
-          checked={updateToMatch}
-          onChange={(e) => setUpdateToMatch(e.target.checked)}
-        />
-        Update the style to match the current selection's formatting
-      </label>
+      <Checkbox label="Update the style to match the current selection's formatting" checked={updateToMatch} onCheckedChange={setUpdateToMatch} />
     </Modal>
   );
 }
@@ -1237,8 +1190,7 @@ export function DefineBulletDialog({
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Colour</span>
-          <input
-            type="color"
+          <ColorField
             value={color === "auto" ? "#000000" : `#${color}`}
             onChange={(e) => setColor(e.target.value.slice(1).toUpperCase())}
           />
@@ -1246,14 +1198,8 @@ export function DefineBulletDialog({
       </div>
       <fieldset className="dlg-effects">
         <legend>Effects</legend>
-        <label className="dlg-check">
-          <input type="checkbox" checked={b} onChange={(e) => setB(e.target.checked)} />
-          Bold
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={i} onChange={(e) => setI(e.target.checked)} />
-          Italic
-        </label>
+        <Checkbox label="Bold" checked={b} onCheckedChange={setB} />
+        <Checkbox label="Italic" checked={i} onCheckedChange={setI} />
       </fieldset>
       <p className="dlg-preview" style={{ fontFamily: font || "inherit", fontWeight: b ? 700 : 400, fontStyle: i ? "italic" : "normal", color: color === "auto" ? "var(--ink)" : `#${color}` }}>
         {char || "•"} List item
@@ -1418,37 +1364,28 @@ export function CompareDialog({
     >
       <fieldset className="dlg-effects dlg-stack">
         <legend>Operation</legend>
-        <label className="dlg-check">
-          <input
-            type="radio"
-            name="cmp-mode"
-            checked={mode === "compare"}
-            onChange={() => setMode("compare")}
-          />
-          Compare — show the differences between two drafts as tracked changes
-        </label>
-        <label className="dlg-check">
-          <input
-            type="radio"
-            name="cmp-mode"
-            checked={mode === "combine"}
-            onChange={() => setMode("combine")}
-          />
-          Combine — merge two reviewers’ tracked changes into one
-        </label>
+        <RadioGroup
+          ariaLabel="Operation"
+          value={mode}
+          onValueChange={(v) => setMode(v as CompareMode)}
+          options={[
+            { value: "compare", label: "Compare — show the differences between two drafts as tracked changes" },
+            { value: "combine", label: "Combine — merge two reviewers’ tracked changes into one" },
+          ]}
+        />
       </fieldset>
 
       <fieldset className="dlg-effects dlg-stack">
         <legend>Revised document</legend>
-        <label className="dlg-check">
-          <input
-            type="radio"
-            name="cmp-src"
-            checked={source === "pick"}
-            onChange={() => setSource("pick")}
-          />
-          Choose from my documents
-        </label>
+        <RadioGroup
+          ariaLabel="Revised document source"
+          value={source}
+          onValueChange={(v) => setSource(v as "pick" | "upload")}
+          options={[
+            { value: "pick", label: "Choose from my documents" },
+            { value: "upload", label: "Upload a .docx file" },
+          ]}
+        />
         {source === "pick" && (
           <label className="dlg-field">
             <span>Document</span>
@@ -1463,41 +1400,24 @@ export function CompareDialog({
             />
           </label>
         )}
-        <label className="dlg-check">
-          <input
-            type="radio"
-            name="cmp-src"
-            checked={source === "upload"}
-            onChange={() => setSource("upload")}
-          />
-          Upload a .docx file
-        </label>
         {source === "upload" && (
           <label className="dlg-field">
             <span>File</span>
-            <input
-              type="file"
+            <FileField
               accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
+              onFiles={(files) => setFile(files?.[0] ?? null)}
+            >
+              Choose .docx…
+            </FileField>
           </label>
         )}
       </fieldset>
 
       <details className="dlg-more">
         <summary>More options</summary>
-        <label className="dlg-check">
-          <input type="checkbox" checked={caseChanges} onChange={(e) => setCaseChanges(e.target.checked)} />
-          Count case-only changes
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={whiteSpace} onChange={(e) => setWhiteSpace(e.target.checked)} />
-          Count white-space-only changes
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={formatting} onChange={(e) => setFormatting(e.target.checked)} />
-          Track formatting differences
-        </label>
+        <Checkbox label="Count case-only changes" checked={caseChanges} onCheckedChange={setCaseChanges} />
+        <Checkbox label="Count white-space-only changes" checked={whiteSpace} onCheckedChange={setWhiteSpace} />
+        <Checkbox label="Track formatting differences" checked={formatting} onCheckedChange={setFormatting} />
         <div className="dlg-row">
           <label className="dlg-field">
             <span>Granularity</span>
