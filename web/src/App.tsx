@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button, Checkbox, Select, TextField } from "@forkable-co/ui";
+import { Button, Checkbox, Select, Textarea, TextField } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -1688,9 +1688,8 @@ function AltTextRow({
       <label htmlFor={fieldId} className="alt-text-label">
         Description
       </label>
-      <textarea
+      <Textarea
         id={fieldId}
-        className="alt-text-input"
         rows={2}
         value={decorative ? "" : text}
         disabled={busy || decorative}
@@ -1923,7 +1922,7 @@ function CommentsPane({
         </button>
       </div>
       <div className="comments-new">
-        <textarea
+        <Textarea
           placeholder="New comment…"
           value={draft}
           rows={2}
