@@ -978,13 +978,6 @@ button.link:hover {
   color: var(--muted);
   padding: 0 0.3rem;
 }
-.dlg-check {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.85rem;
-  color: var(--ink);
-}
 /* A fieldset whose controls stack vertically (e.g. a radio group with a
    conditional field beneath the chosen option) rather than wrapping in a row. */
 .dlg-effects.dlg-stack {
@@ -1004,7 +997,6 @@ button.link:hover {
   color: var(--muted);
   padding: 0.3rem 0;
 }
-.dlg-more > .dlg-check,
 .dlg-more > .dlg-row {
   margin-top: 0.4rem;
 }
