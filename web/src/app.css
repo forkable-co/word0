@@ -1852,47 +1852,10 @@ button.link:hover {
   text-align: center;
 }
 /* Zoom slider — WordCraft's status-bar zoom rail (plain rail, round thumb). */
+/* The zoom control uses the kit Slider; only its width is constrained to fit
+ * the status bar — track, thumb and focus ring come from .ui-slider. */
 .zoom-slider {
-  -webkit-appearance: none;
-  appearance: none;
   width: 90px;
-  height: 14px;
-  background: transparent;
-  cursor: pointer;
-}
-.zoom-slider::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 999px;
-  background: var(--line-strong);
-}
-.zoom-slider::-moz-range-track {
-  height: 3px;
-  border-radius: 999px;
-  background: var(--line-strong);
-}
-.zoom-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  margin-top: -4px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-xs);
-}
-.zoom-slider::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-xs);
-}
-.zoom-slider:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-radius: 999px;
 }
 
 /* Styles pane (Home › Styles launcher) — mirrors the comments pane layout. */
