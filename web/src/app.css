@@ -898,46 +898,7 @@ button.link:hover {
   background: var(--surface-3);
 }
 
-/* ─────────────────────────── Modal dialogs ─────────────────────────── */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: rgba(0, 0, 0, 0.32);
-  display: grid;
-  place-items: center;
-}
-.modal {
-  width: min(520px, 92vw);
-  max-height: 88vh;
-  overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-lg);
-  display: flex;
-  flex-direction: column;
-}
-.modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.8rem 1rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
-  border-radius: var(--r-lg) var(--r-lg) 0 0;
-}
-.modal-head h2 {
-  margin: 0;
-  font-size: 1.02rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-.modal-foot {
-  background: var(--surface-2);
-  border-radius: 0 0 var(--r-lg) var(--r-lg);
-}
+/* ─── Pane close button (×) — shared by the Styles/Comments side panes ─── */
 .modal-x {
   border: none;
   background: none;
@@ -952,40 +913,6 @@ button.link:hover {
 .modal-x:hover {
   background: var(--surface-3);
   color: var(--ink);
-}
-.modal-body {
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-.modal-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0.8rem 1rem;
-  border-top: 1px solid var(--line);
-}
-.btn {
-  padding: 0.4rem 0.9rem;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: var(--r);
-  font: inherit;
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-.btn:hover {
-  background: var(--surface-3);
-}
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.btn.primary:hover {
-  background: var(--accent-hover);
 }
 .dlg-row {
   display: flex;
@@ -2425,7 +2352,6 @@ button.link:hover {
 .doc-list li,
 .nav-thumb,
 .navpane-tabs button,
-.btn,
 .upload,
 .ctx-item,
 .group-launcher,
