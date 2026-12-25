@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button, Select, TextField } from "@forkable-co/ui";
+import { Button, Checkbox, Select, TextField } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -1434,14 +1434,8 @@ function ReviewPane({
         </button>
       </div>
       <div className="review-toolbar">
-        <label className="dlg-check">
-          <input type="checkbox" checked={tracking} disabled={busy} onChange={onToggleTracking} />
-          Track changes
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={showMarkup} disabled={busy} onChange={onToggleMarkup} />
-          Show markup
-        </label>
+        <Checkbox label="Track changes" checked={tracking} disabled={busy} onCheckedChange={onToggleTracking} />
+        <Checkbox label="Show markup" checked={showMarkup} disabled={busy} onCheckedChange={onToggleMarkup} />
       </div>
       <div className="review-actions">
         <Button variant="ghost" disabled={busy || changes.length === 0} onClick={onAcceptAll}>
@@ -1534,10 +1528,7 @@ function RestrictPane({
             />
           </label>
         </fieldset>
-        <label className="dlg-check">
-          <input type="checkbox" checked={formatting} onChange={(e) => setFormatting(e.target.checked)} />
-          Limit formatting to a selection of styles
-        </label>
+        <Checkbox label="Limit formatting to a selection of styles" checked={formatting} onCheckedChange={setFormatting} />
         <label className="dlg-field dlg-field-wide">
           <span>Password (optional)</span>
           <TextField type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
@@ -1687,15 +1678,13 @@ function AltTextRow({
           Show
         </button>
       </div>
-      <label className="alt-text-decorative">
-        <input
-          type="checkbox"
-          checked={decorative}
-          disabled={busy}
-          onChange={(e) => setDecorative(e.target.checked)}
-        />
-        Mark as decorative (no description needed)
-      </label>
+      <Checkbox
+        className="alt-text-decorative"
+        label="Mark as decorative (no description needed)"
+        checked={decorative}
+        disabled={busy}
+        onCheckedChange={setDecorative}
+      />
       <label htmlFor={fieldId} className="alt-text-label">
         Description
       </label>
