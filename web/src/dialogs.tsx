@@ -538,17 +538,17 @@ export function TabsDialog({
             }}
           />
         </label>
-        <button type="button" className="btn" onClick={addStop} style={{ alignSelf: "flex-end" }}>
+        <Button type="button" variant="ghost" onClick={addStop} style={{ alignSelf: "flex-end" }}>
           Set
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="btn"
+          variant="ghost"
           onClick={() => setStops([])}
           style={{ alignSelf: "flex-end" }}
         >
           Clear all
-        </button>
+        </Button>
       </div>
       {stops.length === 0 ? (
         <p className="dlg-preview">No tab stops.</p>
@@ -571,9 +571,9 @@ export function TabsDialog({
                   </option>
                 ))}
               </select>
-              <button type="button" className="btn" onClick={() => removeStop(s.pos)} aria-label={`Clear ${s.pos} pt stop`}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => removeStop(s.pos)} aria-label={`Clear ${s.pos} pt stop`}>
                 ×
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

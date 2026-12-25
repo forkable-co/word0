@@ -32,6 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
+import { Button } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -1326,9 +1327,9 @@ function StylesPane({
         </button>
       </div>
       <div className="styles-new">
-        <button className="btn primary" disabled={busy} onClick={onNew}>
+        <Button variant="primary" disabled={busy} onClick={onNew}>
           New style…
-        </button>
+        </Button>
       </div>
       <ul className="styles-list">
         {shown.length === 0 ? (
@@ -1443,12 +1444,12 @@ function ReviewPane({
         </label>
       </div>
       <div className="review-actions">
-        <button className="btn" disabled={busy || changes.length === 0} onClick={onAcceptAll}>
+        <Button variant="ghost" disabled={busy || changes.length === 0} onClick={onAcceptAll}>
           Accept all
-        </button>
-        <button className="btn" disabled={busy || changes.length === 0} onClick={onRejectAll}>
+        </Button>
+        <Button variant="ghost" disabled={busy || changes.length === 0} onClick={onRejectAll}>
           Reject all
-        </button>
+        </Button>
       </div>
       <ul className="review-list">
         {changes.length === 0 ? (
@@ -1543,12 +1544,12 @@ function RestrictPane({
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
         </label>
         <div className="restrict-actions">
-          <button className="btn primary" disabled={busy} onClick={enforce}>
+          <Button variant="primary" disabled={busy} onClick={enforce}>
             Start enforcing
-          </button>
-          <button className="btn" disabled={busy} onClick={() => onStop(password)}>
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => onStop(password)}>
             Stop protection
-          </button>
+          </Button>
         </div>
       </div>
     </aside>
@@ -1709,13 +1710,13 @@ function AltTextRow({
         onChange={(e) => setText(e.target.value)}
       />
       <div className="alt-text-actions">
-        <button
-          className="btn primary"
+        <Button
+          variant="primary"
           disabled={busy || !dirty}
           onClick={() => onApply(decorative ? "" : text, decorative)}
         >
           Apply
-        </button>
+        </Button>
       </div>
     </li>
   );
@@ -1765,9 +1766,9 @@ function ProofingPane({
               {it.suggestions.length > 0 && (
                 <div className="proofing-suggestions">
                   {it.suggestions.map((sg) => (
-                    <button key={sg} className="btn" disabled={busy} onClick={() => onApply(it, sg)}>
+                    <Button key={sg} variant="ghost" disabled={busy} onClick={() => onApply(it, sg)}>
                       {sg}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}
@@ -1940,9 +1941,9 @@ function CommentsPane({
           rows={2}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button className="btn primary" disabled={busy || !draft.trim()} onClick={add}>
+        <Button variant="primary" disabled={busy || !draft.trim()} onClick={add}>
           Comment
-        </button>
+        </Button>
       </div>
       <div className="comments-list">
         {comments === null ? (

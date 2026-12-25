@@ -1274,7 +1274,7 @@ button.link:hover {
   font: inherit;
   font-size: 0.85rem;
 }
-.comments-new .btn {
+.comments-new .ui-btn {
   align-self: flex-end;
 }
 .comments-list {
@@ -1986,7 +1986,7 @@ button.link:hover {
   padding: 0.7rem 0.8rem;
   border-bottom: 1px solid var(--line);
 }
-.styles-new .btn {
+.styles-new .ui-btn {
   width: 100%;
 }
 .styles-list {
@@ -2141,7 +2141,7 @@ button.link:hover {
   padding: 0.4rem 0.8rem 0.6rem;
   border-bottom: 1px solid var(--line);
 }
-.review-actions .btn {
+.review-actions .ui-btn {
   flex: 1;
 }
 .review-list {
@@ -2218,7 +2218,7 @@ button.link:hover {
   display: flex;
   gap: 0.4rem;
 }
-.restrict-actions .btn {
+.restrict-actions .ui-btn {
   flex: 1;
 }
 
@@ -2407,7 +2407,7 @@ button.link:hover {
   gap: 0.3rem;
   margin: 0.4rem 0 0.2rem;
 }
-.proofing-suggestions .btn {
+.proofing-suggestions .ui-btn {
   padding: 0.15rem 0.5rem;
   font-size: 0.82rem;
 }
