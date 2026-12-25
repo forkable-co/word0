@@ -92,7 +92,11 @@ body {
   font-weight: 600;
   box-shadow: var(--shadow-xs);
 }
-label {
+/* Base label layout for word0's own markup. Kit components that render a <label>
+   (Checkbox/RadioGroup/FileField → .ui-check/.ui-radio/.ui-file) are excluded:
+   they bring their own row layout, and this column reset would otherwise stack
+   their box above the text. */
+label:not(.ui-check):not(.ui-radio):not(.ui-file) {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
