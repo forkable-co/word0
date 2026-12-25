@@ -5,7 +5,7 @@
 // same version). Styled with the forkable tokens.
 
 import { useEffect, useState } from "react";
-import { Button, Dialog } from "@forkable-co/ui";
+import { Button, Dialog, Select, TextField } from "@forkable-co/ui";
 import { api } from "./api";
 import type {
   CompareMode,
@@ -162,6 +162,8 @@ export function FontDialog({
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Font</span>
+          {/* Kept native: the kit Select has no <optgroup>, and this list groups
+              Recent vs All fonts. Revisit if the kit gains grouped options. */}
           <select value={families.includes(font) ? font : ""} onChange={(e) => setFont(e.target.value)}>
             <option value="">{font || "(mixed)"}</option>
             {recents.length > 0 && (
@@ -187,14 +189,15 @@ export function FontDialog({
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Size</span>
-          <select value={DIALOG_SIZES.includes(size) ? String(size) : ""} onChange={(e) => setSize(Number(e.target.value))}>
-            <option value="">{size}</option>
-            {DIALOG_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Size"
+            value={DIALOG_SIZES.includes(size) ? String(size) : ""}
+            onChange={(v) => setSize(Number(v))}
+            options={[
+              { value: "", label: String(size) },
+              ...DIALOG_SIZES.map((n) => ({ value: String(n), label: String(n) })),
+            ]}
+          />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Color</span>
@@ -311,7 +314,7 @@ export function ParagraphDialog({
   const num = (label: string, v: string, set: (s: string) => void) => (
     <label className="dlg-field dlg-field-sm">
       <span>{label}</span>
-      <input type="number" step="1" value={v} placeholder="—" onChange={(e) => set(e.target.value)} />
+      <TextField type="number" step="1" value={v} placeholder="—" onChange={(e) => set(e.target.value)} />
     </label>
   );
 
@@ -327,25 +330,24 @@ export function ParagraphDialog({
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Alignment</span>
-          <select value={align} onChange={(e) => setAlign(e.target.value)}>
-            <option value="">(unchanged)</option>
-            {ALIGNMENTS.map((a) => (
-              <option key={a.value} value={a.value}>
-                {a.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Alignment"
+            value={align}
+            onChange={setAlign}
+            options={[{ value: "", label: "(unchanged)" }, ...ALIGNMENTS]}
+          />
         </label>
         <label className="dlg-field">
           <span>Line spacing</span>
-          <select value={lineSpacing} onChange={(e) => setLineSpacing(e.target.value)}>
-            <option value="">(unchanged)</option>
-            {LINE_SPACINGS.map((l) => (
-              <option key={l.value} value={l.value}>
-                {l.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Line spacing"
+            value={lineSpacing}
+            onChange={setLineSpacing}
+            options={[
+              { value: "", label: "(unchanged)" },
+              ...LINE_SPACINGS.map((l) => ({ value: String(l.value), label: l.label })),
+            ]}
+          />
         </label>
       </div>
       <fieldset className="dlg-effects">
@@ -391,7 +393,7 @@ export function LinkDialog({
     <Modal title="Insert Link" onClose={onClose} onOk={ok} okLabel="Insert">
       <label className="dlg-field dlg-field-wide">
         <span>Address</span>
-        <input
+        <TextField
           type="url"
           placeholder="https://example.com"
           value={url}
@@ -401,7 +403,7 @@ export function LinkDialog({
       </label>
       <label className="dlg-field dlg-field-wide">
         <span>Text to display (optional)</span>
-        <input
+        <TextField
           type="text"
           placeholder="Shown instead of the address"
           value={text}
@@ -447,7 +449,7 @@ export function NewStyleDialog({
     <Modal title="New Style" onClose={onClose} onOk={ok} okLabel="Create">
       <label className="dlg-field dlg-field-wide">
         <span>Name</span>
-        <input
+        <TextField
           type="text"
           placeholder="My Style"
           value={name}
@@ -457,14 +459,15 @@ export function NewStyleDialog({
       </label>
       <label className="dlg-field dlg-field-wide">
         <span>Style based on</span>
-        <select value={basedOn} onChange={(e) => setBasedOn(e.target.value)}>
-          <option value="">(none)</option>
-          {paragraphStyles.map((s) => (
-            <option key={s.id} value={s.name}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          ariaLabel="Style based on"
+          value={basedOn}
+          onChange={setBasedOn}
+          options={[
+            { value: "", label: "(none)" },
+            ...paragraphStyles.map((s) => ({ value: s.name, label: s.name })),
+          ]}
+        />
       </label>
       <label className="dlg-check">
         <input
@@ -524,7 +527,7 @@ export function TabsDialog({
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
           <span>Tab stop (points)</span>
-          <input
+          <TextField
             type="number"
             step="1"
             value={pos}
@@ -557,20 +560,18 @@ export function TabsDialog({
           {stops.map((s) => (
             <li key={s.pos} className="dlg-row">
               <span className="dlg-field-sm">{s.pos} pt</span>
-              <select value={s.align} onChange={(e) => setField(s.pos, { align: e.target.value as TabStop["align"] })}>
-                {TAB_ALIGNS.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-              <select value={s.leader} onChange={(e) => setField(s.pos, { leader: e.target.value as TabStop["leader"] })}>
-                {TAB_LEADERS.map((l) => (
-                  <option key={l} value={l}>
-                    {LEADER_LABELS[l]}
-                  </option>
-                ))}
-              </select>
+              <Select
+                ariaLabel="Tab alignment"
+                value={s.align}
+                onChange={(v) => setField(s.pos, { align: v as TabStop["align"] })}
+                options={TAB_ALIGNS.map((a) => ({ value: a, label: a }))}
+              />
+              <Select
+                ariaLabel="Tab leader"
+                value={s.leader}
+                onChange={(v) => setField(s.pos, { leader: v as TabStop["leader"] })}
+                options={TAB_LEADERS.map((l) => ({ value: l, label: LEADER_LABELS[l] }))}
+              />
               <Button type="button" variant="ghost" size="sm" onClick={() => removeStop(s.pos)} aria-label={`Clear ${s.pos} pt stop`}>
                 ×
               </Button>
@@ -626,28 +627,26 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
         <legend>Borders</legend>
         <label className="dlg-field">
           <span>Setting</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">(leave unchanged)</option>
-            {BORDER_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Border setting"
+            value={kind}
+            onChange={setKind}
+            options={[{ value: "", label: "(leave unchanged)" }, ...BORDER_KINDS]}
+          />
         </label>
         <label className="dlg-field">
           <span>Style</span>
-          <select value={style} disabled={!kind || kind === "none"} onChange={(e) => setStyle(e.target.value)}>
-            {BORDER_STYLES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Border style"
+            value={style}
+            disabled={!kind || kind === "none"}
+            onChange={setStyle}
+            options={BORDER_STYLES.map((s) => ({ value: s, label: s }))}
+          />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Width (pt)</span>
-          <input
+          <TextField
             type="number"
             step="0.5"
             min="0"
@@ -769,7 +768,7 @@ export function PageSetupDialog({
   const num = (label: string, v: string, set: (s: string) => void) => (
     <label className="dlg-field dlg-field-sm">
       <span>{label}</span>
-      <input
+      <TextField
         type="number"
         step="1"
         value={v}
@@ -785,36 +784,40 @@ export function PageSetupDialog({
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Orientation</span>
-          <select value={orientation} onChange={(e) => setOrientation(e.target.value)}>
-            <option value="">(unchanged)</option>
-            <option value="portrait">Portrait</option>
-            <option value="landscape">Landscape</option>
-          </select>
+          <Select
+            ariaLabel="Orientation"
+            value={orientation}
+            onChange={setOrientation}
+            options={[
+              { value: "", label: "(unchanged)" },
+              { value: "portrait", label: "Portrait" },
+              { value: "landscape", label: "Landscape" },
+            ]}
+          />
         </label>
         <label className="dlg-field">
           <span>Paper size</span>
-          <select value={size} onChange={(e) => setSize(e.target.value)}>
-            <option value="">(unchanged)</option>
-            {PAPER_SIZES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Paper size"
+            value={size}
+            onChange={setSize}
+            options={[
+              { value: "", label: "(unchanged)" },
+              ...PAPER_SIZES.map((s) => ({ value: s, label: s })),
+            ]}
+          />
         </label>
       </div>
       <fieldset className="dlg-effects">
         <legend>Margins</legend>
         <label className="dlg-field">
           <span>Preset</span>
-          <select value={preset} onChange={(e) => setPreset(e.target.value)}>
-            <option value="">(custom below)</option>
-            {MARGIN_PRESETS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Margins preset"
+            value={preset}
+            onChange={setPreset}
+            options={[{ value: "", label: "(custom below)" }, ...MARGIN_PRESETS]}
+          />
         </label>
       </fieldset>
       <fieldset className="dlg-effects">
@@ -870,7 +873,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
           <span>Number of columns</span>
-          <input
+          <TextField
             type="number"
             min="1"
             max="12"
@@ -881,7 +884,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Spacing (points)</span>
-          <input
+          <TextField
             type="number"
             min="0"
             step="1"
@@ -903,11 +906,11 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
               <span className="dlg-field-sm">Col {i + 1}</span>
               <label className="dlg-field-sm">
                 <span>Width</span>
-                <input type="number" min="0" step="1" value={row[0]} onChange={(e) => setWidthField(i, 0, e.target.value)} />
+                <TextField type="number" min="0" step="1" value={row[0]} onChange={(e) => setWidthField(i, 0, e.target.value)} />
               </label>
               <label className="dlg-field-sm">
                 <span>Space after</span>
-                <input
+                <TextField
                   type="number"
                   min="0"
                   step="1"
@@ -984,7 +987,7 @@ export function GoToDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () =>
     <Modal title="Go To" onClose={onClose} onOk={go} okLabel="Go">
       <label className="dlg-field dlg-field-wide">
         <span>Page number</span>
-        <input
+        <TextField
           type="number"
           min="1"
           step="1"
@@ -1031,22 +1034,21 @@ export function LineNumbersDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose
     <Modal title="Line Numbers" onClose={onClose} onOk={apply} okLabel="Apply">
       <label className="dlg-field dlg-field-wide">
         <span>Numbering</span>
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          {LINE_NUMBER_MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
+        <Select
+          ariaLabel="Numbering"
+          value={mode}
+          onChange={setMode}
+          options={LINE_NUMBER_MODES}
+        />
       </label>
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
           <span>Start at</span>
-          <input type="number" min="1" step="1" value={start} disabled={mode === "none"} onChange={(e) => setStart(e.target.value)} />
+          <TextField type="number" min="1" step="1" value={start} disabled={mode === "none"} onChange={(e) => setStart(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Count by</span>
-          <input type="number" min="1" step="1" value={countBy} disabled={mode === "none"} onChange={(e) => setCountBy(e.target.value)} />
+          <TextField type="number" min="1" step="1" value={countBy} disabled={mode === "none"} onChange={(e) => setCountBy(e.target.value)} />
         </label>
       </div>
     </Modal>
@@ -1081,11 +1083,11 @@ export function HyphenationDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
           <span>Hyphenation zone (pt)</span>
-          <input type="number" min="0" step="1" value={zone} placeholder="auto" onChange={(e) => setZone(e.target.value)} />
+          <TextField type="number" min="0" step="1" value={zone} placeholder="auto" onChange={(e) => setZone(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Consecutive hyphens (0 = no limit)</span>
-          <input type="number" min="0" step="1" value={limit} placeholder="—" onChange={(e) => setLimit(e.target.value)} />
+          <TextField type="number" min="0" step="1" value={limit} placeholder="—" onChange={(e) => setLimit(e.target.value)} />
         </label>
       </div>
     </Modal>
@@ -1131,7 +1133,7 @@ export function ModifyStyleDialog({
     <Modal title={`Modify Style — ${style.name}`} onClose={onClose} onOk={apply} okLabel="Apply">
       <label className="dlg-field dlg-field-wide">
         <span>Name</span>
-        <input
+        <TextField
           type="text"
           value={name}
           disabled={style.builtin}
@@ -1141,14 +1143,15 @@ export function ModifyStyleDialog({
       {style.builtin && <span className="dlg-hint">Built-in styles can't be renamed.</span>}
       <label className="dlg-field dlg-field-wide">
         <span>Style for following paragraph</span>
-        <select value={next} onChange={(e) => setNext(e.target.value)}>
-          <option value="">(unchanged)</option>
-          {others.map((s) => (
-            <option key={s.id} value={s.name}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          ariaLabel="Style for following paragraph"
+          value={next}
+          onChange={setNext}
+          options={[
+            { value: "", label: "(unchanged)" },
+            ...others.map((s) => ({ value: s.name, label: s.name })),
+          ]}
+        />
       </label>
       <label className="dlg-check">
         <input
@@ -1199,7 +1202,7 @@ export function DefineBulletDialog({
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
           <span>Bullet</span>
-          <input type="text" maxLength={2} value={char} onChange={(e) => setChar(e.target.value)} />
+          <TextField type="text" maxLength={2} value={char} onChange={(e) => setChar(e.target.value)} />
         </label>
         <div className="dlg-bullets">
           {BULLET_CHARS.map((c) => (
@@ -1218,18 +1221,19 @@ export function DefineBulletDialog({
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Font</span>
-          <select value={font} onChange={(e) => setFont(e.target.value)}>
-            <option value="">(text's font)</option>
-            {families.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <Select
+            ariaLabel="Bullet font"
+            value={font}
+            onChange={setFont}
+            options={[
+              { value: "", label: "(text's font)" },
+              ...families.map((n) => ({ value: n, label: n })),
+            ]}
+          />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Size (pt)</span>
-          <input type="number" min="1" step="1" value={size} placeholder="—" onChange={(e) => setSize(e.target.value)} />
+          <TextField type="number" min="1" step="1" value={size} placeholder="—" onChange={(e) => setSize(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Colour</span>
@@ -1284,22 +1288,21 @@ export function DefineNumberDialog({ runSeq, onClose }: { runSeq: RunSeq; onClos
     <Modal title="Define New Number Format" onClose={onClose} onOk={apply} okLabel="OK">
       <label className="dlg-field dlg-field-wide">
         <span>Number style</span>
-        <select value={format} onChange={(e) => setFormat(e.target.value)}>
-          {NUMBER_FORMATS.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </select>
+        <Select
+          ariaLabel="Number style"
+          value={format}
+          onChange={setFormat}
+          options={NUMBER_FORMATS}
+        />
       </label>
       <div className="dlg-row">
         <label className="dlg-field">
           <span>Number format (%1 = the number)</span>
-          <input type="text" value={text} onChange={(e) => setText(e.target.value)} />
+          <TextField type="text" value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
           <span>Start at</span>
-          <input type="number" min="1" step="1" value={start} onChange={(e) => setStart(e.target.value)} />
+          <TextField type="number" min="1" step="1" value={start} onChange={(e) => setStart(e.target.value)} />
         </label>
       </div>
     </Modal>
@@ -1449,14 +1452,15 @@ export function CompareDialog({
         {source === "pick" && (
           <label className="dlg-field">
             <span>Document</span>
-            <select value={revisedId} onChange={(e) => setRevisedId(e.target.value)}>
-              <option value="">Select a document…</option>
-              {docs.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="Revised document"
+              value={revisedId}
+              onChange={setRevisedId}
+              options={[
+                { value: "", label: "Select a document…" },
+                ...docs.map((d) => ({ value: d.id, label: d.title })),
+              ]}
+            />
           </label>
         )}
         <label className="dlg-check">
@@ -1497,14 +1501,19 @@ export function CompareDialog({
         <div className="dlg-row">
           <label className="dlg-field">
             <span>Granularity</span>
-            <select value={level} onChange={(e) => setLevel(e.target.value as "word" | "character")}>
-              <option value="word">Word level</option>
-              <option value="character">Character level</option>
-            </select>
+            <Select
+              ariaLabel="Granularity"
+              value={level}
+              onChange={(v) => setLevel(v as "word" | "character")}
+              options={[
+                { value: "word", label: "Word level" },
+                { value: "character", label: "Character level" },
+              ]}
+            />
           </label>
           <label className="dlg-field">
             <span>Result title (optional)</span>
-            <input
+            <TextField
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}

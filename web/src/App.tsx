@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button } from "@forkable-co/ui";
+import { Button, Select, TextField } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -1526,13 +1526,12 @@ function RestrictPane({
           <legend>Editing restrictions</legend>
           <label className="dlg-field dlg-field-wide">
             <span>Allow only this kind of editing</span>
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              {RESTRICT_MODES.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="Allow only this kind of editing"
+              value={mode}
+              onChange={setMode}
+              options={RESTRICT_MODES}
+            />
           </label>
         </fieldset>
         <label className="dlg-check">
@@ -1541,7 +1540,7 @@ function RestrictPane({
         </label>
         <label className="dlg-field dlg-field-wide">
           <span>Password (optional)</span>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+          <TextField type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
         </label>
         <div className="restrict-actions">
           <Button variant="primary" disabled={busy} onClick={enforce}>
