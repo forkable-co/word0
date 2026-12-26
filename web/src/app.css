@@ -313,6 +313,30 @@ button.link:hover {
   padding: 1rem 0.75rem;
   gap: 0.15rem;
 }
+/* The pane selector is the kit Tabs (vertical). It sits on the azure sidebar, so
+   its colours are inverted here — !important to win over the kit's light-surface
+   defaults, the same way .ribbon-file does. */
+.backstage-tabs {
+  margin-top: 0.3rem;
+}
+.backstage-tabs .ui-tab {
+  color: var(--on-accent) !important;
+  opacity: 0.85;
+  font-size: 0.95rem;
+  padding: 0.5rem 0.75rem;
+}
+.backstage-tabs .ui-tab:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+.backstage-tabs .ui-tab[data-selected] {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.2) !important;
+  font-weight: 600;
+}
+.backstage-tabs .ui-tabs-indicator {
+  background: var(--on-accent) !important;
+}
 .backstage-nav button,
 .backstage-link {
   text-align: left;
@@ -522,44 +546,11 @@ button.link:hover {
 .fb-size {
   width: 66px;
 }
-.ribbon-menu {
-  position: fixed;
-  z-index: 80;
-  min-width: 160px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  box-shadow: var(--shadow-md);
-  padding: 0.3rem;
-  display: flex;
-  flex-direction: column;
-}
-.ribbon-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.4rem 0.6rem;
-  border: none;
-  background: none;
-  border-radius: var(--r-sm);
-  font: inherit;
-  font-size: 0.85rem;
-  color: var(--ink);
-  cursor: pointer;
-  text-align: left;
-  white-space: nowrap;
-}
-.ribbon-menu-item:hover:not(:disabled) {
-  background: var(--accent-weak);
-  color: var(--accent-ink);
-}
-.ribbon-menu-item:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.ribbon-menu-item .rb-menu-icon,
-.ribbon-menu-item .rb-menu-icon svg {
+/* Ribbon list dropdowns (Change Case, Line Spacing, and command "choices") are
+   the kit Menu (.ui-menu); panel, items, hover and keyboard come from the kit.
+   Only the little leading item-icon's size stays app-side. */
+.rb-menu-icon,
+.rb-menu-icon svg {
   width: 16px;
   height: 16px;
   color: var(--muted);

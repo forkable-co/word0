@@ -2000,20 +2000,20 @@ function Backstage({
         <Button variant="ghost" className="backstage-back" onClick={onClose} title="Close (Esc)">
           ← Back
         </Button>
-        <ToolbarButton className={pane === "home" ? "on" : ""} pressed={pane === "home"} onClick={() => setPane("home")}>
-          Home
-        </ToolbarButton>
-        <ToolbarButton className={pane === "new" ? "on" : ""} pressed={pane === "new"} onClick={() => setPane("new")}>
-          New
-        </ToolbarButton>
-        <ToolbarButton className={pane === "open" ? "on" : ""} pressed={pane === "open"} onClick={() => setPane("open")}>
-          Open
-        </ToolbarButton>
-        {id && (
-          <ToolbarButton className={pane === "info" ? "on" : ""} pressed={pane === "info"} onClick={() => setPane("info")}>
-            Info
-          </ToolbarButton>
-        )}
+        <Tabs
+          variant="line"
+          orientation="vertical"
+          label="Backstage"
+          className="backstage-tabs"
+          items={[
+            { value: "home", label: "Home" },
+            { value: "new", label: "New" },
+            { value: "open", label: "Open" },
+            ...(id ? [{ value: "info", label: "Info" }] : []),
+          ]}
+          value={pane}
+          onValueChange={(v) => setPane(v as BackstagePane)}
+        />
         {id && canLocalFiles && (
           <Button variant="link" className="backstage-link" onClick={onSaveLocal}>
             Save to file
