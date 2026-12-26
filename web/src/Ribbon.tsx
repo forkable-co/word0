@@ -11,7 +11,7 @@ import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
 import { addRecentFont, getRecentFonts } from "./recentFonts";
-import { Button, IconButton, ToolbarButton, Swatch, Select, Tabs } from "@forkable-co/ui";
+import { Button, IconButton, Menu, ToolbarButton, Swatch, Select, Tabs } from "@forkable-co/ui";
 
 // Render a command's icon (or nothing) for a kit toolbar button.
 function rbIcon(ic?: string) {
@@ -90,38 +90,6 @@ function MenuPortal({
       {children}
     </div>,
     document.body,
-  );
-}
-
-// The menu panel for a ribbon dropdown: one item per choice.
-function RibbonMenu({
-  anchor,
-  menuRef,
-  choices,
-  busy,
-  onPick,
-}: {
-  anchor: HTMLButtonElement | null;
-  menuRef: React.RefObject<HTMLDivElement | null>;
-  choices: RibbonChoice[];
-  busy: boolean;
-  onPick: (params: unknown) => void;
-}) {
-  return (
-    <MenuPortal anchor={anchor} menuRef={menuRef} className="ribbon-menu">
-      {choices.map((c) => (
-        <button
-          key={c.label}
-          role="menuitem"
-          className="ribbon-menu-item"
-          disabled={busy}
-          onClick={() => onPick(c.params)}
-        >
-          {c.icon && <Icon name={c.icon} className="rb-menu-icon" />}
-          <span>{c.label}</span>
-        </button>
-      ))}
-    </MenuPortal>
   );
 }
 
@@ -481,7 +449,6 @@ function RibbonButtonView({
   const unavailable =
     isUnavailable(item.command) || (catalogLoaded && !enrich.cmdMeta.has(item.command));
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
-  const menu = useMenu();
   const { title, disabledByEngine } = enrichButton(enrich, item.command, item.label);
   // Choice/menu buttons stay clickable even if the bare command is "disabled"
   // (the real action is a parametrized variant); plain buttons honour the engine.
@@ -539,36 +506,34 @@ function RibbonButtonView({
   // A button with choices opens a menu (each choice runs the command with its
   // own params); without choices it runs the command directly.
   if (item.choices) {
+    const choices = item.choices;
     return (
-      <>
-        <ToolbarButton
-          ref={menu.btnRef}
-          size="sm"
-          className="ribbon-btn rb-has-menu"
-          icon={rbIcon(ic)}
-          hideLabel={!!ic}
-          label={item.label}
-          title={tip}
-          hasMenu
-          menuOpen={menu.open}
-          disabled={busy || unavailable}
-          onClick={() => menu.setOpen(!menu.open)}
-        >
-          {ic ? null : item.label}
-        </ToolbarButton>
-        {menu.open && (
-          <RibbonMenu
-            anchor={menu.btnRef.current}
-            menuRef={menu.menuRef}
-            choices={item.choices}
-            busy={busy}
-            onPick={(params) => {
-              menu.setOpen(false);
-              onCommand(item.command, params);
-            }}
-          />
-        )}
-      </>
+      <Menu.Root>
+        <Menu.Trigger
+          render={
+            <ToolbarButton
+              size="sm"
+              className="ribbon-btn rb-has-menu"
+              icon={rbIcon(ic)}
+              hideLabel={!!ic}
+              label={item.label}
+              title={tip}
+              hasMenu
+              disabled={busy || unavailable}
+            >
+              {ic ? null : item.label}
+            </ToolbarButton>
+          }
+        />
+        <Menu.Content>
+          {choices.map((c) => (
+            <Menu.Item key={c.label} onClick={() => onCommand(item.command, c.params)}>
+              {c.icon && <Icon name={c.icon} className="rb-menu-icon" />}
+              {c.label}
+            </Menu.Item>
+          ))}
+        </Menu.Content>
+      </Menu.Root>
     );
   }
 
@@ -639,33 +604,28 @@ function FbMenu({
   busy: boolean;
   onPick: (params: unknown) => void;
 }) {
-  const menu = useMenu();
   return (
-    <>
-      <ToolbarButton
-        ref={menu.btnRef}
-        size="sm"
-        className="fb-btn fb-menu-btn"
-        icon={icon ? <Icon name={icon} /> : <span>{glyph}</span>}
-        label={title}
-        hasMenu
-        menuOpen={menu.open}
-        disabled={busy}
-        onClick={() => menu.setOpen(!menu.open)}
+    <Menu.Root>
+      <Menu.Trigger
+        render={
+          <ToolbarButton
+            size="sm"
+            className="fb-btn fb-menu-btn"
+            icon={icon ? <Icon name={icon} /> : <span>{glyph}</span>}
+            label={title}
+            hasMenu
+            disabled={busy}
+          />
+        }
       />
-      {menu.open && (
-        <RibbonMenu
-          anchor={menu.btnRef.current}
-          menuRef={menu.menuRef}
-          choices={choices}
-          busy={busy}
-          onPick={(params) => {
-            menu.setOpen(false);
-            onPick(params);
-          }}
-        />
-      )}
-    </>
+      <Menu.Content>
+        {choices.map((c) => (
+          <Menu.Item key={c.label} onClick={() => onPick(c.params)}>
+            {c.label}
+          </Menu.Item>
+        ))}
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
