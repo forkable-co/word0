@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button, Checkbox, IconButton, Select, Slider, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
+import { Button, Checkbox, IconButton, Select, Slider, Tabs, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -115,14 +115,16 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
           word0<span className="brand-dot" aria-hidden>.</span>
         </h1>
         <p className="auth-tagline">Your documents, beautifully in order.</p>
-        <div className="tabs">
-          <ToolbarButton className={mode === "login" ? "on" : ""} pressed={mode === "login"} onClick={() => setMode("login")}>
-            Log in
-          </ToolbarButton>
-          <ToolbarButton className={mode === "signup" ? "on" : ""} pressed={mode === "signup"} onClick={() => setMode("signup")}>
-            Sign up
-          </ToolbarButton>
-        </div>
+        <Tabs
+          variant="segmented"
+          label="Log in or sign up"
+          items={[
+            { value: "login", label: "Log in" },
+            { value: "signup", label: "Sign up" },
+          ]}
+          value={mode}
+          onValueChange={(v) => setMode(v as "login" | "signup")}
+        />
         {mode === "signup" && (
           <>
             <label>
@@ -1147,16 +1149,18 @@ function Editor({
           )}
         </div>
         <div className="status-right">
-          <div className="view-toggle" title="Document view">
-            <ToolbarButton className={view === "pages" ? "on" : ""} pressed={view === "pages"} onClick={() => setView("pages")}>
-              Pages
-            </ToolbarButton>
-            <ToolbarButton className={view === "text" ? "on" : ""} pressed={view === "text"} onClick={() => setView("text")}>
-              Text
-            </ToolbarButton>
-            <ToolbarButton className={view === "pdf" ? "on" : ""} pressed={view === "pdf"} onClick={() => setView("pdf")}>
-              PDF
-            </ToolbarButton>
+          <div className="view-toggle">
+            <Tabs
+              variant="segmented"
+              label="Document view"
+              items={[
+                { value: "pages", label: "Pages" },
+                { value: "text", label: "Text" },
+                { value: "pdf", label: "PDF" },
+              ]}
+              value={view}
+              onValueChange={(v) => setView(v as "pages" | "text" | "pdf")}
+            />
           </div>
           {view === "pages" && (
             <div className="zoom" title="Zoom">
@@ -2275,17 +2279,18 @@ function NavPane({
         label="Collapse navigation pane"
         aria-expanded={true}
       />
-      <nav className="navpane-tabs">
-        <ToolbarButton className={tab === "docs" ? "on" : ""} pressed={tab === "docs"} onClick={() => setTab("docs")}>
-          Documents
-        </ToolbarButton>
-        <ToolbarButton className={tab === "headings" ? "on" : ""} pressed={tab === "headings"} onClick={() => setTab("headings")}>
-          Headings
-        </ToolbarButton>
-        <ToolbarButton className={tab === "pages" ? "on" : ""} pressed={tab === "pages"} onClick={() => setTab("pages")}>
-          Pages
-        </ToolbarButton>
-      </nav>
+      <Tabs
+        variant="line"
+        label="Navigation pane"
+        className="navpane-tabs"
+        items={[
+          { value: "docs", label: "Documents" },
+          { value: "headings", label: "Headings" },
+          { value: "pages", label: "Pages" },
+        ]}
+        value={tab}
+        onValueChange={(v) => setTab(v as "docs" | "headings" | "pages")}
+      />
 
       {tab === "docs" && (
         <>
