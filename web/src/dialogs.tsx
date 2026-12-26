@@ -5,7 +5,7 @@
 // same version). Styled with the forkable tokens.
 
 import { useEffect, useState } from "react";
-import { Button, Checkbox, ColorField, Dialog, FileField, RadioGroup, Select, TextField } from "@forkable-co/ui";
+import { Button, Checkbox, ColorField, Dialog, FileField, RadioGroup, Select, Swatch, TextField } from "@forkable-co/ui";
 import { api } from "./api";
 import type {
   CompareMode,
@@ -1159,15 +1159,16 @@ export function DefineBulletDialog({
         </label>
         <div className="dlg-bullets">
           {BULLET_CHARS.map((c) => (
-            <button
-              type="button"
+            <Swatch
               key={c}
+              size="sm"
               className={`dlg-bullet${char === c ? " active" : ""}`}
+              selected={char === c}
               onClick={() => setChar(c)}
-              aria-label={`Bullet ${c}`}
+              label={`Bullet ${c}`}
             >
               {c}
-            </button>
+            </Swatch>
           ))}
         </div>
       </div>

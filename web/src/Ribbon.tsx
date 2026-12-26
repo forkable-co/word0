@@ -11,6 +11,12 @@ import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
 import { addRecentFont, getRecentFonts } from "./recentFonts";
+import { Button, IconButton, ToolbarButton, Swatch, Select } from "@forkable-co/ui";
+
+// Render a command's icon (or nothing) for a kit toolbar button.
+function rbIcon(ic?: string) {
+  return ic ? <Icon name={ic} className="rb-icon" /> : undefined;
+}
 
 // Registry-sourced enrichment for the (curated) ribbon buttons: labels/shortcuts
 // from the engine catalog and the live disabled set. The layout stays curated;
@@ -144,24 +150,21 @@ function TableGridButton({
 
   return (
     <>
-      <button
+      <ToolbarButton
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu rb-compact"
+        size="sm"
+        className="ribbon-btn rb-has-menu"
+        icon={rbIcon(ic)}
+        hideLabel={!!ic}
+        label={item.label}
         title={item.label}
+        hasMenu
+        menuOpen={menu.open}
         disabled={busy}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
         onClick={() => open(!menu.open)}
       >
-        {ic ? (
-          <Icon name={ic} className="rb-icon" />
-        ) : (
-          <span className="rb-label">{item.label}</span>
-        )}
-        <span className="rb-caret" aria-hidden>
-          ▾
-        </span>
-      </button>
+        {ic ? null : item.label}
+      </ToolbarButton>
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="table-grid-menu">
           <div className="table-grid-caption">
@@ -220,32 +223,30 @@ function SymbolGridButton({
   const ic = item.icon ?? iconForCommand(item.command) ?? undefined;
   return (
     <>
-      <button
+      <ToolbarButton
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu rb-compact"
+        size="sm"
+        className="ribbon-btn rb-has-menu"
+        icon={rbIcon(ic)}
+        hideLabel={!!ic}
+        label={item.label}
         title={item.label}
+        hasMenu
+        menuOpen={menu.open}
         disabled={busy}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic ? (
-          <Icon name={ic} className="rb-icon" />
-        ) : (
-          <span className="rb-label">{item.label}</span>
-        )}
-        <span className="rb-caret" aria-hidden>
-          ▾
-        </span>
-      </button>
+        {ic ? null : item.label}
+      </ToolbarButton>
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="symbol-grid-menu">
           <div className="symbol-grid">
             {SYMBOLS.map((ch) => (
-              <button
+              <Swatch
                 key={ch}
+                size="sm"
                 className="symbol-cell"
-                aria-label={`Insert ${ch}`}
+                label={`Insert ${ch}`}
                 disabled={busy}
                 onClick={() => {
                   menu.setOpen(false);
@@ -253,7 +254,7 @@ function SymbolGridButton({
                 }}
               >
                 {ch}
-              </button>
+              </Swatch>
             ))}
           </div>
         </MenuPortal>
@@ -282,36 +283,34 @@ function PageColorButton({
   };
   return (
     <>
-      <button
+      <ToolbarButton
         ref={menu.btnRef}
-        className="ribbon-btn rb-has-menu rb-compact"
+        size="sm"
+        className="ribbon-btn rb-has-menu"
+        icon={rbIcon(ic)}
+        hideLabel={!!ic}
+        label={item.label}
         title={item.label}
+        hasMenu
+        menuOpen={menu.open}
         disabled={busy}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic ? (
-          <Icon name={ic} className="rb-icon" />
-        ) : (
-          <span className="rb-label">{item.label}</span>
-        )}
-        <span className="rb-caret" aria-hidden>
-          ▾
-        </span>
-      </button>
+        {ic ? null : item.label}
+      </ToolbarButton>
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
-          <button className="color-reset" disabled={busy} onClick={() => pick(null)}>
+          <Button variant="ghost" size="sm" className="color-reset" disabled={busy} onClick={() => pick(null)}>
             No Color
-          </button>
+          </Button>
           <div className="color-grid">
             {PALETTE.map((c) => (
-              <button
+              <Swatch
                 key={c}
+                size="sm"
                 className="color-swatch"
-                style={{ background: `#${c}` }}
-                aria-label={`#${c}`}
+                color={`#${c}`}
+                label={`#${c}`}
                 disabled={busy}
                 onClick={() => pick(c)}
               />
@@ -496,18 +495,18 @@ function RibbonButtonView({
   if (item.pane) {
     const pane = item.pane;
     return (
-      <button
-        className="ribbon-btn rb-compact"
+      <ToolbarButton
+        size="sm"
+        className="ribbon-btn"
+        icon={rbIcon(ic)}
+        hideLabel={!!ic}
+        label={item.label}
         title={item.label}
         disabled={busy}
         onClick={() => onTogglePane(pane)}
       >
-        {ic ? (
-          <Icon name={ic} className="rb-icon" />
-        ) : (
-          <span className="rb-label">{item.label}</span>
-        )}
-      </button>
+        {ic ? null : item.label}
+      </ToolbarButton>
     );
   }
 
@@ -515,18 +514,18 @@ function RibbonButtonView({
   if (item.dialog) {
     const dialog = item.dialog;
     return (
-      <button
-        className="ribbon-btn rb-compact"
+      <ToolbarButton
+        size="sm"
+        className="ribbon-btn"
+        icon={rbIcon(ic)}
+        hideLabel={!!ic}
+        label={item.label}
         title={item.label}
         disabled={busy}
         onClick={() => onOpenDialog(dialog)}
       >
-        {ic ? (
-          <Icon name={ic} className="rb-icon" />
-        ) : (
-          <span className="rb-label">{item.label}</span>
-        )}
-      </button>
+        {ic ? null : item.label}
+      </ToolbarButton>
     );
   }
 
@@ -546,24 +545,21 @@ function RibbonButtonView({
   if (item.choices) {
     return (
       <>
-        <button
+        <ToolbarButton
           ref={menu.btnRef}
-          className="ribbon-btn rb-has-menu rb-compact"
+          size="sm"
+          className="ribbon-btn rb-has-menu"
+          icon={rbIcon(ic)}
+          hideLabel={!!ic}
+          label={item.label}
           title={tip}
+          hasMenu
+          menuOpen={menu.open}
           disabled={busy || unavailable}
-          aria-haspopup="menu"
-          aria-expanded={menu.open}
           onClick={() => menu.setOpen(!menu.open)}
         >
-          {ic ? (
-            <Icon name={ic} className="rb-icon" />
-          ) : (
-            <span className="rb-label">{item.label}</span>
-          )}
-          <span className="rb-caret" aria-hidden>
-            ▾
-          </span>
-        </button>
+          {ic ? null : item.label}
+        </ToolbarButton>
         {menu.open && (
           <RibbonMenu
             anchor={menu.btnRef.current}
@@ -581,18 +577,18 @@ function RibbonButtonView({
   }
 
   return (
-    <button
-      className="ribbon-btn rb-compact"
+    <ToolbarButton
+      size="sm"
+      className="ribbon-btn"
+      icon={rbIcon(ic)}
+      hideLabel={!!ic}
+      label={item.label}
       title={tip}
       disabled={busy || unavailable || disabledByEngine}
       onClick={() => onCommand(item.command)}
     >
-      {ic ? (
-        <Icon name={ic} className="rb-icon" />
-      ) : (
-        <span className="rb-label">{item.label}</span>
-      )}
-    </button>
+      {ic ? null : item.label}
+    </ToolbarButton>
   );
 }
 
@@ -650,21 +646,17 @@ function FbMenu({
   const menu = useMenu();
   return (
     <>
-      <button
+      <ToolbarButton
         ref={menu.btnRef}
+        size="sm"
         className="fb-btn fb-menu-btn"
-        title={title}
-        aria-label={title}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
+        icon={icon ? <Icon name={icon} /> : <span>{glyph}</span>}
+        label={title}
+        hasMenu
+        menuOpen={menu.open}
         disabled={busy}
         onClick={() => menu.setOpen(!menu.open)}
-      >
-        {icon ? <Icon name={icon} /> : <span>{glyph}</span>}
-        <span className="rb-caret" aria-hidden>
-          ▾
-        </span>
-      </button>
+      />
       {menu.open && (
         <RibbonMenu
           anchor={menu.btnRef.current}
@@ -714,35 +706,34 @@ function ColorButton({
   };
   return (
     <>
-      <button
+      <ToolbarButton
         ref={menu.btnRef}
+        size="sm"
         className="fb-btn fb-menu-btn"
-        title={title}
-        aria-label={title}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
+        icon={
+          <span className="color-glyph" style={underline ? { borderBottom: `3px solid ${underline}` } : undefined}>
+            {glyph}
+          </span>
+        }
+        label={title}
+        hasMenu
+        menuOpen={menu.open}
         disabled={busy}
         onClick={() => menu.setOpen(!menu.open)}
-      >
-        <span className="color-glyph" style={underline ? { borderBottom: `3px solid ${underline}` } : undefined}>
-          {glyph}
-        </span>
-        <span className="rb-caret" aria-hidden>
-          ▾
-        </span>
-      </button>
+      />
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
-          <button className="color-reset" disabled={busy} onClick={() => pick(resetValue)}>
+          <Button variant="ghost" size="sm" className="color-reset" disabled={busy} onClick={() => pick(resetValue)}>
             {resetLabel}
-          </button>
+          </Button>
           <div className="color-grid">
             {PALETTE.map((c) => (
-              <button
+              <Swatch
                 key={c}
+                size="sm"
                 className="color-swatch"
-                style={{ background: `#${c}` }}
-                aria-label={`#${c}`}
+                color={`#${c}`}
+                label={`#${c}`}
                 disabled={busy}
                 onClick={() => pick(c)}
               />
@@ -757,9 +748,7 @@ function ColorButton({
 // A small group dialog launcher (the arrow in a Word ribbon group's corner).
 function GroupLauncher({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button className="group-launcher" title={label} aria-label={label} onClick={onClick}>
-      ⌄
-    </button>
+    <IconButton size="sm" className="group-launcher" icon={<span>⌄</span>} label={label} onClick={onClick} />
   );
 }
 
@@ -824,46 +813,47 @@ function FormatBar({
   const toggle = (on: boolean | undefined, id: string, label: string, glyph: string, style?: React.CSSProperties) => {
     const { title, disabledByEngine } = enrichButton(enrich, id, label);
     return (
-      <button
-        className={`fb-btn fb-toggle${on ? " active" : ""}`}
+      <IconButton
+        size="sm"
+        className="fb-btn"
+        icon={face(id, glyph, style)}
+        label={label}
         title={title}
-        aria-label={label}
-        aria-pressed={!!on}
+        pressed={!!on}
         disabled={busy || disabledByEngine}
         onClick={() => onCommand(id)}
-      >
-        {face(id, glyph, style)}
-      </button>
+      />
     );
   };
 
   const action = (id: string, label: string, glyph: string) => {
     const { title, disabledByEngine } = enrichButton(enrich, id, label);
     return (
-      <button
+      <IconButton
+        size="sm"
         className="fb-btn"
+        icon={face(id, glyph)}
+        label={label}
         title={title}
-        aria-label={label}
         disabled={busy || disabledByEngine}
         onClick={() => onCommand(id)}
-      >
-        {face(id, glyph)}
-      </button>
+      />
     );
   };
 
   const big = (id: string, label: string) => {
     const { title, disabledByEngine } = enrichButton(enrich, id, label);
     return (
-      <button
-        className="ribbon-btn has-icon"
+      <ToolbarButton
+        big
+        className="ribbon-btn"
+        icon={<Icon name={iconForCommand(id) ?? "paste"} className="rb-icon" />}
         title={title}
         disabled={busy || disabledByEngine}
         onClick={() => onCommand(id)}
       >
-        <Icon name={iconForCommand(id) ?? "paste"} className="rb-icon" />
-        <span className="rb-label">{label}</span>
-      </button>
+        {label}
+      </ToolbarButton>
     );
   };
 
@@ -886,58 +876,35 @@ function FormatBar({
       <div className="ribbon-group">
         <div className="fb-rows">
           <div className="fb-row">
-            <select
+            <Select
               className="fb-select fb-font"
-              title="Font"
+              ariaLabel="Font"
+              placeholder={font || "Font"}
               value={fontFamilies.includes(font) ? font : ""}
               disabled={busy}
-              onChange={(e) => applyFont(e.target.value)}
-            >
-              <option value="" disabled>
-                {font || "Font"}
-              </option>
-              {fontRecents.length > 0 && (
-                <optgroup label="Recent">
-                  {fontRecents.map((n) => (
-                    <option key={`r-${n}`} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {fontRenderable.length > 0 && (
-                <optgroup label="Renders live">
-                  {fontRenderable.map((n) => (
-                    <option key={`live-${n}`} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              <optgroup label={fontRenderable.length > 0 ? "Other fonts" : "All fonts"}>
-                {fontRest.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-            <select
+              options={[
+                ...(fontRecents.length > 0
+                  ? [{ label: "Recent", options: fontRecents.map((n) => ({ value: n, label: n })) }]
+                  : []),
+                ...(fontRenderable.length > 0
+                  ? [{ label: "Renders live", options: fontRenderable.map((n) => ({ value: n, label: n })) }]
+                  : []),
+                {
+                  label: fontRenderable.length > 0 ? "Other fonts" : "All fonts",
+                  options: fontRest.map((n) => ({ value: n, label: n })),
+                },
+              ]}
+              onChange={(v) => applyFont(v)}
+            />
+            <Select
               className="fb-select fb-size"
-              title="Font size"
+              ariaLabel="Font size"
+              placeholder={size !== null ? String(size) : "—"}
               value={size !== null && FB_SIZES.includes(size) ? String(size) : ""}
               disabled={busy}
-              onChange={(e) => e.target.value && onCommand("format.size", { size: Number(e.target.value) })}
-            >
-              <option value="" disabled>
-                {size ?? "—"}
-              </option>
-              {FB_SIZES.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              options={FB_SIZES.map((n) => ({ value: String(n), label: String(n) }))}
+              onChange={(v) => v && onCommand("format.size", { size: Number(v) })}
+            />
             {action("format.growFont", "Grow font", "A▴")}
             {action("format.shrinkFont", "Shrink font", "A▾")}
             <FbMenu
@@ -988,24 +955,22 @@ function FormatBar({
           <div className="fb-row">
             {action("para.bullets", "Bullets", "•")}
             {action("para.numbering", "Numbering", "1.")}
-            <button
+            <IconButton
+              size="sm"
               className="fb-btn"
-              title="Define New Bullet"
-              aria-label="Define New Bullet"
+              icon={<span>•+</span>}
+              label="Define New Bullet"
               disabled={busy}
               onClick={() => onOpenDialog("defineBullet")}
-            >
-              <span>•+</span>
-            </button>
-            <button
+            />
+            <IconButton
+              size="sm"
               className="fb-btn"
-              title="Define New Number Format"
-              aria-label="Define New Number Format"
+              icon={<span>1+</span>}
+              label="Define New Number Format"
               disabled={busy}
               onClick={() => onOpenDialog("defineNumber")}
-            >
-              <span>1+</span>
-            </button>
+            />
           </div>
           <div className="fb-row">
             {toggle(align === "left", "para.alignLeft", "Align left", "⬅")}
@@ -1020,24 +985,22 @@ function FormatBar({
               busy={busy}
               onPick={(params) => onCommand("para.lineSpacing", params)}
             />
-            <button
+            <IconButton
+              size="sm"
               className="fb-btn"
-              title="Borders and Shading"
-              aria-label="Borders and Shading"
+              icon={iconForCommand("borders") ? <Icon name="borders" /> : <span>▦</span>}
+              label="Borders and Shading"
               disabled={busy}
               onClick={() => onOpenDialog("bordersShading")}
-            >
-              {iconForCommand("borders") ? <Icon name="borders" /> : <span>▦</span>}
-            </button>
-            <button
+            />
+            <IconButton
+              size="sm"
               className="fb-btn"
-              title="Tabs"
-              aria-label="Tabs"
+              icon={<span>↹</span>}
+              label="Tabs"
               disabled={busy}
               onClick={() => onOpenDialog("tabs")}
-            >
-              <span>↹</span>
-            </button>
+            />
           </div>
         </div>
         <div className="ribbon-group-name">
@@ -1049,15 +1012,17 @@ function FormatBar({
       <div className="ribbon-group">
         <div className="fb-styles">
           {galleryStyles.map((s) => (
-            <button
+            <ToolbarButton
               key={s}
-              className={`fb-style${styleName === s ? " active" : ""}`}
+              size="sm"
+              className="fb-style"
               title={s}
+              pressed={styleName === s}
               disabled={busy}
               onClick={() => onCommand("styles.apply", { style: s })}
             >
               {s}
-            </button>
+            </ToolbarButton>
           ))}
         </div>
         <div className="ribbon-group-name">
@@ -1069,15 +1034,9 @@ function FormatBar({
       <div className="ribbon-group">
         <div className="fb-rows">
           <div className="fb-row">
-            <button className="fb-btn" title="Find (Ctrl/Cmd+F)" disabled={busy} onClick={() => onOpenFind("find")}>
-              <Icon name="find" />
-            </button>
-            <button className="fb-btn" title="Replace (Ctrl/Cmd+H)" disabled={busy} onClick={() => onOpenFind("replace")}>
-              <Icon name="replace" />
-            </button>
-            <button className="fb-btn" title="Go To (F5)" aria-label="Go To" disabled={busy} onClick={() => onOpenDialog("goto")}>
-              <span>→|</span>
-            </button>
+            <IconButton size="sm" className="fb-btn" icon={<Icon name="find" />} label="Find (Ctrl/Cmd+F)" disabled={busy} onClick={() => onOpenFind("find")} />
+            <IconButton size="sm" className="fb-btn" icon={<Icon name="replace" />} label="Replace (Ctrl/Cmd+H)" disabled={busy} onClick={() => onOpenFind("replace")} />
+            <IconButton size="sm" className="fb-btn" icon={<span>→|</span>} label="Go To (F5)" disabled={busy} onClick={() => onOpenDialog("goto")} />
             {action("select.all", "Select all", "▣")}
           </div>
         </div>

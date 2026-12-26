@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button, Checkbox, Select, Slider, Textarea, TextField } from "@forkable-co/ui";
+import { Button, Checkbox, IconButton, Select, Slider, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -116,12 +116,12 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
         </h1>
         <p className="auth-tagline">Your documents, beautifully in order.</p>
         <div className="tabs">
-          <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>
+          <ToolbarButton className={mode === "login" ? "on" : ""} pressed={mode === "login"} onClick={() => setMode("login")}>
             Log in
-          </button>
-          <button type="button" className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>
+          </ToolbarButton>
+          <ToolbarButton className={mode === "signup" ? "on" : ""} pressed={mode === "signup"} onClick={() => setMode("signup")}>
             Sign up
-          </button>
+          </ToolbarButton>
         </div>
         {mode === "signup" && (
           <>
@@ -323,9 +323,9 @@ function StartScreen({
       <h1 className="start-greeting">{greeting()}</h1>
       <div className="start-section-head">
         <h2>New</h2>
-        <button type="button" className="linklike" onClick={onMoreTemplates}>
+        <Button variant="link" className="linklike" onClick={onMoreTemplates}>
           More templates →
-        </button>
+        </Button>
       </div>
       <TemplateGallery limit={HOME_TEMPLATES} onCreated={onCreated} onError={onError} />
       <p className="muted start-recent-hint">
@@ -855,24 +855,22 @@ function Editor({
             <span className="autosave-label">AutoSave</span>
           </span>
           <span className="qat-sep" aria-hidden />
-          <button
+          <IconButton
             className="qat-btn"
+            icon={<Icon name="undo" />}
             title="Undo (Ctrl/Cmd+Z)"
-            aria-label="Undo"
+            label="Undo"
             disabled={!doc || busy}
             onClick={() => run("edit.undo", {})}
-          >
-            <Icon name="undo" />
-          </button>
-          <button
+          />
+          <IconButton
             className="qat-btn"
+            icon={<Icon name="redo" />}
             title="Redo (Ctrl/Cmd+Shift+Z)"
-            aria-label="Redo"
+            label="Redo"
             disabled={!doc || busy}
             onClick={() => run("edit.redo", {})}
-          >
-            <Icon name="redo" />
-          </button>
+          />
         </div>
         <div className="doc-title">
           <span className="doc-title-name">{title}</span>
@@ -880,20 +878,21 @@ function Editor({
         </div>
         <div className="account">
           <ThemeToggle />
-          <button
+          <Button
+            variant="ghost"
             className="pill"
             title="Find and replace (Ctrl/Cmd+F)"
             disabled={!doc}
             onClick={() => setFindMode((m) => (m ? null : "find"))}
           >
             Find
-          </button>
+          </Button>
           <span className="tenant-chip" title={`tenant ${user.tenant_id}`}>
             {user.tenant_id.slice(0, 2).toUpperCase()}
           </span>
-          <button className="link" onClick={onLogout}>
+          <Button variant="link" className="link" onClick={onLogout}>
             Log out
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -1011,14 +1010,14 @@ function Editor({
                 <iframe className="doc-pdf" title="Rendered document" src={api.pdfUrl(id, doc.version)} />
               )}
               <form className="composer" onSubmit={insertText}>
-                <input
+                <TextField
                   placeholder="Type to insert at the cursor…"
                   value={insert}
                   onChange={(e) => setInsert(e.target.value)}
                 />
-                <button type="submit" className="primary" disabled={busy || !insert.trim()}>
+                <Button variant="primary" type="submit" className="primary" disabled={busy || !insert.trim()}>
                   {busy ? "…" : "Insert"}
-                </button>
+                </Button>
               </form>
               {notice && <p className="notice">{notice}</p>}
               {error && <p className="error">{error}</p>}
@@ -1149,26 +1148,25 @@ function Editor({
         </div>
         <div className="status-right">
           <div className="view-toggle" title="Document view">
-            <button className={view === "pages" ? "on" : ""} onClick={() => setView("pages")}>
+            <ToolbarButton className={view === "pages" ? "on" : ""} pressed={view === "pages"} onClick={() => setView("pages")}>
               Pages
-            </button>
-            <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>
+            </ToolbarButton>
+            <ToolbarButton className={view === "text" ? "on" : ""} pressed={view === "text"} onClick={() => setView("text")}>
               Text
-            </button>
-            <button className={view === "pdf" ? "on" : ""} onClick={() => setView("pdf")}>
+            </ToolbarButton>
+            <ToolbarButton className={view === "pdf" ? "on" : ""} pressed={view === "pdf"} onClick={() => setView("pdf")}>
               PDF
-            </button>
+            </ToolbarButton>
           </div>
           {view === "pages" && (
             <div className="zoom" title="Zoom">
-              <button
+              <IconButton
                 className="zoom-btn"
-                aria-label="Zoom out"
+                icon={<span>−</span>}
+                label="Zoom out"
                 disabled={zoom <= 0.5}
                 onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
-              >
-                −
-              </button>
+              />
               <Slider
                 className="zoom-slider"
                 min={50}
@@ -1178,14 +1176,13 @@ function Editor({
                 ariaLabel="Zoom"
                 onValueChange={(v) => setZoom(Math.round(v) / 100)}
               />
-              <button
+              <IconButton
                 className="zoom-btn"
-                aria-label="Zoom in"
+                icon={<span>+</span>}
+                label="Zoom in"
                 disabled={zoom >= 2}
                 onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
-              >
-                +
-              </button>
+              />
               <span className="zoom-val">{Math.round(zoom * 100)}%</span>
             </div>
           )}
@@ -1321,9 +1318,7 @@ function StylesPane({
     <aside className="styles-pane" aria-label="Styles">
       <div className="styles-head">
         <span>Styles</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close styles">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close styles" />
       </div>
       <div className="styles-new">
         <Button variant="primary" disabled={busy} onClick={onNew}>
@@ -1347,25 +1342,25 @@ function StylesPane({
                   {s.kind === "character" ? "a" : "¶"}
                 </span>
               </button>
-              <button
+              <IconButton
+                size="sm"
                 className="styles-action"
+                icon={<span>✎</span>}
                 disabled={busy}
                 onClick={() => onModify(s)}
-                aria-label={`Modify ${s.name}`}
+                label={`Modify ${s.name}`}
                 title="Modify style"
-              >
-                ✎
-              </button>
+              />
               {!s.builtin && (
-                <button
+                <IconButton
+                  size="sm"
                   className="styles-action styles-del"
+                  icon={<span>×</span>}
                   disabled={busy}
                   onClick={() => onDelete(s)}
-                  aria-label={`Delete ${s.name}`}
+                  label={`Delete ${s.name}`}
                   title="Delete style"
-                >
-                  ×
-                </button>
+                />
               )}
             </li>
           ))
@@ -1428,9 +1423,7 @@ function ReviewPane({
     <aside className="review-pane" aria-label="Reviewing">
       <div className="review-head">
         <span>Reviewing</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close reviewing">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close reviewing" />
       </div>
       <div className="review-toolbar">
         <Checkbox label="Track changes" checked={tracking} disabled={busy} onCheckedChange={onToggleTracking} />
@@ -1458,12 +1451,8 @@ function ReviewPane({
                 {c.text && <span className="review-text">{c.text}</span>}
               </button>
               <div className="review-item-actions">
-                <button className="styles-action" disabled={busy} onClick={() => onAccept(c)} aria-label="Accept change" title="Accept">
-                  ✓
-                </button>
-                <button className="styles-action" disabled={busy} onClick={() => onReject(c)} aria-label="Reject change" title="Reject">
-                  ✗
-                </button>
+                <IconButton size="sm" className="styles-action" icon={<span>✓</span>} disabled={busy} onClick={() => onAccept(c)} label="Accept change" title="Accept" />
+                <IconButton size="sm" className="styles-action" icon={<span>✗</span>} disabled={busy} onClick={() => onReject(c)} label="Reject change" title="Reject" />
               </div>
             </li>
           ))
@@ -1510,9 +1499,7 @@ function RestrictPane({
     <aside className="restrict-pane" aria-label="Restrict editing">
       <div className="review-head">
         <span>Restrict Editing</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close restrict editing">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close restrict editing" />
       </div>
       <div className="restrict-body">
         <fieldset className="dlg-effects">
@@ -1566,9 +1553,7 @@ function A11yPane({
     <aside className="a11y-pane" aria-label="Accessibility">
       <div className="review-head">
         <span>Accessibility</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close accessibility">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close accessibility" />
       </div>
       <ul className="a11y-list">
         {ok && issues.length === 0 ? (
@@ -1583,14 +1568,14 @@ function A11yPane({
               {issue.fix && <p className="a11y-fix">{issue.fix}</p>}
               <div className="a11y-item-actions">
                 {issue.select && (
-                  <button className="link" disabled={busy} onClick={() => onSelect(issue)}>
+                  <Button variant="link" className="link" disabled={busy} onClick={() => onSelect(issue)}>
                     Show
-                  </button>
+                  </Button>
                 )}
                 {issue.action && (
-                  <button className="link" disabled={busy} onClick={() => onFix(issue)}>
+                  <Button variant="link" className="link" disabled={busy} onClick={() => onFix(issue)}>
                     {issue.action.label}
-                  </button>
+                  </Button>
                 )}
               </div>
             </li>
@@ -1622,9 +1607,7 @@ function AltTextPane({
     <aside className="alt-text-pane" aria-label="Alt Text">
       <div className="review-head">
         <span>Alt Text</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close alt text">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close alt text" />
       </div>
       <ul className="alt-text-list">
         {objects.length === 0 ? (
@@ -1673,9 +1656,9 @@ function AltTextRow({
           {object.kind}
           {object.floating ? " · floating" : ""}
         </span>
-        <button className="link" disabled={busy} onClick={onSelect}>
+        <Button variant="link" className="link" disabled={busy} onClick={onSelect}>
           Show
-        </button>
+        </Button>
       </div>
       <Checkbox
         className="alt-text-decorative"
@@ -1732,9 +1715,7 @@ function ProofingPane({
     <aside className="proofing-pane" aria-label="Spelling and grammar">
       <div className="review-head">
         <span>Spelling &amp; Grammar</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close proofing">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close proofing" />
       </div>
       <ul className="proofing-list">
         {issues.length === 0 ? (
@@ -1759,13 +1740,13 @@ function ProofingPane({
                 </div>
               )}
               <div className="a11y-item-actions">
-                <button className="link" disabled={busy} onClick={() => onIgnore(it)}>
+                <Button variant="link" className="link" disabled={busy} onClick={() => onIgnore(it)}>
                   Ignore all
-                </button>
+                </Button>
                 {it.kind === "spelling" && (
-                  <button className="link" disabled={busy} onClick={() => onAdd(it)}>
+                  <Button variant="link" className="link" disabled={busy} onClick={() => onAdd(it)}>
                     Add to dictionary
-                  </button>
+                  </Button>
                 )}
               </div>
             </li>
@@ -1789,14 +1770,13 @@ function ThemeToggle() {
     }
   }, [dark]);
   return (
-    <button
+    <IconButton
       className="qat-btn"
+      icon={<span>{dark ? "☀" : "☾"}</span>}
       title={dark ? "Switch to light theme" : "Switch to dark theme"}
-      aria-label="Toggle theme"
+      label="Toggle theme"
       onClick={() => setDark((d) => !d)}
-    >
-      {dark ? "☀" : "☾"}
-    </button>
+    />
   );
 }
 
@@ -1916,9 +1896,7 @@ function CommentsPane({
     <aside className="comments-pane" aria-label="Comments">
       <div className="comments-head">
         <span>Comments</span>
-        <button className="modal-x" onClick={onClose} aria-label="Close comments">
-          ×
-        </button>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close comments" />
       </div>
       <div className="comments-new">
         <Textarea
@@ -1945,12 +1923,12 @@ function CommentsPane({
               </div>
               <div className="comment-text">{c.text}</div>
               <div className="comment-actions">
-                <button className="link" disabled={busy} onClick={() => toggleResolved(c)}>
+                <Button variant="link" className="link" disabled={busy} onClick={() => toggleResolved(c)}>
                   {c.resolved ? "Reopen" : "Resolve"}
-                </button>
-                <button className="link" disabled={busy} onClick={() => remove(c)}>
+                </Button>
+                <Button variant="link" className="link" disabled={busy} onClick={() => remove(c)}>
                   Delete
-                </button>
+                </Button>
               </div>
             </div>
           ))
@@ -2015,27 +1993,27 @@ function Backstage({
         <span className="brand-mark backstage-brand" aria-label="word0">
           word0<span className="brand-dot" aria-hidden>.</span>
         </span>
-        <button className="backstage-back" onClick={onClose} title="Close (Esc)">
+        <Button variant="ghost" className="backstage-back" onClick={onClose} title="Close (Esc)">
           ← Back
-        </button>
-        <button className={pane === "home" ? "on" : ""} onClick={() => setPane("home")}>
+        </Button>
+        <ToolbarButton className={pane === "home" ? "on" : ""} pressed={pane === "home"} onClick={() => setPane("home")}>
           Home
-        </button>
-        <button className={pane === "new" ? "on" : ""} onClick={() => setPane("new")}>
+        </ToolbarButton>
+        <ToolbarButton className={pane === "new" ? "on" : ""} pressed={pane === "new"} onClick={() => setPane("new")}>
           New
-        </button>
-        <button className={pane === "open" ? "on" : ""} onClick={() => setPane("open")}>
+        </ToolbarButton>
+        <ToolbarButton className={pane === "open" ? "on" : ""} pressed={pane === "open"} onClick={() => setPane("open")}>
           Open
-        </button>
+        </ToolbarButton>
         {id && (
-          <button className={pane === "info" ? "on" : ""} onClick={() => setPane("info")}>
+          <ToolbarButton className={pane === "info" ? "on" : ""} pressed={pane === "info"} onClick={() => setPane("info")}>
             Info
-          </button>
+          </ToolbarButton>
         )}
         {id && canLocalFiles && (
-          <button className="backstage-link" onClick={onSaveLocal}>
+          <Button variant="link" className="backstage-link" onClick={onSaveLocal}>
             Save to file
-          </button>
+          </Button>
         )}
         {id && (
           <a className="backstage-link" href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>
@@ -2060,9 +2038,9 @@ function Backstage({
             <h1 className="start-greeting">{greeting()}</h1>
             <div className="start-section-head">
               <h2>New</h2>
-              <button type="button" className="linklike" onClick={() => setPane("new")}>
+              <Button variant="link" className="linklike" onClick={() => setPane("new")}>
                 More templates →
-              </button>
+              </Button>
             </div>
             <TemplateGallery limit={HOME_TEMPLATES} onCreated={onUpload} onError={onError} />
             <h2>Recent</h2>
@@ -2145,9 +2123,9 @@ function Backstage({
             <h1>Open</h1>
             <div className="backstage-actions">
               {canLocalFiles ? (
-                <button type="button" className="upload" onClick={onOpenLocal}>
+                <Button variant="ghost" className="upload" onClick={onOpenLocal}>
                   Browse your computer…
-                </button>
+                </Button>
               ) : (
                 <Uploader onCreated={onUpload} onError={onError} label="Browse your computer…" />
               )}
@@ -2275,40 +2253,38 @@ function NavPane({
   if (collapsed) {
     return (
       <aside className="navpane collapsed">
-        <button
+        <IconButton
           className="navpane-collapse"
+          icon={<span>»</span>}
           onClick={() => setCollapsed(false)}
           title="Expand navigation"
-          aria-label="Expand navigation pane"
+          label="Expand navigation pane"
           aria-expanded={false}
-        >
-          »
-        </button>
+        />
       </aside>
     );
   }
 
   return (
     <aside className="navpane">
-      <button
+      <IconButton
         className="navpane-collapse"
+        icon={<span>«</span>}
         onClick={() => setCollapsed(true)}
         title="Collapse navigation"
-        aria-label="Collapse navigation pane"
+        label="Collapse navigation pane"
         aria-expanded={true}
-      >
-        «
-      </button>
+      />
       <nav className="navpane-tabs">
-        <button className={tab === "docs" ? "on" : ""} onClick={() => setTab("docs")}>
+        <ToolbarButton className={tab === "docs" ? "on" : ""} pressed={tab === "docs"} onClick={() => setTab("docs")}>
           Documents
-        </button>
-        <button className={tab === "headings" ? "on" : ""} onClick={() => setTab("headings")}>
+        </ToolbarButton>
+        <ToolbarButton className={tab === "headings" ? "on" : ""} pressed={tab === "headings"} onClick={() => setTab("headings")}>
           Headings
-        </button>
-        <button className={tab === "pages" ? "on" : ""} onClick={() => setTab("pages")}>
+        </ToolbarButton>
+        <ToolbarButton className={tab === "pages" ? "on" : ""} pressed={tab === "pages"} onClick={() => setTab("pages")}>
           Pages
-        </button>
+        </ToolbarButton>
       </nav>
 
       {tab === "docs" && (
@@ -2480,7 +2456,7 @@ function FindReplace({
   return (
     <div className="findbar" role="search">
       <div className="findbar-row">
-        <input
+        <TextField
           ref={findInputRef}
           className="findbar-input"
           placeholder="Find"
@@ -2490,50 +2466,49 @@ function FindReplace({
           aria-label="Find"
         />
         <span className="findbar-status muted">{status}</span>
-        <button className="tool-btn" title="Previous (Shift+Enter)" onClick={() => step(-1)}>
-          ↑
-        </button>
-        <button className="tool-btn" title="Next (Enter)" onClick={() => step(1)}>
-          ↓
-        </button>
-        <label className="findbar-opt" title="Match case">
-          <input
-            type="checkbox"
-            checked={opts.matchCase}
-            onChange={(e) => setOpts({ ...opts, matchCase: e.target.checked })}
-          />
+        <IconButton size="sm" className="tool-btn" icon={<span>↑</span>} title="Previous (Shift+Enter)" label="Previous (Shift+Enter)" onClick={() => step(-1)} />
+        <IconButton size="sm" className="tool-btn" icon={<span>↓</span>} title="Next (Enter)" label="Next (Enter)" onClick={() => step(1)} />
+        <ToolbarButton
+          size="sm"
+          className="findbar-opt"
+          title="Match case"
+          pressed={opts.matchCase}
+          onClick={() => setOpts({ ...opts, matchCase: !opts.matchCase })}
+        >
           Aa
-        </label>
-        <label className="findbar-opt" title="Whole word">
-          <input
-            type="checkbox"
-            checked={opts.wholeWord}
-            onChange={(e) => setOpts({ ...opts, wholeWord: e.target.checked })}
-          />
+        </ToolbarButton>
+        <ToolbarButton
+          size="sm"
+          className="findbar-opt"
+          title="Whole word"
+          pressed={opts.wholeWord}
+          onClick={() => setOpts({ ...opts, wholeWord: !opts.wholeWord })}
+        >
           W
-        </label>
-        <label className="findbar-opt" title="Regular expression">
-          <input
-            type="checkbox"
-            checked={opts.regex}
-            onChange={(e) => setOpts({ ...opts, regex: e.target.checked })}
-          />
+        </ToolbarButton>
+        <ToolbarButton
+          size="sm"
+          className="findbar-opt"
+          title="Regular expression"
+          pressed={opts.regex}
+          onClick={() => setOpts({ ...opts, regex: !opts.regex })}
+        >
           .*
-        </label>
-        <button
+        </ToolbarButton>
+        <ToolbarButton
+          size="sm"
           className="tool-btn"
+          icon={<span>{mode === "replace" ? "▾" : "▸"}</span>}
           title={mode === "replace" ? "Hide replace" : "Show replace"}
           onClick={() => setMode(mode === "replace" ? "find" : "replace")}
         >
-          {mode === "replace" ? "▾" : "▸"} Replace
-        </button>
-        <button className="tool-btn" title="Close (Esc)" onClick={onClose}>
-          ✕
-        </button>
+          Replace
+        </ToolbarButton>
+        <IconButton size="sm" className="tool-btn" icon={<span>✕</span>} title="Close (Esc)" label="Close (Esc)" onClick={onClose} />
       </div>
       {mode === "replace" && (
         <div className="findbar-row">
-          <input
+          <TextField
             className="findbar-input"
             placeholder="Replace with"
             value={replaceWith}
@@ -2546,12 +2521,12 @@ function FindReplace({
             }}
             aria-label="Replace with"
           />
-          <button className="tool-btn" onClick={replaceOne}>
+          <Button variant="ghost" size="sm" className="tool-btn" onClick={replaceOne}>
             Replace
-          </button>
-          <button className="tool-btn" onClick={replaceAll}>
+          </Button>
+          <Button variant="ghost" size="sm" className="tool-btn" onClick={replaceAll}>
             Replace all
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -3633,10 +3608,9 @@ function ContextMenu({
   };
 
   const item = (label: string, icon: string, fn: () => void, disabled = false) => (
-    <button className="ctx-item" disabled={disabled} onClick={run(fn)}>
-      <Icon name={icon} />
-      <span>{label}</span>
-    </button>
+    <ToolbarButton className="ctx-item" icon={<Icon name={icon} />} disabled={disabled} onClick={run(fn)}>
+      {label}
+    </ToolbarButton>
   );
 
   return (
