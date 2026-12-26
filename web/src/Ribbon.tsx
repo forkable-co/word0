@@ -11,7 +11,7 @@ import { Icon } from "./Icon";
 import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
 import { addRecentFont, getRecentFonts } from "./recentFonts";
-import { Button, IconButton, ToolbarButton, Swatch, Select } from "@forkable-co/ui";
+import { Button, IconButton, ToolbarButton, Swatch, Select, Tabs } from "@forkable-co/ui";
 
 // Render a command's icon (or nothing) for a kit toolbar button.
 function rbIcon(ic?: string) {
@@ -402,22 +402,18 @@ export function Ribbon({
 
   return (
     <div className="ribbon">
-      <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
+      <div className="ribbon-tabs">
         <button className="ribbon-file" onClick={onOpenBackstage} title="File">
           File
         </button>
-        {tabs.map((name) => (
-          <button
-            key={name}
-            role="tab"
-            aria-selected={name === current}
-            className={`${name === current ? "on" : ""}${name === TABLE_TAB.name ? " ribbon-tab-contextual" : ""}`}
-            onClick={() => setActiveTab(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </nav>
+        <Tabs
+          variant="line"
+          label="Ribbon tabs"
+          items={tabs.map((name) => ({ value: name, label: name }))}
+          value={current}
+          onValueChange={setActiveTab}
+        />
+      </div>
 
       {current === "Home" ? (
         <FormatBar

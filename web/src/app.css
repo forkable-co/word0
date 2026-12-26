@@ -69,25 +69,8 @@ body {
   font-size: 0.86rem;
   color: var(--muted);
 }
-.tabs {
-  display: flex;
-  gap: 0.2rem;
-  padding: 3px;
-  background: var(--surface-3);
-  border-radius: var(--r);
-}
-/* The login Sign in / Sign up segments are kit ToolbarButton toggles (.ui-tbtn).
-   No kit Tabs/SegmentedControl primitive exists yet, so the raised active-segment
-   look stays app-specific, driven by the kit's data-pressed attribute. */
-.tabs button {
-  flex: 1;
-}
-.tabs button[data-pressed] {
-  background: var(--surface);
-  color: var(--accent-ink);
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
-}
+/* The login Sign in / Sign up toggle is the kit Tabs (variant "segmented"); the
+   track and raised active segment come from the kit. */
 /* Base label layout for word0's own markup. Kit components that render a <label>
    (Checkbox/RadioGroup/FileField → .ui-check/.ui-radio/.ui-file) are excluded:
    they bring their own row layout, and this column reset would otherwise stack
@@ -286,53 +269,30 @@ button.link:hover {
 }
 .ribbon-tabs {
   display: flex;
+  align-items: flex-end;
   gap: 0.1rem;
   padding: 0 0.5rem;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
 }
-.ribbon-tabs button {
+/* The ribbon tab strip is the kit Tabs (variant "line"). The File button is NOT
+   a tab — it opens the backstage — so it stays a native button, styled here. */
+.ribbon-file {
   border: none;
-  background: none;
   padding: 0.5rem 0.8rem;
   font: inherit;
   font-size: 0.85rem;
-  color: var(--muted);
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
-}
-.ribbon-tabs button:hover {
-  color: var(--ink);
-}
-.ribbon-tabs button.on {
-  color: var(--accent-ink);
-  background: var(--surface-2);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
-}
-/* Contextual tab (Table Tools): tinted so it reads as a transient, grouped tab. */
-.ribbon-tab-contextual {
-  color: var(--accent-ink);
-  background: var(--accent-weak);
-  border-top: 2px solid var(--accent);
-  border-top-left-radius: var(--r-sm);
-  border-top-right-radius: var(--r-sm);
-  margin-left: 0.4rem;
-}
-.ribbon-tab-contextual.on {
-  background: var(--accent-weak);
-}
-.ribbon-file {
-  background: var(--accent) !important;
-  color: var(--on-accent) !important;
+  background: var(--accent);
+  color: var(--on-accent);
   border-radius: var(--r-sm) var(--r-sm) 0 0;
-  font-weight: 600;
   margin-right: 0.25rem;
 }
 .ribbon-file:hover {
-  background: var(--accent-hover) !important;
+  background: var(--accent-hover);
 }
 
 /* Backstage (File menu) */
@@ -998,31 +958,14 @@ button.link:hover {
 .comment-actions .link {
   font-size: 0.78rem;
 }
+/* The nav-pane Documents / Headings / Pages strip is the kit Tabs (variant
+   "line"); the underline + active state come from the kit. Only its placement in
+   the pane and the equal-width tabs stay app-specific. */
 .navpane-tabs {
-  display: flex;
-  gap: 0.1rem;
   padding: 0.4rem 0.4rem 0;
-  border-bottom: 1px solid var(--line);
 }
-.navpane-tabs button {
+.navpane-tabs .ui-tab {
   flex: 1;
-  border: none;
-  background: none;
-  padding: 0.4rem 0.3rem;
-  font: inherit;
-  font-size: 0.8rem;
-  color: var(--muted);
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-/* The nav-pane Docs / Headings / Pages are kit ToolbarButton toggles; the
-   underline-tab active look (no kit Tabs primitive yet) is driven by data-pressed,
-   overriding the kit's pressed background so the tab stays a clean underline. */
-.navpane-tabs button[data-pressed] {
-  color: var(--accent-ink);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
-  background: none;
 }
 .navpane-head {
   display: flex;
@@ -2033,15 +1976,7 @@ button.link:hover {
 /* Ribbon command buttons now get their box, hover, pressed and focus styling
    from the kit ToolbarButton / IconButton (themed by word0's azure tokens). */
 
-/* Tab strip: rounded tabs, a slightly stronger active bar, a hover wash. */
-.ribbon-tabs button {
-  border-radius: var(--r-sm) var(--r-sm) 0 0;
-  border-bottom-width: 2.5px;
-}
-.ribbon-tabs button:hover:not(.on) {
-  background: var(--surface-3);
-  color: var(--ink);
-}
+/* Tab strips are the kit Tabs (variant "line"); their look comes from the kit. */
 
 /* Every side pane shares one finished look: a faint header band + tight type. */
 .comments-head,
