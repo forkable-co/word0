@@ -76,17 +76,13 @@ body {
   background: var(--surface-3);
   border-radius: var(--r);
 }
+/* The login Sign in / Sign up segments are kit ToolbarButton toggles (.ui-tbtn).
+   No kit Tabs/SegmentedControl primitive exists yet, so the raised active-segment
+   look stays app-specific, driven by the kit's data-pressed attribute. */
 .tabs button {
   flex: 1;
-  padding: 0.45rem;
-  border: none;
-  background: none;
-  color: var(--muted);
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  font: inherit;
 }
-.tabs button.on {
+.tabs button[data-pressed] {
   background: var(--surface);
   color: var(--accent-ink);
   font-weight: 600;
@@ -235,25 +231,8 @@ button.link:hover {
 .autosave-label {
   color: var(--muted);
 }
-.qat-btn {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border: none;
-  background: none;
-  border-radius: var(--r-sm);
-  color: var(--ink);
-  font-size: 1.05rem;
-  cursor: pointer;
-}
-.qat-btn:hover:not(:disabled) {
-  background: var(--surface-3);
-}
-.qat-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
+/* .qat-btn (quick-access title-bar buttons) are the kit IconButton (.ui-iconbtn);
+   box, hover and disabled come from the kit. The glyph size is set above. */
 .doc-title {
   justify-self: center;
   display: flex;
@@ -279,23 +258,7 @@ button.link:hover {
   align-items: center;
   gap: 0.5rem;
 }
-.pill {
-  padding: 0.3rem 0.8rem;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: 999px;
-  font: inherit;
-  font-size: 0.82rem;
-  cursor: pointer;
-}
-.pill:hover:not(:disabled) {
-  background: var(--surface-3);
-}
-.pill:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+/* .pill (title-bar Find) is the kit Button (ghost); styling comes from the kit. */
 .tenant-chip {
   width: 28px;
   height: 28px;
@@ -428,7 +391,11 @@ button.link:hover {
 .download-formats .backstage-link:hover {
   background: var(--bg);
 }
-.backstage-nav button.on {
+/* The backstage nav items are kit ToolbarButton toggles, but they sit on the
+   dark azure sidebar, so their white-on-accent skin (above) stays app-specific —
+   the kit's default button styling is for a light surface. Drive the active
+   (pressed) state from the kit's data attribute. */
+.backstage-nav button[data-pressed] {
   background: rgba(255, 255, 255, 0.22);
   font-weight: 600;
 }
@@ -555,41 +522,10 @@ button.link:hover {
   color: var(--faint);
   padding-top: 0.35rem;
 }
-.ribbon-btn {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.05rem;
-  border: 1px solid transparent;
-  background: transparent;
-  border-radius: var(--r-sm);
-  padding: 0.3rem 0.5rem;
-  font: inherit;
-  font-size: 0.78rem;
-  color: var(--ink);
-  cursor: pointer;
-  text-align: left;
-  line-height: 1.15;
-}
-.ribbon-btn:hover:not(:disabled) {
-  background: var(--surface-3);
-}
-.ribbon-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.ribbon-btn.armed {
-  border-color: var(--accent);
-  background: var(--accent-weak);
-}
-.ribbon-btn .rb-sub {
-  font-size: 0.66rem;
-  color: var(--faint);
-}
-.ribbon-btn .rb-dots {
-  font-size: 0.66rem;
-  color: var(--accent-ink);
-}
+/* Ribbon command buttons are the kit ToolbarButton / IconButton (.ui-tbtn /
+ * .ui-iconbtn): box, hover, pressed/armed, disabled, the big icon-over-label
+ * stack and the dropdown caret come from the kit (themed by word0's azure
+ * tokens). Only the toolbar's own layout stays app-specific below. */
 
 /* Icons (vendored WordCraft SVGs; currentColor). */
 .icon {
@@ -603,47 +539,7 @@ button.link:hover {
   height: 100%;
   display: block;
 }
-/* Iconned ribbon buttons stack the icon over the label, like WordCraft. */
-.ribbon-btn.has-icon {
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.15rem;
-  min-width: 56px;
-}
-.ribbon-btn.has-icon .rb-label {
-  font-size: 0.7rem;
-}
-.ribbon-btn.rb-small {
-  padding: 0.35rem;
-  min-width: 30px;
-  justify-content: center;
-}
-/* Word Online–style compact ribbon buttons: every command is the same uniform
-   icon button (its name is the tooltip), with a caret when it opens a menu. The
-   text label shows only as a fallback for a command that has no icon, so icons
-   and text never mix at different heights within a group. */
-.ribbon-btn.rb-compact {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 0.1rem;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0.3rem 0.4rem;
-}
-.ribbon-btn.rb-compact .rb-label {
-  font-size: 0.78rem;
-  white-space: nowrap;
-}
-.ribbon-btn.rb-compact .rb-caret {
-  margin-left: 0.05rem;
-}
-.ribbon-btn .rb-icon {
-  color: var(--accent-ink);
-}
-
-/* Home formatting toolbar (Font / Paragraph) */
+/* Home formatting toolbar (Font / Paragraph) layout */
 .formatbar .ribbon-group {
   justify-content: space-between;
 }
@@ -657,70 +553,14 @@ button.link:hover {
   align-items: center;
   gap: 0.2rem;
 }
-.fb-select {
-  height: 28px;
-  padding: 0 0.3rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.82rem;
-}
+/* The ribbon dropdowns are the kit Select (.ui-select); only their widths are
+ * app-specific — border, padding, typography and the popup come from the kit. */
+.fb-select { font-size: 0.82rem; }
 .fb-font {
   width: 130px;
 }
 .fb-size {
-  width: 58px;
-}
-.fb-btn {
-  min-width: 28px;
-  height: 28px;
-  padding: 0 0.4rem;
-  display: inline-grid;
-  place-items: center;
-  border: 1px solid transparent;
-  background: transparent;
-  border-radius: var(--r-sm);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.fb-btn:hover:not(:disabled) {
-  background: var(--surface-3);
-}
-.fb-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.fb-toggle.active {
-  background: var(--accent-weak);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
-/* ─────────────────────── Ribbon dropdown menus ─────────────────────── */
-/* The menu panel is portalled to <body> with fixed positioning (see Ribbon.tsx),
-   so the ribbon's horizontal scroll container never clips it. */
-.rb-has-menu .rb-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-}
-.rb-caret {
-  font-size: 0.6rem;
-  line-height: 1;
-  color: var(--muted);
-}
-.rb-small .rb-caret,
-.fb-menu-btn .rb-caret {
-  margin-left: 0.1rem;
-}
-.fb-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
+  width: 66px;
 }
 .ribbon-menu {
   position: fixed;
@@ -816,24 +656,8 @@ button.link:hover {
   grid-template-columns: repeat(8, 28px);
   gap: 2px;
 }
-.symbol-cell {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 1px solid transparent;
-  background: var(--surface-2);
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  font-size: 1rem;
-  color: var(--ink);
-}
-.symbol-cell:hover:not(:disabled) {
-  background: var(--accent-weak);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
+/* .symbol-cell glyph cells are the kit Swatch (.ui-swatch); box + hover come
+   from the kit. */
 
 /* ─────────────────────── Font colour pickers ─────────────────────── */
 .color-glyph {
@@ -844,41 +668,20 @@ button.link:hover {
 .color-menu {
   padding: 0.4rem;
 }
+/* The reset ("No Color"/"Automatic") is the kit Button (ghost); only its
+   full-width, left-aligned placement in the menu is app layout. */
 .color-reset {
-  display: block;
   width: 100%;
-  text-align: left;
-  padding: 0.3rem 0.4rem;
+  justify-content: flex-start;
   margin-bottom: 0.3rem;
-  border: none;
-  background: none;
-  border-radius: var(--r-sm);
-  font: inherit;
-  font-size: 0.82rem;
-  color: var(--ink);
-  cursor: pointer;
-}
-.color-reset:hover {
-  background: var(--accent-weak);
-  color: var(--accent-ink);
 }
 .color-grid {
   display: grid;
-  grid-template-columns: repeat(6, 18px);
-  gap: 3px;
+  grid-template-columns: repeat(6, 20px);
+  gap: 4px;
 }
-.color-swatch {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-  cursor: pointer;
-}
-.color-swatch:hover {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
+/* .color-swatch cells are the kit Swatch (.ui-swatch); size/border/hover/selected
+   ring come from the kit. */
 
 /* ─────────────────────── Ribbon group launcher ─────────────────────── */
 .ribbon-group-name {
@@ -887,37 +690,10 @@ button.link:hover {
   justify-content: center;
   gap: 0.2rem;
 }
-.group-launcher {
-  border: none;
-  background: none;
-  color: var(--faint);
-  cursor: pointer;
-  font-size: 0.7rem;
-  line-height: 1;
-  padding: 0 2px;
-  border-radius: var(--r-sm);
-}
-.group-launcher:hover {
-  color: var(--accent);
-  background: var(--surface-3);
-}
+/* .group-launcher (the group's corner dialog launcher) is the kit IconButton. */
 
-/* ─── Pane close button (×) — shared by the Styles/Comments side panes ─── */
-.modal-x {
-  border: none;
-  background: none;
-  font-size: 1.3rem;
-  line-height: 1;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: var(--r-sm);
-  width: 28px;
-  height: 28px;
-}
-.modal-x:hover {
-  background: var(--surface-3);
-  color: var(--ink);
-}
+/* Pane close buttons (×) — shared by the Styles/Comments side panes — are the
+   kit IconButton (.ui-iconbtn); box + hover come from the kit. */
 /* STOPGAP pending a @forkable-co/ui fix: the kit's Select/DatePicker positioner
    sits at z-index 50, but .ui-dialog is 51, so a Select opened inside a dialog
    renders *behind* it. Lift the positioner above the dialog until the kit ships
@@ -1036,24 +812,14 @@ button.link:hover {
   background: var(--line-strong);
   border-radius: 3px;
 }
+/* The Quick-Styles gallery chips are the kit ToolbarButton (.ui-tbtn) — hover and
+   the active (pressed) state come from the kit. The kit has no bordered-chip
+   variant, so the chip box (border + surface fill) stays app-specific here; the
+   kit's pressed styling (higher specificity) takes over when a style is active. */
 .fb-style {
   border: 1px solid var(--line);
   background: var(--surface);
-  border-radius: var(--r-sm);
-  padding: 0.25rem 0.5rem;
-  font: inherit;
-  font-size: 0.78rem;
-  color: var(--ink);
-  cursor: pointer;
   white-space: nowrap;
-}
-.fb-style:hover:not(:disabled) {
-  background: var(--surface-3);
-}
-.fb-style.active {
-  border-color: var(--accent);
-  background: var(--accent-weak);
-  color: var(--accent-ink);
 }
 .ribbon-params {
   border-top: 1px solid var(--line);
@@ -1123,15 +889,8 @@ button.link:hover {
   min-width: 5.5rem;
   text-align: right;
 }
-.findbar-opt {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 0.2rem;
-  font-size: 0.78rem;
-  cursor: pointer;
-  user-select: none;
-}
+/* The find options (Aa / W / .*) are kit ToolbarButton text toggles (.ui-tbtn);
+   box, hover and the pressed state come from the kit. */
 
 /* ───────────────────────── Body ───────────────────────── */
 .win-body {
@@ -1152,18 +911,10 @@ button.link:hover {
   width: 34px;
   overflow: hidden;
 }
+/* The collapse button is the kit IconButton (.ui-iconbtn); box + hover come from
+   the kit. Only its placement in the pane is app layout. */
 .navpane-collapse {
   align-self: flex-end;
-  border: none;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 0.95rem;
-  line-height: 1;
-  padding: 0.45rem 0.6rem 0.2rem;
-}
-.navpane-collapse:hover {
-  color: var(--ink);
 }
 .navpane.collapsed .navpane-collapse {
   align-self: center;
@@ -1264,13 +1015,14 @@ button.link:hover {
   cursor: pointer;
   border-bottom: 2px solid transparent;
 }
-.navpane-tabs button:hover {
-  color: var(--ink);
-}
-.navpane-tabs button.on {
+/* The nav-pane Docs / Headings / Pages are kit ToolbarButton toggles; the
+   underline-tab active look (no kit Tabs primitive yet) is driven by data-pressed,
+   overriding the kit's pressed background so the tab stays a clean underline. */
+.navpane-tabs button[data-pressed] {
   color: var(--accent-ink);
   font-weight: 600;
   border-bottom-color: var(--accent);
+  background: none;
 }
 .navpane-head {
   display: flex;
@@ -1409,18 +1161,8 @@ button.link:hover {
 .start-recent-hint {
   margin-top: 1rem;
 }
-.linklike {
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.85rem;
-  color: var(--accent-ink);
-}
-.linklike:hover {
-  text-decoration: underline;
-}
+/* .linklike ("More templates") is the kit Button (variant=link); its hyperlink
+   styling comes from the kit. */
 .template-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
@@ -1788,23 +1530,8 @@ button.link:hover {
   display: flex;
   gap: 0.15rem;
 }
-.view-toggle button {
-  padding: 0.1rem 0.55rem;
-  border: 1px solid transparent;
-  background: none;
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.76rem;
-  color: var(--muted);
-}
-.view-toggle button:hover {
-  background: var(--surface-3);
-}
-.view-toggle button.on {
-  color: var(--accent-ink);
-  background: var(--accent-weak);
-}
+/* The view toggles (Pages / Text / PDF) are kit ToolbarButton text toggles
+   (.ui-tbtn); box, hover and the pressed state come from the kit. */
 .status-left {
   display: flex;
   align-items: center;
@@ -1820,25 +1547,8 @@ button.link:hover {
   align-items: center;
   gap: 0.15rem;
 }
-.zoom-btn {
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
-  background: none;
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  font: inherit;
-  color: var(--muted);
-}
-.zoom-btn:hover:not(:disabled) {
-  background: var(--surface-3);
-}
-.zoom-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
+/* The zoom −/+ buttons are the kit IconButton (.ui-iconbtn, size sm); box, hover
+   and disabled come from the kit. */
 .zoom-val {
   min-width: 3rem;
   text-align: center;
@@ -1895,20 +1605,11 @@ button.link:hover {
 .styles-list li.on {
   background: var(--accent-soft, var(--line));
 }
+/* The per-style row actions (edit / delete / confirm / cancel) are the kit
+   IconButton (.ui-iconbtn); box + hover come from the kit. Only their flex
+   placement and the delete button's danger-on-hover tint stay app-specific. */
 .styles-action {
   flex: none;
-  border: none;
-  background: none;
-  color: var(--ink);
-  opacity: 0.55;
-  cursor: pointer;
-  padding: 0.3rem 0.4rem;
-  border-radius: var(--r-sm);
-  font-size: 0.85rem;
-}
-.styles-action:hover:not(:disabled) {
-  opacity: 1;
-  background: var(--line);
 }
 .styles-del:hover:not(:disabled) {
   color: var(--danger, #c0392b);
@@ -2329,20 +2030,8 @@ button.link:hover {
    interaction, rounded tabs/buttons, a faint header band on every side pane, a
    clear selected-document spine, and thin unobtrusive scrollbars throughout. */
 
-/* Ribbon icons read neutral so a tab isn't a wall of blue; the accent appears on
-   hover/press. Buttons get a rounded hover and a soft pressed state. */
-.ribbon-btn .rb-icon {
-  color: var(--ink);
-}
-.ribbon-btn:hover:not(:disabled) .rb-icon {
-  color: var(--accent-ink);
-}
-.ribbon-btn.rb-compact {
-  border-radius: var(--r-sm);
-}
-.ribbon-btn:active:not(:disabled) {
-  background: var(--accent-weak);
-}
+/* Ribbon command buttons now get their box, hover, pressed and focus styling
+   from the kit ToolbarButton / IconButton (themed by word0's azure tokens). */
 
 /* Tab strip: rounded tabs, a slightly stronger active bar, a hover wash. */
 .ribbon-tabs button {
