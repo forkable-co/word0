@@ -1968,6 +1968,73 @@ function CommentsPane({
   );
 }
 
+// A document in the shared suite library (file0), as word0 lists it.
+type File0Doc = { id: string; title: string; created_at: string };
+
+// The suite library (file0), surfaced in word0's File ▸ Open so you can open a
+// document that lives in the content plane — not just word0's own. Opening imports
+// a copy into word0 (the server reads file0's `original` rendition and stores it as
+// a new word0 document), then word0 opens it. Hidden when file0 is unreachable or
+// the session carries no suite token (the fetch returns an empty list).
+function File0Library({
+  onOpen,
+  onError,
+}: {
+  onOpen: (word0DocId: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [items, setItems] = useState<File0Doc[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/v1/file0/documents", { credentials: "include" })
+      .then((r) => (r.ok ? (r.json() as Promise<File0Doc[]>) : []))
+      .then((d) => live && setItems(d))
+      .catch(() => live && setItems([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const open = async (docId: string) => {
+    setBusy(docId);
+    try {
+      const r = await fetch(`/v1/file0/documents/${docId}/open`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!r.ok) {
+        onError(t("Couldn't open that document in word0 — it may not be a Word file."));
+        return;
+      }
+      const created = (await r.json()) as { id: string };
+      onOpen(created.id);
+    } catch {
+      onError(t("Couldn't open that document in word0."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!items || items.length === 0) return null;
+  return (
+    <>
+      <h2>{t("Suite library (file0)")}</h2>
+      <ul className="backstage-docs">
+        {items.map((d) => (
+          <li key={d.id} onClick={() => void open(d.id)}>
+            <span className="title">{d.title || t("Untitled")}</span>
+            <span className="meta">
+              {busy === d.id ? t("Opening…") : t("Open a copy in word0")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Backstage({
   id,
   doc,
@@ -2180,6 +2247,7 @@ function Backstage({
               ))}
               {docs.length === 0 && <li className="muted empty">{t("No documents yet.")}</li>}
             </ul>
+            <File0Library onOpen={onUpload} onError={onError} />
           </div>
         )}
       </div>
