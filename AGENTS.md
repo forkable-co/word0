@@ -1,4 +1,4 @@
-<!-- 0-contrib:start source=e541739c0a013a4d5e330f56502647cc27764329 -->
+<!-- 0-contrib:start source=7492efb218464ccef386d6ed4cc3c5e08bb9e0ca -->
 # Rules for contributors in forkable-co 0-suite repositories
 
 Source: the `standards/` files in [forkable-co/0-contrib](https://github.com/forkable-co/0-contrib); **do not edit this copy** — it is
