@@ -20,6 +20,12 @@ import type {
   WordCount,
 } from "./api";
 import { addRecentFont, getRecentFonts } from "./recentFonts";
+import { t, tn } from "./i18n";
+
+/** Translate the English `label` keys of an option array for display (the arrays
+ *  are module-level data, so they can't call t() themselves). */
+const tOpts = <T extends { label: string }>(opts: readonly T[]): T[] =>
+  opts.map((o) => ({ ...o, label: t(o.label) }));
 
 /** Run a list of commands one after another (each awaits the last, so each uses
  *  the version the previous one produced). Resolves to the final command's session
@@ -58,11 +64,11 @@ function Modal({
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           {onOk && (
             <Button variant="primary" onClick={onOk}>
-              {okLabel}
+              {t(okLabel)}
             </Button>
           )}
         </>
@@ -155,30 +161,30 @@ export function FontDialog({
   );
 
   return (
-    <Modal title="Font" onClose={onClose} onOk={apply}>
+    <Modal title={t("Font")} onClose={onClose} onOk={apply}>
       <div className="dlg-row">
         <label className="dlg-field">
-          <span>Font</span>
+          <span>{t("Font")}</span>
           <Select
-            ariaLabel="Font"
+            ariaLabel={t("Font")}
             value={families.includes(font) ? font : ""}
             onChange={setFont}
-            placeholder={font || "(mixed)"}
+            placeholder={font || t("(mixed)")}
             options={[
               ...(recents.length > 0
-                ? [{ label: "Recent", options: recents.map((n) => ({ value: n, label: n })) }]
+                ? [{ label: t("Recent"), options: recents.map((n) => ({ value: n, label: n })) }]
                 : []),
-              { label: "All fonts", options: rest.map((n) => ({ value: n, label: n })) },
+              { label: t("All fonts"), options: rest.map((n) => ({ value: n, label: n })) },
             ]}
           />
           {substituted && (
-            <span className="dlg-hint">Not installed — shown as {shownAs}</span>
+            <span className="dlg-hint">{t("Not installed — shown as {name}", { name: shownAs })}</span>
           )}
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Size</span>
+          <span>{t("Size")}</span>
           <Select
-            ariaLabel="Size"
+            ariaLabel={t("Size")}
             value={DIALOG_SIZES.includes(size) ? String(size) : ""}
             onChange={(v) => setSize(Number(v))}
             options={[
@@ -188,7 +194,7 @@ export function FontDialog({
           />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Color</span>
+          <span>{t("Color")}</span>
           <ColorField
             value={color === "auto" ? "#000000" : `#${color}`}
             onChange={(e) => setColor(e.target.value.slice(1).toUpperCase())}
@@ -196,7 +202,7 @@ export function FontDialog({
         </label>
       </div>
       <fieldset className="dlg-effects">
-        <legend>Effects</legend>
+        <legend>{t("Effects")}</legend>
         {check("Bold", b, setB)}
         {check("Italic", i, setI)}
         {check("Underline", u, setU)}
@@ -213,7 +219,7 @@ export function FontDialog({
         fontFamily: font || "inherit",
         color: color === "auto" ? "var(--ink)" : `#${color}`,
       }}>
-        AaBbCc 123
+        {t("AaBbCc 123")}
       </p>
     </Modal>
   );
@@ -310,43 +316,43 @@ export function ParagraphDialog({
   );
 
   return (
-    <Modal title="Paragraph" onClose={onClose} onOk={apply}>
+    <Modal title={t("Paragraph")} onClose={onClose} onOk={apply}>
       <div className="dlg-row">
         <label className="dlg-field">
-          <span>Alignment</span>
+          <span>{t("Alignment")}</span>
           <Select
-            ariaLabel="Alignment"
+            ariaLabel={t("Alignment")}
             value={align}
             onChange={setAlign}
-            options={[{ value: "", label: "(unchanged)" }, ...ALIGNMENTS]}
+            options={[{ value: "", label: t("(unchanged)") }, ...tOpts(ALIGNMENTS)]}
           />
         </label>
         <label className="dlg-field">
-          <span>Line spacing</span>
+          <span>{t("Line spacing")}</span>
           <Select
-            ariaLabel="Line spacing"
+            ariaLabel={t("Line spacing")}
             value={lineSpacing}
             onChange={setLineSpacing}
             options={[
-              { value: "", label: "(unchanged)" },
-              ...LINE_SPACINGS.map((l) => ({ value: String(l.value), label: l.label })),
+              { value: "", label: t("(unchanged)") },
+              ...LINE_SPACINGS.map((l) => ({ value: String(l.value), label: t(l.label) })),
             ]}
           />
         </label>
       </div>
       <fieldset className="dlg-effects">
-        <legend>Indentation (points)</legend>
+        <legend>{t("Indentation (points)")}</legend>
         {num("Left", left, setLeft)}
         {num("Right", right, setRight)}
         {num("First line", firstLine, setFirstLine)}
       </fieldset>
       <fieldset className="dlg-effects">
-        <legend>Spacing (points)</legend>
+        <legend>{t("Spacing (points)")}</legend>
         {num("Before", before, setBefore)}
         {num("After", after, setAfter)}
       </fieldset>
       <fieldset className="dlg-effects">
-        <legend>Line and page breaks</legend>
+        <legend>{t("Line and page breaks")}</legend>
         {check("Keep with next", keepNext, setKeepNext)}
         {check("Keep lines together", keepLines, setKeepLines)}
         {check("Page break before", breakBefore, setBreakBefore)}
@@ -374,22 +380,22 @@ export function LinkDialog({
     onClose();
   };
   return (
-    <Modal title="Insert Link" onClose={onClose} onOk={ok} okLabel="Insert">
+    <Modal title={t("Insert Link")} onClose={onClose} onOk={ok} okLabel="Insert">
       <label className="dlg-field dlg-field-wide">
-        <span>Address</span>
+        <span>{t("Address")}</span>
         <TextField
           type="url"
-          placeholder="https://example.com"
+          placeholder={t("https://example.com")}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           autoFocus
         />
       </label>
       <label className="dlg-field dlg-field-wide">
-        <span>Text to display (optional)</span>
+        <span>{t("Text to display (optional)")}</span>
         <TextField
           type="text"
-          placeholder="Shown instead of the address"
+          placeholder={t("Shown instead of the address")}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -430,30 +436,30 @@ export function NewStyleDialog({
   };
 
   return (
-    <Modal title="New Style" onClose={onClose} onOk={ok} okLabel="Create">
+    <Modal title={t("New Style")} onClose={onClose} onOk={ok} okLabel="Create">
       <label className="dlg-field dlg-field-wide">
-        <span>Name</span>
+        <span>{t("Name")}</span>
         <TextField
           type="text"
-          placeholder="My Style"
+          placeholder={t("My Style")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           autoFocus
         />
       </label>
       <label className="dlg-field dlg-field-wide">
-        <span>Style based on</span>
+        <span>{t("Style based on")}</span>
         <Select
-          ariaLabel="Style based on"
+          ariaLabel={t("Style based on")}
           value={basedOn}
           onChange={setBasedOn}
           options={[
-            { value: "", label: "(none)" },
+            { value: "", label: t("(none)") },
             ...paragraphStyles.map((s) => ({ value: s.name, label: s.name })),
           ]}
         />
       </label>
-      <Checkbox label="Use the current selection's formatting" checked={fromSelection} onCheckedChange={setFromSelection} />
+      <Checkbox label={t("Use the current selection's formatting")} checked={fromSelection} onCheckedChange={setFromSelection} />
     </Modal>
   );
 }
@@ -500,15 +506,15 @@ export function TabsDialog({
   const apply = () => void runSeq([{ command: "para.tabs", params: { tabs: stops } }]).then(onClose);
 
   return (
-    <Modal title="Tabs" onClose={onClose} onOk={apply}>
+    <Modal title={t("Tabs")} onClose={onClose} onOk={apply}>
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
-          <span>Tab stop (points)</span>
+          <span>{t("Tab stop (points)")}</span>
           <TextField
             type="number"
             step="1"
             value={pos}
-            placeholder="e.g. 72"
+            placeholder={t("e.g. 72")}
             onChange={(e) => setPos(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -519,7 +525,7 @@ export function TabsDialog({
           />
         </label>
         <Button type="button" variant="ghost" onClick={addStop} style={{ alignSelf: "flex-end" }}>
-          Set
+          {t("Set")}
         </Button>
         <Button
           type="button"
@@ -527,29 +533,29 @@ export function TabsDialog({
           onClick={() => setStops([])}
           style={{ alignSelf: "flex-end" }}
         >
-          Clear all
+          {t("Clear all")}
         </Button>
       </div>
       {stops.length === 0 ? (
-        <p className="dlg-preview">No tab stops.</p>
+        <p className="dlg-preview">{t("No tab stops.")}</p>
       ) : (
         <ul className="dlg-tablist">
           {stops.map((s) => (
             <li key={s.pos} className="dlg-row">
-              <span className="dlg-field-sm">{s.pos} pt</span>
+              <span className="dlg-field-sm">{t("{n} pt", { n: s.pos })}</span>
               <Select
-                ariaLabel="Tab alignment"
+                ariaLabel={t("Tab alignment")}
                 value={s.align}
                 onChange={(v) => setField(s.pos, { align: v as TabStop["align"] })}
                 options={TAB_ALIGNS.map((a) => ({ value: a, label: a }))}
               />
               <Select
-                ariaLabel="Tab leader"
+                ariaLabel={t("Tab leader")}
                 value={s.leader}
                 onChange={(v) => setField(s.pos, { leader: v as TabStop["leader"] })}
-                options={TAB_LEADERS.map((l) => ({ value: l, label: LEADER_LABELS[l] }))}
+                options={TAB_LEADERS.map((l) => ({ value: l, label: t(LEADER_LABELS[l]) }))}
               />
-              <Button type="button" variant="ghost" size="sm" onClick={() => removeStop(s.pos)} aria-label={`Clear ${s.pos} pt stop`}>
+              <Button type="button" variant="ghost" size="sm" onClick={() => removeStop(s.pos)} aria-label={t("Clear {n} pt stop", { n: s.pos })}>
                 ×
               </Button>
             </li>
@@ -599,22 +605,22 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
   };
 
   return (
-    <Modal title="Borders and Shading" onClose={onClose} onOk={apply} okLabel="Apply">
+    <Modal title={t("Borders and Shading")} onClose={onClose} onOk={apply} okLabel="Apply">
       <fieldset className="dlg-effects">
-        <legend>Borders</legend>
+        <legend>{t("Borders")}</legend>
         <label className="dlg-field">
-          <span>Setting</span>
+          <span>{t("Setting")}</span>
           <Select
-            ariaLabel="Border setting"
+            ariaLabel={t("Border setting")}
             value={kind}
             onChange={setKind}
-            options={[{ value: "", label: "(leave unchanged)" }, ...BORDER_KINDS]}
+            options={[{ value: "", label: t("(leave unchanged)") }, ...tOpts(BORDER_KINDS)]}
           />
         </label>
         <label className="dlg-field">
-          <span>Style</span>
+          <span>{t("Style")}</span>
           <Select
-            ariaLabel="Border style"
+            ariaLabel={t("Border style")}
             value={style}
             disabled={!kind || kind === "none"}
             onChange={setStyle}
@@ -622,7 +628,7 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
           />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Width (pt)</span>
+          <span>{t("Width (pt)")}</span>
           <TextField
             type="number"
             step="0.5"
@@ -633,7 +639,7 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
           />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Colour</span>
+          <span>{t("Colour")}</span>
           <ColorField
             value={`#${borderColor}`}
             disabled={!kind || kind === "none"}
@@ -642,10 +648,10 @@ export function BordersShadingDialog({ runSeq, onClose }: { runSeq: RunSeq; onCl
         </label>
       </fieldset>
       <fieldset className="dlg-effects">
-        <legend>Shading</legend>
-        <Checkbox label="Fill" checked={shade} onCheckedChange={setShade} />
+        <legend>{t("Shading")}</legend>
+        <Checkbox label={t("Fill")} checked={shade} onCheckedChange={setShade} />
         <label className="dlg-field dlg-field-sm">
-          <span>Colour</span>
+          <span>{t("Colour")}</span>
           <ColorField
             value={`#${fill}`}
             disabled={!shade}
@@ -752,25 +758,25 @@ export function PageSetupDialog({
   );
 
   return (
-    <Modal title="Page Setup" onClose={onClose} onOk={apply} okLabel="Apply">
+    <Modal title={t("Page Setup")} onClose={onClose} onOk={apply} okLabel="Apply">
       <div className="dlg-row">
         <label className="dlg-field">
-          <span>Orientation</span>
+          <span>{t("Orientation")}</span>
           <Select
-            ariaLabel="Orientation"
+            ariaLabel={t("Orientation")}
             value={orientation}
             onChange={setOrientation}
             options={[
               { value: "", label: "(unchanged)" },
-              { value: "portrait", label: "Portrait" },
-              { value: "landscape", label: "Landscape" },
+              { value: "portrait", label: t("Portrait") },
+              { value: "landscape", label: t("Landscape") },
             ]}
           />
         </label>
         <label className="dlg-field">
-          <span>Paper size</span>
+          <span>{t("Paper size")}</span>
           <Select
-            ariaLabel="Paper size"
+            ariaLabel={t("Paper size")}
             value={size}
             onChange={setSize}
             options={[
@@ -781,19 +787,19 @@ export function PageSetupDialog({
         </label>
       </div>
       <fieldset className="dlg-effects">
-        <legend>Margins</legend>
+        <legend>{t("Margins")}</legend>
         <label className="dlg-field">
-          <span>Preset</span>
+          <span>{t("Preset")}</span>
           <Select
-            ariaLabel="Margins preset"
+            ariaLabel={t("Margins preset")}
             value={preset}
             onChange={setPreset}
-            options={[{ value: "", label: "(custom below)" }, ...MARGIN_PRESETS]}
+            options={[{ value: "", label: t("(custom below)") }, ...tOpts(MARGIN_PRESETS)]}
           />
         </label>
       </fieldset>
       <fieldset className="dlg-effects">
-        <legend>Custom margins (points)</legend>
+        <legend>{t("Custom margins (points)")}</legend>
         {num("Top", top, setTop)}
         {num("Bottom", bottom, setBottom)}
         {num("Left", left, setLeft)}
@@ -841,10 +847,10 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
   };
 
   return (
-    <Modal title="Columns" onClose={onClose} onOk={apply} okLabel="Apply">
+    <Modal title={t("Columns")} onClose={onClose} onOk={apply} okLabel="Apply">
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
-          <span>Number of columns</span>
+          <span>{t("Number of columns")}</span>
           <TextField
             type="number"
             min="1"
@@ -855,7 +861,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
           />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Spacing (points)</span>
+          <span>{t("Spacing (points)")}</span>
           <TextField
             type="number"
             min="0"
@@ -866,19 +872,19 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
           />
         </label>
       </div>
-      <Checkbox label="Equal column width" checked={equal} onCheckedChange={setEqual} />
+      <Checkbox label={t("Equal column width")} checked={equal} onCheckedChange={setEqual} />
       {!equal && (
         <fieldset className="dlg-effects">
-          <legend>Column widths (points)</legend>
+          <legend>{t("Column widths (points)")}</legend>
           {widths.map((row, i) => (
             <div className="dlg-row" key={i}>
-              <span className="dlg-field-sm">Col {i + 1}</span>
+              <span className="dlg-field-sm">{t("Col {n}", { n: i + 1 })}</span>
               <label className="dlg-field-sm">
-                <span>Width</span>
+                <span>{t("Width")}</span>
                 <TextField type="number" min="0" step="1" value={row[0]} onChange={(e) => setWidthField(i, 0, e.target.value)} />
               </label>
               <label className="dlg-field-sm">
-                <span>Space after</span>
+                <span>{t("Space after")}</span>
                 <TextField
                   type="number"
                   min="0"
@@ -892,7 +898,7 @@ export function ColumnsDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: ()
           ))}
         </fieldset>
       )}
-      <Checkbox label="Line between columns" checked={separator} onCheckedChange={setSeparator} />
+      <Checkbox label={t("Line between columns")} checked={separator} onCheckedChange={setSeparator} />
     </Modal>
   );
 }
@@ -921,11 +927,11 @@ export function WordCountDialog({ id, onClose }: { id: string; onClose: () => vo
   );
 
   return (
-    <Modal title="Word Count" onClose={onClose}>
+    <Modal title={t("Word Count")} onClose={onClose}>
       {failed ? (
-        <p className="dlg-preview">Couldn't read the word count.</p>
+        <p className="dlg-preview">{t("Couldn't read the word count.")}</p>
       ) : !wc ? (
-        <p className="dlg-preview">Counting…</p>
+        <p className="dlg-preview">{t("Counting…")}</p>
       ) : (
         <div className="dlg-stats">
           {row("Pages", wc.pages)}
@@ -950,15 +956,15 @@ export function GoToDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose: () =>
     void runSeq([{ command: "edit.goto", params: { page: p } }]).then(onClose);
   };
   return (
-    <Modal title="Go To" onClose={onClose} onOk={go} okLabel="Go">
+    <Modal title={t("Go To")} onClose={onClose} onOk={go} okLabel="Go">
       <label className="dlg-field dlg-field-wide">
-        <span>Page number</span>
+        <span>{t("Page number")}</span>
         <TextField
           type="number"
           min="1"
           step="1"
           value={page}
-          placeholder="e.g. 3"
+          placeholder={t("e.g. 3")}
           autoFocus
           onChange={(e) => setPage(e.target.value)}
           onKeyDown={(e) => {
@@ -997,23 +1003,23 @@ export function LineNumbersDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose
   };
 
   return (
-    <Modal title="Line Numbers" onClose={onClose} onOk={apply} okLabel="Apply">
+    <Modal title={t("Line Numbers")} onClose={onClose} onOk={apply} okLabel="Apply">
       <label className="dlg-field dlg-field-wide">
-        <span>Numbering</span>
+        <span>{t("Numbering")}</span>
         <Select
-          ariaLabel="Numbering"
+          ariaLabel={t("Numbering")}
           value={mode}
           onChange={setMode}
-          options={LINE_NUMBER_MODES}
+          options={tOpts(LINE_NUMBER_MODES)}
         />
       </label>
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
-          <span>Start at</span>
+          <span>{t("Start at")}</span>
           <TextField type="number" min="1" step="1" value={start} disabled={mode === "none"} onChange={(e) => setStart(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Count by</span>
+          <span>{t("Count by")}</span>
           <TextField type="number" min="1" step="1" value={countBy} disabled={mode === "none"} onChange={(e) => setCountBy(e.target.value)} />
         </label>
       </div>
@@ -1037,16 +1043,16 @@ export function HyphenationDialog({ runSeq, onClose }: { runSeq: RunSeq; onClose
   };
 
   return (
-    <Modal title="Hyphenation" onClose={onClose} onOk={apply} okLabel="Apply">
-      <Checkbox label="Automatically hyphenate document" checked={automatic} onCheckedChange={setAutomatic} />
-      <Checkbox label="Hyphenate words in CAPITALS" checked={caps} onCheckedChange={setCaps} />
+    <Modal title={t("Hyphenation")} onClose={onClose} onOk={apply} okLabel="Apply">
+      <Checkbox label={t("Automatically hyphenate document")} checked={automatic} onCheckedChange={setAutomatic} />
+      <Checkbox label={t("Hyphenate words in CAPITALS")} checked={caps} onCheckedChange={setCaps} />
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
-          <span>Hyphenation zone (pt)</span>
-          <TextField type="number" min="0" step="1" value={zone} placeholder="auto" onChange={(e) => setZone(e.target.value)} />
+          <span>{t("Hyphenation zone (pt)")}</span>
+          <TextField type="number" min="0" step="1" value={zone} placeholder={t("auto")} onChange={(e) => setZone(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Consecutive hyphens (0 = no limit)</span>
+          <span>{t("Consecutive hyphens (0 = no limit)")}</span>
           <TextField type="number" min="0" step="1" value={limit} placeholder="—" onChange={(e) => setLimit(e.target.value)} />
         </label>
       </div>
@@ -1090,9 +1096,9 @@ export function ModifyStyleDialog({
   };
 
   return (
-    <Modal title={`Modify Style — ${style.name}`} onClose={onClose} onOk={apply} okLabel="Apply">
+    <Modal title={t("Modify Style — {name}", { name: style.name })} onClose={onClose} onOk={apply} okLabel="Apply">
       <label className="dlg-field dlg-field-wide">
-        <span>Name</span>
+        <span>{t("Name")}</span>
         <TextField
           type="text"
           value={name}
@@ -1100,11 +1106,11 @@ export function ModifyStyleDialog({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      {style.builtin && <span className="dlg-hint">Built-in styles can't be renamed.</span>}
+      {style.builtin && <span className="dlg-hint">{t("Built-in styles can't be renamed.")}</span>}
       <label className="dlg-field dlg-field-wide">
-        <span>Style for following paragraph</span>
+        <span>{t("Style for following paragraph")}</span>
         <Select
-          ariaLabel="Style for following paragraph"
+          ariaLabel={t("Style for following paragraph")}
           value={next}
           onChange={setNext}
           options={[
@@ -1113,7 +1119,7 @@ export function ModifyStyleDialog({
           ]}
         />
       </label>
-      <Checkbox label="Update the style to match the current selection's formatting" checked={updateToMatch} onCheckedChange={setUpdateToMatch} />
+      <Checkbox label={t("Update the style to match the current selection's formatting")} checked={updateToMatch} onCheckedChange={setUpdateToMatch} />
     </Modal>
   );
 }
@@ -1151,10 +1157,10 @@ export function DefineBulletDialog({
   };
 
   return (
-    <Modal title="Define New Bullet" onClose={onClose} onOk={apply} okLabel="OK">
+    <Modal title={t("Define New Bullet")} onClose={onClose} onOk={apply} okLabel="OK">
       <div className="dlg-row">
         <label className="dlg-field dlg-field-sm">
-          <span>Bullet</span>
+          <span>{t("Bullet")}</span>
           <TextField type="text" maxLength={2} value={char} onChange={(e) => setChar(e.target.value)} />
         </label>
         <div className="dlg-bullets">
@@ -1165,7 +1171,7 @@ export function DefineBulletDialog({
               className={`dlg-bullet${char === c ? " active" : ""}`}
               selected={char === c}
               onClick={() => setChar(c)}
-              label={`Bullet ${c}`}
+              label={t("Bullet {char}", { char: c })}
             >
               {c}
             </Swatch>
@@ -1174,23 +1180,23 @@ export function DefineBulletDialog({
       </div>
       <div className="dlg-row">
         <label className="dlg-field">
-          <span>Font</span>
+          <span>{t("Font")}</span>
           <Select
-            ariaLabel="Bullet font"
+            ariaLabel={t("Bullet font")}
             value={font}
             onChange={setFont}
             options={[
-              { value: "", label: "(text's font)" },
+              { value: "", label: t("(text's font)") },
               ...families.map((n) => ({ value: n, label: n })),
             ]}
           />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Size (pt)</span>
+          <span>{t("Size (pt)")}</span>
           <TextField type="number" min="1" step="1" value={size} placeholder="—" onChange={(e) => setSize(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Colour</span>
+          <span>{t("Colour")}</span>
           <ColorField
             value={color === "auto" ? "#000000" : `#${color}`}
             onChange={(e) => setColor(e.target.value.slice(1).toUpperCase())}
@@ -1198,12 +1204,12 @@ export function DefineBulletDialog({
         </label>
       </div>
       <fieldset className="dlg-effects">
-        <legend>Effects</legend>
-        <Checkbox label="Bold" checked={b} onCheckedChange={setB} />
-        <Checkbox label="Italic" checked={i} onCheckedChange={setI} />
+        <legend>{t("Effects")}</legend>
+        <Checkbox label={t("Bold")} checked={b} onCheckedChange={setB} />
+        <Checkbox label={t("Italic")} checked={i} onCheckedChange={setI} />
       </fieldset>
       <p className="dlg-preview" style={{ fontFamily: font || "inherit", fontWeight: b ? 700 : 400, fontStyle: i ? "italic" : "normal", color: color === "auto" ? "var(--ink)" : `#${color}` }}>
-        {char || "•"} List item
+        {char || "•"} {t("List item")}
       </p>
     </Modal>
   );
@@ -1232,23 +1238,23 @@ export function DefineNumberDialog({ runSeq, onClose }: { runSeq: RunSeq; onClos
   };
 
   return (
-    <Modal title="Define New Number Format" onClose={onClose} onOk={apply} okLabel="OK">
+    <Modal title={t("Define New Number Format")} onClose={onClose} onOk={apply} okLabel="OK">
       <label className="dlg-field dlg-field-wide">
-        <span>Number style</span>
+        <span>{t("Number style")}</span>
         <Select
-          ariaLabel="Number style"
+          ariaLabel={t("Number style")}
           value={format}
           onChange={setFormat}
-          options={NUMBER_FORMATS}
+          options={tOpts(NUMBER_FORMATS)}
         />
       </label>
       <div className="dlg-row">
         <label className="dlg-field">
-          <span>Number format (%1 = the number)</span>
+          <span>{t("Number format (%1 = the number)")}</span>
           <TextField type="text" value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <label className="dlg-field dlg-field-sm">
-          <span>Start at</span>
+          <span>{t("Start at")}</span>
           <TextField type="number" min="1" step="1" value={start} onChange={(e) => setStart(e.target.value)} />
         </label>
       </div>
@@ -1288,11 +1294,11 @@ export function CompareDialog({
   useEffect(() => {
     void api.listDocuments().then(
       (all) => setDocs(all.filter((d) => d.id !== id)),
-      () => setError("Could not list your documents to choose from."),
+      () => setError(t("Could not list your documents to choose from.")),
     );
   }, [id]);
 
-  const verb = mode === "combine" ? "Combine" : "Compare";
+  const verb = mode === "combine" ? t("Combine") : t("Compare");
 
   const submit = () => {
     if (busy) return;
@@ -1308,13 +1314,13 @@ export function CompareDialog({
     let run: Promise<CompareResult> | null = null;
     if (source === "upload") {
       if (!file) {
-        setError("Choose a .docx file to compare against.");
+        setError(t("Choose a .docx file to compare against."));
         return;
       }
       run = api.compareUpload(id, file, opts);
     } else {
       if (!revisedId) {
-        setError("Choose a document to compare against.");
+        setError(t("Choose a document to compare against."));
         return;
       }
       run = api.compare(id, revisedId, opts);
@@ -1326,7 +1332,7 @@ export function CompareDialog({
         setBusy(false);
       },
       (e) => {
-        setError(e instanceof Error ? e.message : "Comparison failed.");
+        setError(e instanceof Error ? e.message : t("Comparison failed."));
         setBusy(false);
       },
     );
@@ -1335,7 +1341,7 @@ export function CompareDialog({
   if (result) {
     return (
       <Modal
-        title={`${verb} — result`}
+        title={t("{verb} — result", { verb })}
         onClose={onClose}
         okLabel="Open result"
         onOk={() => {
@@ -1345,28 +1351,33 @@ export function CompareDialog({
       >
         <p className="dlg-stats">
           {result.changes === 0
-            ? "No differences found."
-            : `${result.changes} change${result.changes === 1 ? "" : "s"} tracked, labelled “${result.author}”.`}
+            ? t("No differences found.")
+            : tn(
+                "{n} change tracked, labelled “{author}”.",
+                "{n} changes tracked, labelled “{author}”.",
+                result.changes,
+                { n: result.changes, author: result.author },
+              )}
         </p>
         {result.not_honoured.length > 0 && (
-          <p className="dlg-hint">Not compared yet: {result.not_honoured.join(", ")}.</p>
+          <p className="dlg-hint">{t("Not compared yet: {items}.", { items: result.not_honoured.join(", ") })}</p>
         )}
-        <p className="dlg-hint">Saved as a new document, “{result.title}”.</p>
+        <p className="dlg-hint">{t("Saved as a new document, “{title}”.", { title: result.title })}</p>
       </Modal>
     );
   }
 
   return (
     <Modal
-      title="Compare / Combine"
+      title={t("Compare / Combine")}
       onClose={onClose}
-      okLabel={busy ? "Comparing…" : verb}
+      okLabel={busy ? t("Comparing…") : verb}
       onOk={submit}
     >
       <fieldset className="dlg-effects dlg-stack">
-        <legend>Operation</legend>
+        <legend>{t("Operation")}</legend>
         <RadioGroup
-          ariaLabel="Operation"
+          ariaLabel={t("Operation")}
           value={mode}
           onValueChange={(v) => setMode(v as CompareMode)}
           options={[
@@ -1377,9 +1388,9 @@ export function CompareDialog({
       </fieldset>
 
       <fieldset className="dlg-effects dlg-stack">
-        <legend>Revised document</legend>
+        <legend>{t("Revised document")}</legend>
         <RadioGroup
-          ariaLabel="Revised document source"
+          ariaLabel={t("Revised document source")}
           value={source}
           onValueChange={(v) => setSource(v as "pick" | "upload")}
           options={[
@@ -1389,9 +1400,9 @@ export function CompareDialog({
         />
         {source === "pick" && (
           <label className="dlg-field">
-            <span>Document</span>
+            <span>{t("Document")}</span>
             <Select
-              ariaLabel="Revised document"
+              ariaLabel={t("Revised document")}
               value={revisedId}
               onChange={setRevisedId}
               options={[
@@ -1403,27 +1414,27 @@ export function CompareDialog({
         )}
         {source === "upload" && (
           <label className="dlg-field">
-            <span>File</span>
+            <span>{t("File")}</span>
             <FileField
               accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onFiles={(files) => setFile(files?.[0] ?? null)}
             >
-              Choose .docx…
+              {t("Choose .docx…")}
             </FileField>
           </label>
         )}
       </fieldset>
 
       <details className="dlg-more">
-        <summary>More options</summary>
-        <Checkbox label="Count case-only changes" checked={caseChanges} onCheckedChange={setCaseChanges} />
-        <Checkbox label="Count white-space-only changes" checked={whiteSpace} onCheckedChange={setWhiteSpace} />
-        <Checkbox label="Track formatting differences" checked={formatting} onCheckedChange={setFormatting} />
+        <summary>{t("More options")}</summary>
+        <Checkbox label={t("Count case-only changes")} checked={caseChanges} onCheckedChange={setCaseChanges} />
+        <Checkbox label={t("Count white-space-only changes")} checked={whiteSpace} onCheckedChange={setWhiteSpace} />
+        <Checkbox label={t("Track formatting differences")} checked={formatting} onCheckedChange={setFormatting} />
         <div className="dlg-row">
           <label className="dlg-field">
-            <span>Granularity</span>
+            <span>{t("Granularity")}</span>
             <Select
-              ariaLabel="Granularity"
+              ariaLabel={t("Granularity")}
               value={level}
               onChange={(v) => setLevel(v as "word" | "character")}
               options={[
@@ -1433,12 +1444,12 @@ export function CompareDialog({
             />
           </label>
           <label className="dlg-field">
-            <span>Result title (optional)</span>
+            <span>{t("Result title (optional)")}</span>
             <TextField
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder={`${verb}: …`}
+              placeholder={t("{verb}: …", { verb })}
             />
           </label>
         </div>
