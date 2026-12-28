@@ -62,6 +62,20 @@ import {
 } from "./dialogs";
 import { t, tn } from "./i18n";
 
+// When word0 runs inside the suite shell (the gateway renders it in an iframe), the
+// shell already provides the suite brand + account/sign-out; rendering our own
+// stacks a second header bar (the "janky double shell"). Detect embedding and hide
+// those duplicated bits, keeping word0's own quick-access toolbar. Standalone word0
+// (its own login, no shell) shows everything.
+const EMBEDDED = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    // Cross-origin access to window.top throws — that only happens when embedded.
+    return true;
+  }
+})();
+
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
   const [checking, setChecking] = useState(true);
@@ -842,10 +856,14 @@ function Editor({
       {/* Title bar: quick-access actions · document title · account */}
       <div className="titlebar">
         <div className="qat">
-          <span className="brand-mark" aria-label={t("word0")}>
-            {t("word0")}<span className="brand-dot" aria-hidden>.</span>
-          </span>
-          <span className="qat-sep" aria-hidden />
+          {!EMBEDDED && (
+            <>
+              <span className="brand-mark" aria-label={t("word0")}>
+                {t("word0")}<span className="brand-dot" aria-hidden>.</span>
+              </span>
+              <span className="qat-sep" aria-hidden />
+            </>
+          )}
           <span
             className="autosave on"
             role="img"
@@ -890,12 +908,16 @@ function Editor({
           >
             {t("Find")}
           </Button>
-          <span className="tenant-chip" title={t("tenant {id}", { id: user.tenant_id })}>
-            {user.tenant_id.slice(0, 2).toUpperCase()}
-          </span>
-          <Button variant="link" className="link" onClick={onLogout}>
-            {t("Log out")}
-          </Button>
+          {!EMBEDDED && (
+            <>
+              <span className="tenant-chip" title={t("tenant {id}", { id: user.tenant_id })}>
+                {user.tenant_id.slice(0, 2).toUpperCase()}
+              </span>
+              <Button variant="link" className="link" onClick={onLogout}>
+                {t("Log out")}
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
