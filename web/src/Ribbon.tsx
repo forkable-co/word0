@@ -830,7 +830,7 @@ function FormatBar({
             {action("edit.formatPainter", "Format Painter", "🖌")}
           </div>
         </div>
-        <div className="ribbon-group-name">&nbsp;</div>
+        <div className="ribbon-group-name">&nbsp;</div> {/* i18n-ignore: spacer */}
       </div>
       <div className="ribbon-group">
         <div className="fb-rows">
