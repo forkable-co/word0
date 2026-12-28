@@ -1146,10 +1146,10 @@ function Editor({
                 {tn("{n} word", "{n} words", doc.words, { n: doc.words })}
               </span>
               <span className="faint-sep">·</span>
-              <span>v{doc.version}</span>
+              <span>{t("v{version}", { version: doc.version })}</span>
             </>
           ) : (
-            "Ready"
+            t("Ready")
           )}
         </div>
         <div className="status-right">
