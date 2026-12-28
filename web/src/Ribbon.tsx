@@ -12,6 +12,7 @@ import { iconForCommand } from "./icons";
 import { RIBBON_LAYOUT, TABLE_TAB, isUnavailable, type RibbonChoice, type RibbonItemDef } from "./ribbonLayout";
 import { addRecentFont, getRecentFonts } from "./recentFonts";
 import { Button, IconButton, Menu, ToolbarButton, Swatch, Select, Tabs } from "@forkable-co/ui";
+import { t } from "./i18n";
 
 // Render a command's icon (or nothing) for a kit toolbar button.
 function rbIcon(ic?: string) {
@@ -35,7 +36,7 @@ function enrichButton(
 ): { title: string; disabledByEngine: boolean } {
   const shortcut = enrich.cmdMeta.get(id)?.shortcut;
   return {
-    title: shortcut ? `${label} (${shortcut})` : label,
+    title: shortcut ? `${t(label)} (${shortcut})` : t(label),
     disabledByEngine: enrich.disabledCommands.has(id),
   };
 }
@@ -124,19 +125,21 @@ function TableGridButton({
         className="ribbon-btn rb-has-menu"
         icon={rbIcon(ic)}
         hideLabel={!!ic}
-        label={item.label}
-        title={item.label}
+        label={t(item.label)}
+        title={t(item.label)}
         hasMenu
         menuOpen={menu.open}
         disabled={busy}
         onClick={() => open(!menu.open)}
       >
-        {ic ? null : item.label}
+        {ic ? null : t(item.label)}
       </ToolbarButton>
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="table-grid-menu">
           <div className="table-grid-caption">
-            {hover ? `${hover.c} × ${hover.r} Table` : "Insert Table"}
+            {hover
+              ? t("{c} × {r} Table", { c: hover.c, r: hover.r })
+              : t("Insert Table")}
           </div>
           <div className="table-grid" onMouseLeave={() => setHover(null)}>
             {Array.from({ length: TABLE_GRID_ROWS }, (_, ri) =>
@@ -148,7 +151,7 @@ function TableGridButton({
                   <button
                     key={`${r}-${c}`}
                     className={`table-grid-cell${on ? " on" : ""}`}
-                    aria-label={`${c} by ${r} table`}
+                    aria-label={t("{c} by {r} table", { c, r })}
                     disabled={busy}
                     onMouseEnter={() => setHover({ r, c })}
                     onFocus={() => setHover({ r, c })}
@@ -197,14 +200,14 @@ function SymbolGridButton({
         className="ribbon-btn rb-has-menu"
         icon={rbIcon(ic)}
         hideLabel={!!ic}
-        label={item.label}
-        title={item.label}
+        label={t(item.label)}
+        title={t(item.label)}
         hasMenu
         menuOpen={menu.open}
         disabled={busy}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic ? null : item.label}
+        {ic ? null : t(item.label)}
       </ToolbarButton>
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="symbol-grid-menu">
@@ -214,7 +217,7 @@ function SymbolGridButton({
                 key={ch}
                 size="sm"
                 className="symbol-cell"
-                label={`Insert ${ch}`}
+                label={t("Insert {ch}", { ch })}
                 disabled={busy}
                 onClick={() => {
                   menu.setOpen(false);
@@ -257,19 +260,19 @@ function PageColorButton({
         className="ribbon-btn rb-has-menu"
         icon={rbIcon(ic)}
         hideLabel={!!ic}
-        label={item.label}
-        title={item.label}
+        label={t(item.label)}
+        title={t(item.label)}
         hasMenu
         menuOpen={menu.open}
         disabled={busy}
         onClick={() => menu.setOpen(!menu.open)}
       >
-        {ic ? null : item.label}
+        {ic ? null : t(item.label)}
       </ToolbarButton>
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
           <Button variant="ghost" size="sm" className="color-reset" disabled={busy} onClick={() => pick(null)}>
-            No Color
+            {t("No Color")}
           </Button>
           <div className="color-grid">
             {PALETTE.map((c) => (
@@ -290,7 +293,7 @@ function PageColorButton({
   );
 }
 
-const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((t) => t.name)];
+const TAB_NAMES = ["Home", ...RIBBON_LAYOUT.map((tab) => tab.name)];
 
 export type DialogName =
   | "font"
@@ -359,7 +362,7 @@ export function Ribbon({
   const inTable = !disabledCommands.has(TABLE_TAB.detect);
   const tabs = inTable ? [...TAB_NAMES, TABLE_TAB.name] : TAB_NAMES;
   const current = tabs.includes(activeTab) ? activeTab : "Home";
-  const curated = current === TABLE_TAB.name ? TABLE_TAB : RIBBON_LAYOUT.find((t) => t.name === current);
+  const curated = current === TABLE_TAB.name ? TABLE_TAB : RIBBON_LAYOUT.find((tab) => tab.name === current);
 
   // Switch to the Table tab when the caret first enters a table (as Word does).
   const wasInTable = useRef(inTable);
@@ -371,13 +374,13 @@ export function Ribbon({
   return (
     <div className="ribbon">
       <div className="ribbon-tabs">
-        <button className="ribbon-file" onClick={onOpenBackstage} title="File">
-          File
+        <button className="ribbon-file" onClick={onOpenBackstage} title={t("File")}>
+          {t("File")}
         </button>
         <Tabs
           variant="line"
-          label="Ribbon tabs"
-          items={tabs.map((name) => ({ value: name, label: name }))}
+          label={t("Ribbon tabs")}
+          items={tabs.map((name) => ({ value: name, label: t(name) }))}
           value={current}
           onValueChange={setActiveTab}
         />
@@ -398,7 +401,7 @@ export function Ribbon({
           onTogglePane={onTogglePane}
         />
       ) : curated ? (
-        <div className="ribbon-groups" role="tabpanel" aria-label={`${current} commands`}>
+        <div className="ribbon-groups" role="tabpanel" aria-label={t("{tab} commands", { tab: t(current) })}>
           {curated.groups.map((g) => (
             <div className="ribbon-group" key={g.name}>
               <div className="ribbon-buttons">
@@ -414,7 +417,7 @@ export function Ribbon({
                   />
                 ))}
               </div>
-              <div className="ribbon-group-name">{g.name}</div>
+              <div className="ribbon-group-name">{t(g.name)}</div>
             </div>
           ))}
         </div>
@@ -452,7 +455,7 @@ function RibbonButtonView({
   const { title, disabledByEngine } = enrichButton(enrich, item.command, item.label);
   // Choice/menu buttons stay clickable even if the bare command is "disabled"
   // (the real action is a parametrized variant); plain buttons honour the engine.
-  const tip = unavailable ? `${item.label} — not available yet` : title;
+  const tip = unavailable ? t("{label} — not available yet", { label: t(item.label) }) : title;
 
   // A button may toggle a side pane (e.g. Comments) rather than run a command.
   if (item.pane) {
@@ -463,12 +466,12 @@ function RibbonButtonView({
         className="ribbon-btn"
         icon={rbIcon(ic)}
         hideLabel={!!ic}
-        label={item.label}
-        title={item.label}
+        label={t(item.label)}
+        title={t(item.label)}
         disabled={busy}
         onClick={() => onTogglePane(pane)}
       >
-        {ic ? null : item.label}
+        {ic ? null : t(item.label)}
       </ToolbarButton>
     );
   }
@@ -482,12 +485,12 @@ function RibbonButtonView({
         className="ribbon-btn"
         icon={rbIcon(ic)}
         hideLabel={!!ic}
-        label={item.label}
-        title={item.label}
+        label={t(item.label)}
+        title={t(item.label)}
         disabled={busy}
         onClick={() => onOpenDialog(dialog)}
       >
-        {ic ? null : item.label}
+        {ic ? null : t(item.label)}
       </ToolbarButton>
     );
   }
@@ -516,12 +519,12 @@ function RibbonButtonView({
               className="ribbon-btn rb-has-menu"
               icon={rbIcon(ic)}
               hideLabel={!!ic}
-              label={item.label}
+              label={t(item.label)}
               title={tip}
               hasMenu
               disabled={busy || unavailable}
             >
-              {ic ? null : item.label}
+              {ic ? null : t(item.label)}
             </ToolbarButton>
           }
         />
@@ -529,7 +532,7 @@ function RibbonButtonView({
           {choices.map((c) => (
             <Menu.Item key={c.label} onClick={() => onCommand(item.command, c.params)}>
               {c.icon && <Icon name={c.icon} className="rb-menu-icon" />}
-              {c.label}
+              {t(c.label)}
             </Menu.Item>
           ))}
         </Menu.Content>
@@ -543,12 +546,12 @@ function RibbonButtonView({
       className="ribbon-btn"
       icon={rbIcon(ic)}
       hideLabel={!!ic}
-      label={item.label}
+      label={t(item.label)}
       title={tip}
       disabled={busy || unavailable || disabledByEngine}
       onClick={() => onCommand(item.command)}
     >
-      {ic ? null : item.label}
+      {ic ? null : t(item.label)}
     </ToolbarButton>
   );
 }
@@ -621,7 +624,7 @@ function FbMenu({
       <Menu.Content>
         {choices.map((c) => (
           <Menu.Item key={c.label} onClick={() => onPick(c.params)}>
-            {c.label}
+            {t(c.label)}
           </Menu.Item>
         ))}
       </Menu.Content>
@@ -680,7 +683,7 @@ function ColorButton({
       {menu.open && (
         <MenuPortal anchor={menu.btnRef.current} menuRef={menu.menuRef} className="color-menu">
           <Button variant="ghost" size="sm" className="color-reset" disabled={busy} onClick={() => pick(resetValue)}>
-            {resetLabel}
+            {t(resetLabel)}
           </Button>
           <div className="color-grid">
             {PALETTE.map((c) => (
@@ -773,7 +776,7 @@ function FormatBar({
         size="sm"
         className="fb-btn"
         icon={face(id, glyph, style)}
-        label={label}
+        label={t(label)}
         title={title}
         pressed={!!on}
         disabled={busy || disabledByEngine}
@@ -789,7 +792,7 @@ function FormatBar({
         size="sm"
         className="fb-btn"
         icon={face(id, glyph)}
-        label={label}
+        label={t(label)}
         title={title}
         disabled={busy || disabledByEngine}
         onClick={() => onCommand(id)}
@@ -808,16 +811,16 @@ function FormatBar({
         disabled={busy || disabledByEngine}
         onClick={() => onCommand(id)}
       >
-        {label}
+        {t(label)}
       </ToolbarButton>
     );
   };
 
   return (
-    <div className="ribbon-groups formatbar" role="tabpanel" aria-label="Home commands">
+    <div className="ribbon-groups formatbar" role="tabpanel" aria-label={t("Home commands")}>
       <div className="ribbon-group">
         {big("edit.paste", "Paste")}
-        <div className="ribbon-group-name">Clipboard</div>
+        <div className="ribbon-group-name">{t("Clipboard")}</div>
       </div>
       <div className="ribbon-group">
         <div className="fb-rows">
@@ -834,19 +837,19 @@ function FormatBar({
           <div className="fb-row">
             <Select
               className="fb-select fb-font"
-              ariaLabel="Font"
-              placeholder={font || "Font"}
+              ariaLabel={t("Font")}
+              placeholder={font || t("Font")}
               value={fontFamilies.includes(font) ? font : ""}
               disabled={busy}
               options={[
                 ...(fontRecents.length > 0
-                  ? [{ label: "Recent", options: fontRecents.map((n) => ({ value: n, label: n })) }]
+                  ? [{ label: t("Recent"), options: fontRecents.map((n) => ({ value: n, label: n })) }]
                   : []),
                 ...(fontRenderable.length > 0
-                  ? [{ label: "Renders live", options: fontRenderable.map((n) => ({ value: n, label: n })) }]
+                  ? [{ label: t("Renders live"), options: fontRenderable.map((n) => ({ value: n, label: n })) }]
                   : []),
                 {
-                  label: fontRenderable.length > 0 ? "Other fonts" : "All fonts",
+                  label: fontRenderable.length > 0 ? t("Other fonts") : t("All fonts"),
                   options: fontRest.map((n) => ({ value: n, label: n })),
                 },
               ]}
@@ -854,7 +857,7 @@ function FormatBar({
             />
             <Select
               className="fb-select fb-size"
-              ariaLabel="Font size"
+              ariaLabel={t("Font size")}
               placeholder={size !== null ? String(size) : "—"}
               value={size !== null && FB_SIZES.includes(size) ? String(size) : ""}
               disabled={busy}
@@ -864,7 +867,7 @@ function FormatBar({
             {action("format.growFont", "Grow font", "A▴")}
             {action("format.shrinkFont", "Shrink font", "A▾")}
             <FbMenu
-              title="Change Case"
+              title={t("Change Case")}
               icon={iconForCommand("format.changeCase") ?? undefined}
               glyph="Aa"
               choices={FB_CASE}
@@ -882,7 +885,7 @@ function FormatBar({
               textDecoration: "line-through",
             })}
             <ColorButton
-              title="Font Color"
+              title={t("Font Color")}
               glyph="A"
               underline="#C00000"
               busy={busy}
@@ -891,7 +894,7 @@ function FormatBar({
               resetValue="auto"
             />
             <ColorButton
-              title="Text Highlight Color"
+              title={t("Text Highlight Color")}
               glyph="▉"
               busy={busy}
               onPick={(c) => onCommand("format.highlight", { color: c })}
@@ -901,8 +904,8 @@ function FormatBar({
           </div>
         </div>
         <div className="ribbon-group-name">
-          Font
-          <GroupLauncher label="Font dialog" onClick={() => onOpenDialog("font")} />
+          {t("Font")}
+          <GroupLauncher label={t("Font dialog")} onClick={() => onOpenDialog("font")} />
         </div>
       </div>
 
@@ -915,7 +918,7 @@ function FormatBar({
               size="sm"
               className="fb-btn"
               icon={<span>•+</span>}
-              label="Define New Bullet"
+              label={t("Define New Bullet")}
               disabled={busy}
               onClick={() => onOpenDialog("defineBullet")}
             />
@@ -923,7 +926,7 @@ function FormatBar({
               size="sm"
               className="fb-btn"
               icon={<span>1+</span>}
-              label="Define New Number Format"
+              label={t("Define New Number Format")}
               disabled={busy}
               onClick={() => onOpenDialog("defineNumber")}
             />
@@ -934,7 +937,7 @@ function FormatBar({
             {toggle(align === "right", "para.alignRight", "Align right", "➡")}
             {toggle(align === "justify" || align === "distribute", "para.justify", "Justify", "☰")}
             <FbMenu
-              title="Line and Paragraph Spacing"
+              title={t("Line and Paragraph Spacing")}
               icon={iconForCommand("para.lineSpacing") ?? undefined}
               glyph="↕"
               choices={FB_LINE_SPACING}
@@ -945,7 +948,7 @@ function FormatBar({
               size="sm"
               className="fb-btn"
               icon={iconForCommand("borders") ? <Icon name="borders" /> : <span>▦</span>}
-              label="Borders and Shading"
+              label={t("Borders and Shading")}
               disabled={busy}
               onClick={() => onOpenDialog("bordersShading")}
             />
@@ -953,15 +956,15 @@ function FormatBar({
               size="sm"
               className="fb-btn"
               icon={<span>↹</span>}
-              label="Tabs"
+              label={t("Tabs")}
               disabled={busy}
               onClick={() => onOpenDialog("tabs")}
             />
           </div>
         </div>
         <div className="ribbon-group-name">
-          Paragraph
-          <GroupLauncher label="Paragraph dialog" onClick={() => onOpenDialog("paragraph")} />
+          {t("Paragraph")}
+          <GroupLauncher label={t("Paragraph dialog")} onClick={() => onOpenDialog("paragraph")} />
         </div>
       </div>
 
@@ -982,21 +985,21 @@ function FormatBar({
           ))}
         </div>
         <div className="ribbon-group-name">
-          Styles
-          <GroupLauncher label="Styles pane" onClick={() => onTogglePane("styles")} />
+          {t("Styles")}
+          <GroupLauncher label={t("Styles pane")} onClick={() => onTogglePane("styles")} />
         </div>
       </div>
 
       <div className="ribbon-group">
         <div className="fb-rows">
           <div className="fb-row">
-            <IconButton size="sm" className="fb-btn" icon={<Icon name="find" />} label="Find (Ctrl/Cmd+F)" disabled={busy} onClick={() => onOpenFind("find")} />
-            <IconButton size="sm" className="fb-btn" icon={<Icon name="replace" />} label="Replace (Ctrl/Cmd+H)" disabled={busy} onClick={() => onOpenFind("replace")} />
-            <IconButton size="sm" className="fb-btn" icon={<span>→|</span>} label="Go To (F5)" disabled={busy} onClick={() => onOpenDialog("goto")} />
+            <IconButton size="sm" className="fb-btn" icon={<Icon name="find" />} label={t("Find (Ctrl/Cmd+F)")} disabled={busy} onClick={() => onOpenFind("find")} />
+            <IconButton size="sm" className="fb-btn" icon={<Icon name="replace" />} label={t("Replace (Ctrl/Cmd+H)")} disabled={busy} onClick={() => onOpenFind("replace")} />
+            <IconButton size="sm" className="fb-btn" icon={<span>→|</span>} label={t("Go To (F5)")} disabled={busy} onClick={() => onOpenDialog("goto")} />
             {action("select.all", "Select all", "▣")}
           </div>
         </div>
-        <div className="ribbon-group-name">Editing</div>
+        <div className="ribbon-group-name">{t("Editing")}</div>
       </div>
     </div>
   );

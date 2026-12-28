@@ -3,14 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "pnpm build:wasm && pnpm optimise:wasm && tsc --noEmit && vite build && bash scripts/compress-dist.sh",
+    "dev": "node scripts/i18n-build.mjs && vite",
+    "build": "node scripts/i18n-build.mjs && pnpm build:wasm && pnpm optimise:wasm && tsc --noEmit && vite build && bash scripts/compress-dist.sh",
     "build:wasm": "bash scripts/build-wasm.sh",
     "optimise:wasm": "bash scripts/optimise-wasm.sh",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/i18n-build.mjs && tsc --noEmit",
+    "i18n": "node scripts/i18n-build.mjs",
+    "i18n:check": "node scripts/i18n-build.mjs --check",
     "gen-api": "openapi-typescript ../openapi.json -o src/api/schema.ts"
   },
   "dependencies": {
+    "@0/i18n": "github:forkable-co/0-ui#b1ada7e8869ecf52ce4093a76c2c4228245f2e47&path:packages/i18n",
     "@fontsource/archivo": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",

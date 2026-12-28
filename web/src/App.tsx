@@ -60,6 +60,7 @@ import {
   DefineNumberDialog,
   CompareDialog,
 } from "./dialogs";
+import { t, tn } from "./i18n";
 
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
@@ -73,7 +74,7 @@ export function App() {
       .finally(() => setChecking(false));
   }, []);
 
-  if (checking) return <div className="center muted">Loading…</div>;
+  if (checking) return <div className="center muted">{t("Loading…")}</div>;
   if (!user) return <AuthGate onAuthed={setUser} />;
   return <Workspace user={user} onLogout={() => setUser(null)} />;
 }
@@ -102,7 +103,7 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
           : await api.login({ email, password });
       onAuthed(u);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong");
+      setError(err instanceof ApiError ? err.message : t("Something went wrong"));
     } finally {
       setBusy(false);
     }
@@ -112,15 +113,15 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
     <div className="center">
       <form className="card auth" onSubmit={submit}>
         <h1 className="auth-wordmark brand-mark">
-          word0<span className="brand-dot" aria-hidden>.</span>
+          {t("word0")}<span className="brand-dot" aria-hidden>.</span>
         </h1>
-        <p className="auth-tagline">Your documents, beautifully in order.</p>
+        <p className="auth-tagline">{t("Your documents, beautifully in order.")}</p>
         <Tabs
           variant="segmented"
-          label="Log in or sign up"
+          label={t("Log in or sign up")}
           items={[
-            { value: "login", label: "Log in" },
-            { value: "signup", label: "Sign up" },
+            { value: "login", label: t("Log in") },
+            { value: "signup", label: t("Sign up") },
           ]}
           value={mode}
           onValueChange={(v) => setMode(v as "login" | "signup")}
@@ -128,21 +129,21 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
         {mode === "signup" && (
           <>
             <label>
-              Your name
+              {t("Your name")}
               <TextField value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
             </label>
             <label>
-              Organization
+              {t("Organization")}
               <TextField value={orgName} onChange={(e) => setOrgName(e.target.value)} required />
             </label>
           </>
         )}
         <label>
-          Email
+          {t("Email")}
           <TextField type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
         <label>
-          Password
+          {t("Password")}
           <TextField
             type="password"
             value={password}
@@ -153,7 +154,7 @@ function AuthGate({ onAuthed }: { onAuthed: (u: AuthResponse) => void }) {
         </label>
         {error && <p className="error">{error}</p>}
         <Button variant="primary" type="submit" loading={busy}>
-          {mode === "signup" ? "Create account" : "Log in"}
+          {mode === "signup" ? t("Create account") : t("Log in")}
         </Button>
       </form>
     </div>
@@ -173,7 +174,7 @@ function Workspace({ user, onLogout }: { user: AuthResponse; onLogout: () => voi
     try {
       setDocs(await api.listDocuments());
     } catch (err) {
-      setListError(err instanceof ApiError ? err.message : "Failed to load documents");
+      setListError(err instanceof ApiError ? err.message : t("Failed to load documents"));
     }
   }, []);
 
@@ -216,7 +217,7 @@ function Uploader({
   const [busy, setBusy] = useState(false);
   return (
     <label className={`upload ${busy ? "busy" : ""}`}>
-      {busy ? "Uploading…" : (label ?? "+ Upload document")}
+      {busy ? t("Uploading…") : (label ?? t("+ Upload document"))}
       <input
         type="file"
         accept=".docx,.md,.markdown,.txt,.text,.rtf,.odt,.tex,.latex,.html,.htm"
@@ -233,7 +234,7 @@ function Uploader({
             );
             onCreated(created.id);
           } catch (err) {
-            onError(err instanceof ApiError ? err.message : "Upload failed");
+            onError(err instanceof ApiError ? err.message : t("Upload failed"));
           } finally {
             setBusy(false);
             e.target.value = "";
@@ -264,7 +265,7 @@ type BackstagePane = "home" | "new" | "open" | "info";
 // Time-of-day greeting, matching WordCraft's start screen (backstage/home.rs).
 function greeting(): string {
   const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return h < 12 ? t("Good morning") : h < 18 ? t("Good afternoon") : t("Good evening");
 }
 
 // A gallery of template cards; clicking one creates that document and opens it.
@@ -285,23 +286,23 @@ function TemplateGallery({
       const created = await api.createFromTemplate(template, label === "Blank document" ? "Untitled" : label);
       onCreated(created.id);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Could not create the document");
+      onError(err instanceof ApiError ? err.message : t("Could not create the document"));
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="template-gallery">
-      {list.map((t) => (
+      {list.map((tpl) => (
         <button
-          key={t.id}
+          key={tpl.id}
           type="button"
           className="template-card"
           disabled={busy}
-          onClick={() => make(t.id, t.label)}
+          onClick={() => make(tpl.id, tpl.label)}
         >
-          <span className={`template-thumb template-thumb-${t.id}`} aria-hidden />
-          <span className="template-name">{t.label}</span>
+          <span className={`template-thumb template-thumb-${tpl.id}`} aria-hidden />
+          <span className="template-name">{t(tpl.label)}</span>
         </button>
       ))}
     </div>
@@ -324,14 +325,14 @@ function StartScreen({
     <div className="start-screen">
       <h1 className="start-greeting">{greeting()}</h1>
       <div className="start-section-head">
-        <h2>New</h2>
+        <h2>{t("New")}</h2>
         <Button variant="link" className="linklike" onClick={onMoreTemplates}>
-          More templates →
+          {t("More templates →")}
         </Button>
       </div>
       <TemplateGallery limit={HOME_TEMPLATES} onCreated={onCreated} onError={onError} />
       <p className="muted start-recent-hint">
-        Your recent documents are in the sidebar, and under <strong>File ▸ Open</strong>.
+        {t("Your recent documents are in the sidebar, and under")} <strong>{t("File ▸ Open")}</strong>.
       </p>
     </div>
   );
@@ -413,7 +414,7 @@ function Editor({
       localHandles.current.set(created.id, picked.handle);
       onUpload(created.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't open that file.");
+      setError(err instanceof ApiError ? err.message : t("Couldn't open that file."));
     }
   }, [onUpload]);
   const saveLocal = useCallback(async () => {
@@ -421,20 +422,20 @@ function Editor({
     const summary = docs.find((d) => d.id === id);
     const res = await fetch(api.downloadUrl(id));
     if (!res.ok) {
-      setError("Couldn't read the document to save.");
+      setError(t("Couldn't read the document to save."));
       return;
     }
     const bytes = await res.blob();
     const name = `${summary?.title || "Document"}.${summary?.format || "docx"}`;
     const existing = localHandles.current.get(id);
     if (existing) {
-      if (await writeToHandle(existing, bytes)) setNotice("Saved to file.");
-      else setError("Couldn't save to the file.");
+      if (await writeToHandle(existing, bytes)) setNotice(t("Saved to file."));
+      else setError(t("Couldn't save to the file."));
     } else {
       const handle = await saveFileAs(name, bytes);
       if (handle) {
         localHandles.current.set(id, handle);
-        setNotice("Saved to file.");
+        setNotice(t("Saved to file."));
       }
     }
   }, [id, docs]);
@@ -539,7 +540,7 @@ function Editor({
           /* keep the built-in fallback set */
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to open document");
+        if (!cancelled) setError(err instanceof ApiError ? err.message : t("Failed to open document"));
       }
     })();
     return () => {
@@ -629,8 +630,8 @@ function Editor({
         if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
           setError(
             err.isConflict
-              ? "Another edit landed first. Reopening at the latest version — try again."
-              : "Couldn't confirm your last change — reopened at the saved version.",
+              ? t("Another edit landed first. Reopening at the latest version — try again.")
+              : t("Couldn't confirm your last change — reopened at the saved version."),
           );
           try {
             setDoc(await api.openSession(id));
@@ -641,7 +642,7 @@ function Editor({
             /* surfaced below on next action */
           }
         } else {
-          setError(err instanceof ApiError ? err.message : "Command failed");
+          setError(err instanceof ApiError ? err.message : t("Command failed"));
         }
         return null;
       } finally {
@@ -676,7 +677,7 @@ function Editor({
       } catch (err) {
         last = null;
         if (err instanceof ApiError && (err.isConflict || err.isUnknownOutcome)) {
-          setError("Reopened at the latest version — try again.");
+          setError(t("Reopened at the latest version — try again."));
           try {
             setDoc(await api.openSession(id));
             void api.rawDoc(id).then((b) => engineRef.current?.load(b)).catch(() => {});
@@ -684,7 +685,7 @@ function Editor({
             /* surfaced on next action */
           }
         } else {
-          setError(err instanceof ApiError ? err.message : "Command failed");
+          setError(err instanceof ApiError ? err.message : t("Command failed"));
         }
       } finally {
         setBusy(false);
@@ -704,7 +705,7 @@ function Editor({
   // insert it as text via edit.pasteText. Mirrors the canvas's clipboardPaste.
   const pasteOsClipboard = useCallback(() => {
     if (!navigator.clipboard?.readText) {
-      setError("Pasting from the clipboard isn't available in this browser.");
+      setError(t("Pasting from the clipboard isn't available in this browser."));
       return;
     }
     navigator.clipboard
@@ -712,7 +713,7 @@ function Editor({
       .then((text) => {
         if (text) void run("edit.pasteText", { text });
       })
-      .catch(() => setError("Clipboard access was blocked — allow it to paste."));
+      .catch(() => setError(t("Clipboard access was blocked — allow it to paste.")));
   }, [run]);
 
   // Insert ▸ Pictures. With no params the engine's insert.picture emits a
@@ -731,7 +732,7 @@ function Editor({
       reader.onload = () => {
         const result = reader.result;
         if (typeof result !== "string") {
-          setError("Couldn't read the image.");
+          setError(t("Couldn't read the image."));
           return;
         }
         // readAsDataURL gives "data:<type>;base64,<payload>"; the engine wants
@@ -740,7 +741,7 @@ function Editor({
         const data = comma >= 0 ? result.slice(comma + 1) : result;
         void run("insert.picture", { data, alt: file.name.replace(/\.[^.]+$/, "") });
       };
-      reader.onerror = () => setError("Couldn't read the image.");
+      reader.onerror = () => setError(t("Couldn't read the image."));
       reader.readAsDataURL(file);
     });
     input.click();
@@ -834,66 +835,66 @@ function Editor({
     }
   }
 
-  const title = docs.find((d) => d.id === id)?.title || (id ? "Untitled" : "No document open");
+  const title = docs.find((d) => d.id === id)?.title || (id ? t("Untitled") : t("No document open"));
 
   return (
     <div className="win">
       {/* Title bar: quick-access actions · document title · account */}
       <div className="titlebar">
         <div className="qat">
-          <span className="brand-mark" aria-label="word0">
-            word0<span className="brand-dot" aria-hidden>.</span>
+          <span className="brand-mark" aria-label={t("word0")}>
+            {t("word0")}<span className="brand-dot" aria-hidden>.</span>
           </span>
           <span className="qat-sep" aria-hidden />
           <span
             className="autosave on"
             role="img"
-            aria-label="AutoSave is on — every change is saved automatically"
-            title="AutoSave — word0 saves every change automatically"
+            aria-label={t("AutoSave is on — every change is saved automatically")}
+            title={t("AutoSave — word0 saves every change automatically")}
           >
             <span className="autosave-track" aria-hidden>
               <span className="autosave-knob" />
             </span>
-            <span className="autosave-label">AutoSave</span>
+            <span className="autosave-label">{t("AutoSave")}</span>
           </span>
           <span className="qat-sep" aria-hidden />
           <IconButton
             className="qat-btn"
             icon={<Icon name="undo" />}
-            title="Undo (Ctrl/Cmd+Z)"
-            label="Undo"
+            title={t("Undo (Ctrl/Cmd+Z)")}
+            label={t("Undo")}
             disabled={!doc || busy}
             onClick={() => run("edit.undo", {})}
           />
           <IconButton
             className="qat-btn"
             icon={<Icon name="redo" />}
-            title="Redo (Ctrl/Cmd+Shift+Z)"
-            label="Redo"
+            title={t("Redo (Ctrl/Cmd+Shift+Z)")}
+            label={t("Redo")}
             disabled={!doc || busy}
             onClick={() => run("edit.redo", {})}
           />
         </div>
         <div className="doc-title">
           <span className="doc-title-name">{title}</span>
-          {doc && <span className="doc-title-state">— {busy ? "Saving…" : "Saved"}</span>}
+          {doc && <span className="doc-title-state">— {busy ? t("Saving…") : t("Saved")}</span>}
         </div>
         <div className="account">
           <ThemeToggle />
           <Button
             variant="ghost"
             className="pill"
-            title="Find and replace (Ctrl/Cmd+F)"
+            title={t("Find and replace (Ctrl/Cmd+F)")}
             disabled={!doc}
             onClick={() => setFindMode((m) => (m ? null : "find"))}
           >
-            Find
+            {t("Find")}
           </Button>
-          <span className="tenant-chip" title={`tenant ${user.tenant_id}`}>
+          <span className="tenant-chip" title={t("tenant {id}", { id: user.tenant_id })}>
             {user.tenant_id.slice(0, 2).toUpperCase()}
           </span>
           <Button variant="link" className="link" onClick={onLogout}>
-            Log out
+            {t("Log out")}
           </Button>
         </div>
       </div>
@@ -947,9 +948,9 @@ function Editor({
         // menu (Home / New / Open) must stay reachable. Show just the File tab;
         // the start screen below carries the greeting + templates.
         <div className="ribbon">
-          <nav className="ribbon-tabs" role="tablist" aria-label="Ribbon tabs">
-            <button className="ribbon-file" onClick={() => openBackstage("home")} title="File">
-              File
+          <nav className="ribbon-tabs" role="tablist" aria-label={t("Ribbon tabs")}>
+            <button className="ribbon-file" onClick={() => openBackstage("home")} title={t("File")}>
+              {t("File")}
             </button>
           </nav>
         </div>
@@ -988,7 +989,7 @@ function Editor({
           ) : error && !doc ? (
             <div className="center error">{error}</div>
           ) : !doc ? (
-            <div className="center muted">Opening…</div>
+            <div className="center muted">{t("Opening…")}</div>
           ) : (
             <>
               {view === "pages" ? (
@@ -1009,16 +1010,16 @@ function Editor({
               ) : view === "text" ? (
                 <pre className="doc-text">{doc.text || "(empty document)"}</pre>
               ) : (
-                <iframe className="doc-pdf" title="Rendered document" src={api.pdfUrl(id, doc.version)} />
+                <iframe className="doc-pdf" title={t("Rendered document")} src={api.pdfUrl(id, doc.version)} />
               )}
               <form className="composer" onSubmit={insertText}>
                 <TextField
-                  placeholder="Type to insert at the cursor…"
+                  placeholder={t("Type to insert at the cursor…")}
                   value={insert}
                   onChange={(e) => setInsert(e.target.value)}
                 />
                 <Button variant="primary" type="submit" className="primary" disabled={busy || !insert.trim()}>
-                  {busy ? "…" : "Insert"}
+                  {busy ? "…" : t("Insert")}
                 </Button>
               </form>
               {notice && <p className="notice">{notice}</p>}
@@ -1135,11 +1136,14 @@ function Editor({
             <>
               {pageCount > 0 && (
                 <span>
-                  Page {(doc.selection?.caret?.page ?? 0) + 1} of {pageCount}
+                  {t("Page {n} of {total}", {
+                    n: (doc.selection?.caret?.page ?? 0) + 1,
+                    total: pageCount,
+                  })}
                 </span>
               )}
               <span>
-                {doc.words} word{doc.words === 1 ? "" : "s"}
+                {tn("{n} word", "{n} words", doc.words, { n: doc.words })}
               </span>
               <span className="faint-sep">·</span>
               <span>v{doc.version}</span>
@@ -1152,10 +1156,10 @@ function Editor({
           <div className="view-toggle">
             <Tabs
               variant="segmented"
-              label="Document view"
+              label={t("Document view")}
               items={[
-                { value: "pages", label: "Pages" },
-                { value: "text", label: "Text" },
+                { value: "pages", label: t("Pages") },
+                { value: "text", label: t("Text") },
                 { value: "pdf", label: "PDF" },
               ]}
               value={view}
@@ -1163,11 +1167,11 @@ function Editor({
             />
           </div>
           {view === "pages" && (
-            <div className="zoom" title="Zoom">
+            <div className="zoom" title={t("Zoom")}>
               <IconButton
                 className="zoom-btn"
                 icon={<span>−</span>}
-                label="Zoom out"
+                label={t("Zoom out")}
                 disabled={zoom <= 0.5}
                 onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
               />
@@ -1177,13 +1181,13 @@ function Editor({
                 max={200}
                 step={10}
                 value={Math.round(zoom * 100)}
-                ariaLabel="Zoom"
+                ariaLabel={t("Zoom")}
                 onValueChange={(v) => setZoom(Math.round(v) / 100)}
               />
               <IconButton
                 className="zoom-btn"
                 icon={<span>+</span>}
-                label="Zoom in"
+                label={t("Zoom in")}
                 disabled={zoom >= 2}
                 onClick={() => setZoom((z) => Math.min(2, Math.round((z + 0.1) * 10) / 10))}
               />
@@ -1319,19 +1323,19 @@ function StylesPane({
 }) {
   const shown = styles.filter((s) => s.kind === "paragraph" || s.kind === "character");
   return (
-    <aside className="styles-pane" aria-label="Styles">
+    <aside className="styles-pane" aria-label={t("Styles")}>
       <div className="styles-head">
-        <span>Styles</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close styles" />
+        <span>{t("Styles")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close styles")} />
       </div>
       <div className="styles-new">
         <Button variant="primary" disabled={busy} onClick={onNew}>
-          New style…
+          {t("New style…")}
         </Button>
       </div>
       <ul className="styles-list">
         {shown.length === 0 ? (
-          <li className="muted">No styles.</li>
+          <li className="muted">{t("No styles.")}</li>
         ) : (
           shown.map((s) => (
             <li key={s.id} className={activeStyle !== null && s.name === activeStyle ? "on" : ""}>
@@ -1339,7 +1343,7 @@ function StylesPane({
                 className="styles-apply"
                 disabled={busy}
                 onClick={() => onApply(s.name)}
-                title={`Apply ${s.name}`}
+                title={t("Apply {name}", { name: s.name })}
               >
                 <span className="styles-name">{s.name}</span>
                 <span className="styles-kind" aria-hidden>
@@ -1352,8 +1356,8 @@ function StylesPane({
                 icon={<span>✎</span>}
                 disabled={busy}
                 onClick={() => onModify(s)}
-                label={`Modify ${s.name}`}
-                title="Modify style"
+                label={t("Modify {name}", { name: s.name })}
+                title={t("Modify style")}
               />
               {!s.builtin && (
                 <IconButton
@@ -1362,8 +1366,8 @@ function StylesPane({
                   icon={<span>×</span>}
                   disabled={busy}
                   onClick={() => onDelete(s)}
-                  label={`Delete ${s.name}`}
-                  title="Delete style"
+                  label={t("Delete {name}", { name: s.name })}
+                  title={t("Delete style")}
                 />
               )}
             </li>
@@ -1424,30 +1428,30 @@ function ReviewPane({
 }) {
   const { changes, tracking, showMarkup } = state;
   return (
-    <aside className="review-pane" aria-label="Reviewing">
+    <aside className="review-pane" aria-label={t("Reviewing")}>
       <div className="review-head">
-        <span>Reviewing</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close reviewing" />
+        <span>{t("Reviewing")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close reviewing")} />
       </div>
       <div className="review-toolbar">
-        <Checkbox label="Track changes" checked={tracking} disabled={busy} onCheckedChange={onToggleTracking} />
-        <Checkbox label="Show markup" checked={showMarkup} disabled={busy} onCheckedChange={onToggleMarkup} />
+        <Checkbox label={t("Track changes")} checked={tracking} disabled={busy} onCheckedChange={onToggleTracking} />
+        <Checkbox label={t("Show markup")} checked={showMarkup} disabled={busy} onCheckedChange={onToggleMarkup} />
       </div>
       <div className="review-actions">
         <Button variant="ghost" disabled={busy || changes.length === 0} onClick={onAcceptAll}>
-          Accept all
+          {t("Accept all")}
         </Button>
         <Button variant="ghost" disabled={busy || changes.length === 0} onClick={onRejectAll}>
-          Reject all
+          {t("Reject all")}
         </Button>
       </div>
       <ul className="review-list">
         {changes.length === 0 ? (
-          <li className="muted">No tracked changes.</li>
+          <li className="muted">{t("No tracked changes.")}</li>
         ) : (
           changes.map((c, i) => (
             <li key={i} className="review-item">
-              <button className="review-select" disabled={busy} onClick={() => onSelect(c)} title="Show in document">
+              <button className="review-select" disabled={busy} onClick={() => onSelect(c)} title={t("Show in document")}>
                 <span className="review-kind">
                   {c.description ?? changeKindLabel(c.kind)}
                   {c.author ? ` · ${c.author}` : ""}
@@ -1455,8 +1459,8 @@ function ReviewPane({
                 {c.text && <span className="review-text">{c.text}</span>}
               </button>
               <div className="review-item-actions">
-                <IconButton size="sm" className="styles-action" icon={<span>✓</span>} disabled={busy} onClick={() => onAccept(c)} label="Accept change" title="Accept" />
-                <IconButton size="sm" className="styles-action" icon={<span>✗</span>} disabled={busy} onClick={() => onReject(c)} label="Reject change" title="Reject" />
+                <IconButton size="sm" className="styles-action" icon={<span>✓</span>} disabled={busy} onClick={() => onAccept(c)} label={t("Accept change")} title={t("Accept")} />
+                <IconButton size="sm" className="styles-action" icon={<span>✗</span>} disabled={busy} onClick={() => onReject(c)} label={t("Reject change")} title={t("Reject")} />
               </div>
             </li>
           ))
@@ -1500,35 +1504,35 @@ function RestrictPane({
   };
 
   return (
-    <aside className="restrict-pane" aria-label="Restrict editing">
+    <aside className="restrict-pane" aria-label={t("Restrict editing")}>
       <div className="review-head">
-        <span>Restrict Editing</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close restrict editing" />
+        <span>{t("Restrict Editing")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close restrict editing")} />
       </div>
       <div className="restrict-body">
         <fieldset className="dlg-effects">
-          <legend>Editing restrictions</legend>
+          <legend>{t("Editing restrictions")}</legend>
           <label className="dlg-field dlg-field-wide">
-            <span>Allow only this kind of editing</span>
+            <span>{t("Allow only this kind of editing")}</span>
             <Select
-              ariaLabel="Allow only this kind of editing"
+              ariaLabel={t("Allow only this kind of editing")}
               value={mode}
               onChange={setMode}
-              options={RESTRICT_MODES}
+              options={RESTRICT_MODES.map((o) => ({ ...o, label: t(o.label) }))}
             />
           </label>
         </fieldset>
-        <Checkbox label="Limit formatting to a selection of styles" checked={formatting} onCheckedChange={setFormatting} />
+        <Checkbox label={t("Limit formatting to a selection of styles")} checked={formatting} onCheckedChange={setFormatting} />
         <label className="dlg-field dlg-field-wide">
-          <span>Password (optional)</span>
+          <span>{t("Password (optional)")}</span>
           <TextField type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
         </label>
         <div className="restrict-actions">
           <Button variant="primary" disabled={busy} onClick={enforce}>
-            Start enforcing
+            {t("Start enforcing")}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={() => onStop(password)}>
-            Stop protection
+            {t("Stop protection")}
           </Button>
         </div>
       </div>
@@ -1554,14 +1558,14 @@ function A11yPane({
 }) {
   const { ok, issues } = report;
   return (
-    <aside className="a11y-pane" aria-label="Accessibility">
+    <aside className="a11y-pane" aria-label={t("Accessibility")}>
       <div className="review-head">
-        <span>Accessibility</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close accessibility" />
+        <span>{t("Accessibility")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close accessibility")} />
       </div>
       <ul className="a11y-list">
         {ok && issues.length === 0 ? (
-          <li className="muted">No accessibility issues found.</li>
+          <li className="muted">{t("No accessibility issues found.")}</li>
         ) : (
           issues.map((issue, i) => (
             <li key={i} className={`a11y-item a11y-${issue.kind}`}>
@@ -1573,7 +1577,7 @@ function A11yPane({
               <div className="a11y-item-actions">
                 {issue.select && (
                   <Button variant="link" className="link" disabled={busy} onClick={() => onSelect(issue)}>
-                    Show
+                    {t("Show")}
                   </Button>
                 )}
                 {issue.action && (
@@ -1608,14 +1612,14 @@ function AltTextPane({
   onClose: () => void;
 }) {
   return (
-    <aside className="alt-text-pane" aria-label="Alt Text">
+    <aside className="alt-text-pane" aria-label={t("Alt Text")}>
       <div className="review-head">
-        <span>Alt Text</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close alt text" />
+        <span>{t("Alt Text")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close alt text")} />
       </div>
       <ul className="alt-text-list">
         {objects.length === 0 ? (
-          <li className="muted">No pictures or shapes in this document.</li>
+          <li className="muted">{t("No pictures or shapes in this document.")}</li>
         ) : (
           objects.map((o, i) => (
             <AltTextRow
@@ -1661,25 +1665,25 @@ function AltTextRow({
           {object.floating ? " · floating" : ""}
         </span>
         <Button variant="link" className="link" disabled={busy} onClick={onSelect}>
-          Show
+          {t("Show")}
         </Button>
       </div>
       <Checkbox
         className="alt-text-decorative"
-        label="Mark as decorative (no description needed)"
+        label={t("Mark as decorative (no description needed)")}
         checked={decorative}
         disabled={busy}
         onCheckedChange={setDecorative}
       />
       <label htmlFor={fieldId} className="alt-text-label">
-        Description
+        {t("Description")}
       </label>
       <Textarea
         id={fieldId}
         rows={2}
         value={decorative ? "" : text}
         disabled={busy || decorative}
-        placeholder={decorative ? "Decorative — not read by screen readers" : "Describe this for screen readers…"}
+        placeholder={decorative ? t("Decorative — not read by screen readers") : t("Describe this for screen readers…")}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="alt-text-actions">
@@ -1688,7 +1692,7 @@ function AltTextRow({
           disabled={busy || !dirty}
           onClick={() => onApply(decorative ? "" : text, decorative)}
         >
-          Apply
+          {t("Apply")}
         </Button>
       </div>
     </li>
@@ -1716,18 +1720,18 @@ function ProofingPane({
   onClose: () => void;
 }) {
   return (
-    <aside className="proofing-pane" aria-label="Spelling and grammar">
+    <aside className="proofing-pane" aria-label={t("Spelling and grammar")}>
       <div className="review-head">
-        <span>Spelling &amp; Grammar</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close proofing" />
+        <span>{t("Spelling &amp; Grammar")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close proofing")} />
       </div>
       <ul className="proofing-list">
         {issues.length === 0 ? (
-          <li className="muted">No spelling or grammar issues.</li>
+          <li className="muted">{t("No spelling or grammar issues.")}</li>
         ) : (
           issues.map((it, i) => (
             <li key={i} className="proofing-item">
-              <button className="proofing-head" disabled={busy} onClick={() => onSelect(it)} title="Show in document">
+              <button className="proofing-head" disabled={busy} onClick={() => onSelect(it)} title={t("Show in document")}>
                 <span className={`a11y-badge a11y-badge-${it.kind === "spelling" ? "error" : "warning"}`}>
                   {it.kind}
                 </span>
@@ -1745,11 +1749,11 @@ function ProofingPane({
               )}
               <div className="a11y-item-actions">
                 <Button variant="link" className="link" disabled={busy} onClick={() => onIgnore(it)}>
-                  Ignore all
+                  {t("Ignore all")}
                 </Button>
                 {it.kind === "spelling" && (
                   <Button variant="link" className="link" disabled={busy} onClick={() => onAdd(it)}>
-                    Add to dictionary
+                    {t("Add to dictionary")}
                   </Button>
                 )}
               </div>
@@ -1777,8 +1781,8 @@ function ThemeToggle() {
     <IconButton
       className="qat-btn"
       icon={<span>{dark ? "☀" : "☾"}</span>}
-      title={dark ? "Switch to light theme" : "Switch to dark theme"}
-      label="Toggle theme"
+      title={dark ? t("Switch to light theme") : t("Switch to dark theme")}
+      label={t("Toggle theme")}
       onClick={() => setDark((d) => !d)}
     />
   );
@@ -1897,33 +1901,33 @@ function CommentsPane({
   const roots = (comments ?? []).filter((c) => c.parent === null || c.parent === undefined);
 
   return (
-    <aside className="comments-pane" aria-label="Comments">
+    <aside className="comments-pane" aria-label={t("Comments")}>
       <div className="comments-head">
-        <span>Comments</span>
-        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label="Close comments" />
+        <span>{t("Comments")}</span>
+        <IconButton className="modal-x" icon={<span>×</span>} onClick={onClose} label={t("Close comments")} />
       </div>
       <div className="comments-new">
         <Textarea
-          placeholder="New comment…"
+          placeholder={t("New comment…")}
           value={draft}
           rows={2}
           onChange={(e) => setDraft(e.target.value)}
         />
         <Button variant="primary" disabled={busy || !draft.trim()} onClick={add}>
-          Comment
+          {t("Comment")}
         </Button>
       </div>
       <div className="comments-list">
         {comments === null ? (
-          <p className="muted">Loading…</p>
+          <p className="muted">{t("Loading…")}</p>
         ) : roots.length === 0 ? (
-          <p className="muted">No comments yet.</p>
+          <p className="muted">{t("No comments yet.")}</p>
         ) : (
           roots.map((c) => (
             <div key={c.id} className={`comment${c.resolved ? " resolved" : ""}`}>
               <div className="comment-meta">
                 <strong>{c.author || "Unknown"}</strong>
-                {c.resolved && <span className="comment-badge">Resolved</span>}
+                {c.resolved && <span className="comment-badge">{t("Resolved")}</span>}
               </div>
               <div className="comment-text">{c.text}</div>
               <div className="comment-actions">
@@ -1931,7 +1935,7 @@ function CommentsPane({
                   {c.resolved ? "Reopen" : "Resolve"}
                 </Button>
                 <Button variant="link" className="link" disabled={busy} onClick={() => remove(c)}>
-                  Delete
+                  {t("Delete")}
                 </Button>
               </div>
             </div>
@@ -1994,16 +1998,16 @@ function Backstage({
   return (
     <div className="backstage">
       <nav className="backstage-nav">
-        <span className="brand-mark backstage-brand" aria-label="word0">
-          word0<span className="brand-dot" aria-hidden>.</span>
+        <span className="brand-mark backstage-brand" aria-label={t("word0")}>
+          {t("word0")}<span className="brand-dot" aria-hidden>.</span>
         </span>
-        <Button variant="ghost" className="backstage-back" onClick={onClose} title="Close (Esc)">
-          ← Back
+        <Button variant="ghost" className="backstage-back" onClick={onClose} title={t("Close (Esc)")}>
+          {t("← Back")}
         </Button>
         <Tabs
           variant="line"
           orientation="vertical"
-          label="Backstage"
+          label={t("Backstage")}
           className="backstage-tabs"
           items={[
             { value: "home", label: "Home" },
@@ -2016,22 +2020,22 @@ function Backstage({
         />
         {id && canLocalFiles && (
           <Button variant="link" className="backstage-link" onClick={onSaveLocal}>
-            Save to file
+            {t("Save to file")}
           </Button>
         )}
         {id && (
           <a className="backstage-link" href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>
-            Download
+            {t("Download")}
           </a>
         )}
         {pdfHref && (
           <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
-            Export PDF
+            {t("Export PDF")}
           </a>
         )}
         {pdfHref && (
           <a className="backstage-link" href={pdfHref} target="_blank" rel="noreferrer">
-            Print / Open PDF
+            {t("Print / Open PDF")}
           </a>
         )}
       </nav>
@@ -2041,23 +2045,23 @@ function Backstage({
           <div className="backstage-pane">
             <h1 className="start-greeting">{greeting()}</h1>
             <div className="start-section-head">
-              <h2>New</h2>
+              <h2>{t("New")}</h2>
               <Button variant="link" className="linklike" onClick={() => setPane("new")}>
-                More templates →
+                {t("More templates →")}
               </Button>
             </div>
             <TemplateGallery limit={HOME_TEMPLATES} onCreated={onUpload} onError={onError} />
-            <h2>Recent</h2>
+            <h2>{t("Recent")}</h2>
             <ul className="backstage-docs">
               {docs.map((d) => (
                 <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
-                  <span className="title">{d.title || "Untitled"}</span>
+                  <span className="title">{d.title || t("Untitled")}</span>
                   <span className="meta">
-                    {d.word_count} words · v{d.version}
+                    {t("{n} words · v{version}", { n: d.word_count, version: d.version })}
                   </span>
                 </li>
               ))}
-              {docs.length === 0 && <li className="muted empty">No documents yet.</li>}
+              {docs.length === 0 && <li className="muted empty">{t("No documents yet.")}</li>}
             </ul>
           </div>
         )}
@@ -2067,27 +2071,28 @@ function Backstage({
             {doc ? (
               <>
                 <dl className="info-grid">
-                  <dt>Format</dt>
+                  <dt>{t("Format")}</dt>
                   <dd>{formatLabel(storedFormat)}</dd>
-                  <dt>Words</dt>
+                  <dt>{t("Words")}</dt>
                   <dd>{doc.words}</dd>
-                  <dt>Paragraphs</dt>
+                  <dt>{t("Paragraphs")}</dt>
                   <dd>{doc.paragraphs}</dd>
-                  <dt>Version</dt>
+                  <dt>{t("Version")}</dt>
                   <dd>{doc.version}</dd>
-                  <dt>Tenant</dt>
+                  <dt>{t("Tenant")}</dt>
                   <dd className="mono">{user.tenant_id}</dd>
                 </dl>
                 {storedLossy && (
                   <p className="muted" role="note">
-                    This is a {formatLabel(storedFormat)} file: saving keeps text and basic
-                    structure only — rich formatting (fonts, colours, page layout) isn't stored in
-                    this format. Download a copy as Word (.docx) to keep everything.
+                    {t(
+                      "This is a {format} file: saving keeps text and basic structure only — rich formatting (fonts, colours, page layout) isn't stored in this format. Download a copy as Word (.docx) to keep everything.",
+                      { format: formatLabel(storedFormat) },
+                    )}
                   </p>
                 )}
                 {id && (
                   <div className="backstage-downloads">
-                    <h2>Save a copy as</h2>
+                    <h2>{t("Save a copy as")}</h2>
                     <div className="download-formats">
                       {DOWNLOAD_FORMATS.map((f) => (
                         <a
@@ -2096,12 +2101,12 @@ function Backstage({
                           href={api.downloadUrl(id, f.ext)}
                           download={`${title}.${f.ext}`}
                         >
-                          {f.label}
+                          {t(f.label)}
                         </a>
                       ))}
                       {pdfHref && (
                         <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
-                          PDF (.pdf)
+                          {t("PDF (.pdf)")}
                         </a>
                       )}
                     </div>
@@ -2109,47 +2114,49 @@ function Backstage({
                 )}
               </>
             ) : (
-              <p className="muted">No document open.</p>
+              <p className="muted">{t("No document open.")}</p>
             )}
           </div>
         )}
         {pane === "new" && (
           <div className="backstage-pane">
-            <h1>New document</h1>
+            <h1>{t("New document")}</h1>
             <TemplateGallery onCreated={onUpload} onError={onError} />
             <p className="muted">
-              To open an existing file from your computer, use <strong>File ▸ Open ▸ Browse</strong>.
+              {t("To open an existing file from your computer, use")} <strong>{t("File ▸ Open ▸ Browse")}</strong>.
             </p>
           </div>
         )}
         {pane === "open" && (
           <div className="backstage-pane">
-            <h1>Open</h1>
+            <h1>{t("Open")}</h1>
             <div className="backstage-actions">
               {canLocalFiles ? (
                 <Button variant="ghost" className="upload" onClick={onOpenLocal}>
-                  Browse your computer…
+                  {t("Browse your computer…")}
                 </Button>
               ) : (
-                <Uploader onCreated={onUpload} onError={onError} label="Browse your computer…" />
+                <Uploader onCreated={onUpload} onError={onError} label={t("Browse your computer…")} />
               )}
             </div>
             <p className="muted">
-              Open a file from your computer
-              {canLocalFiles ? " — edits save straight back to it" : ""}, or pick a recent
-              document.
+              {canLocalFiles
+                ? t(
+                    "Open a file from your computer — edits save straight back to it, or pick a recent document.",
+                  )
+                : t("Open a file from your computer, or pick a recent document.")}
             </p>
-            <h2>Recent</h2>
+            <h2>{t("Recent")}</h2>
             <ul className="backstage-docs">
               {docs.map((d) => (
                 <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
-                  <span className="title">{d.title || "Untitled"}</span>
+                  <span className="title">{d.title || t("Untitled")}</span>
                   <span className="meta">
-                    {d.word_count} words · v{d.version}
+                    {t("{n} words · v{version}", { n: d.word_count, version: d.version })}
                   </span>
                 </li>
               ))}
-              {docs.length === 0 && <li className="muted empty">No documents yet.</li>}
+              {docs.length === 0 && <li className="muted empty">{t("No documents yet.")}</li>}
             </ul>
           </div>
         )}
@@ -2261,8 +2268,8 @@ function NavPane({
           className="navpane-collapse"
           icon={<span>»</span>}
           onClick={() => setCollapsed(false)}
-          title="Expand navigation"
-          label="Expand navigation pane"
+          title={t("Expand navigation")}
+          label={t("Expand navigation pane")}
           aria-expanded={false}
         />
       </aside>
@@ -2275,13 +2282,13 @@ function NavPane({
         className="navpane-collapse"
         icon={<span>«</span>}
         onClick={() => setCollapsed(true)}
-        title="Collapse navigation"
-        label="Collapse navigation pane"
+        title={t("Collapse navigation")}
+        label={t("Collapse navigation pane")}
         aria-expanded={true}
       />
       <Tabs
         variant="line"
-        label="Navigation pane"
+        label={t("Navigation pane")}
         className="navpane-tabs"
         items={[
           { value: "docs", label: "Documents" },
@@ -2305,14 +2312,14 @@ function NavPane({
                 className={d.id === selectedId ? "on" : ""}
                 onClick={() => onSelect(d.id)}
               >
-                <span className="title">{d.title || "Untitled"}</span>
+                <span className="title">{d.title || t("Untitled")}</span>
                 <span className="meta">
-                  {d.word_count} words · v{d.version}
+                  {t("{n} words · v{version}", { n: d.word_count, version: d.version })}
                 </span>
               </li>
             ))}
             {docs.length === 0 && (
-              <li className="muted empty">No documents yet — upload a .docx.</li>
+              <li className="muted empty">{t("No documents yet — upload a .docx.")}</li>
             )}
           </ul>
         </>
@@ -2321,11 +2328,11 @@ function NavPane({
       {tab === "headings" && (
         <div className="nav-section">
           {!selectedId ? (
-            <p className="muted empty">Open a document.</p>
+            <p className="muted empty">{t("Open a document.")}</p>
           ) : headings === null ? (
-            <p className="muted empty">Loading…</p>
+            <p className="muted empty">{t("Loading…")}</p>
           ) : headings.length === 0 ? (
-            <p className="muted empty">No headings in this document.</p>
+            <p className="muted empty">{t("No headings in this document.")}</p>
           ) : (
             <ul className="nav-headings">
               {headings.map((h) => (
@@ -2348,11 +2355,11 @@ function NavPane({
       {tab === "pages" && (
         <div className="nav-section nav-pages">
           {!selectedId ? (
-            <p className="muted empty">Open a document.</p>
+            <p className="muted empty">{t("Open a document.")}</p>
           ) : (
             Array.from({ length: pageCount }, (_, i) => (
-              <button key={i} className="nav-thumb" onClick={() => scrollToPage(i)} title={`Page ${i + 1}`}>
-                <img src={api.pageUrl(selectedId, i, version, 0.28)} alt={`Page ${i + 1}`} />
+              <button key={i} className="nav-thumb" onClick={() => scrollToPage(i)} title={t("Page {n}", { n: i + 1 })}>
+                <img src={api.pageUrl(selectedId, i, version, 0.28)} alt={t("Page {n}", { n: i + 1 })} />
                 <span className="nav-thumb-n">{i + 1}</span>
               </button>
             ))
@@ -2464,37 +2471,37 @@ function FindReplace({
         <TextField
           ref={findInputRef}
           className="findbar-input"
-          placeholder="Find"
+          placeholder={t("Find")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onFindKeyDown}
-          aria-label="Find"
+          aria-label={t("Find")}
         />
         <span className="findbar-status muted">{status}</span>
-        <IconButton size="sm" className="tool-btn" icon={<span>↑</span>} title="Previous (Shift+Enter)" label="Previous (Shift+Enter)" onClick={() => step(-1)} />
-        <IconButton size="sm" className="tool-btn" icon={<span>↓</span>} title="Next (Enter)" label="Next (Enter)" onClick={() => step(1)} />
+        <IconButton size="sm" className="tool-btn" icon={<span>↑</span>} title={t("Previous (Shift+Enter)")} label={t("Previous (Shift+Enter)")} onClick={() => step(-1)} />
+        <IconButton size="sm" className="tool-btn" icon={<span>↓</span>} title={t("Next (Enter)")} label={t("Next (Enter)")} onClick={() => step(1)} />
         <ToolbarButton
           size="sm"
           className="findbar-opt"
-          title="Match case"
+          title={t("Match case")}
           pressed={opts.matchCase}
           onClick={() => setOpts({ ...opts, matchCase: !opts.matchCase })}
         >
-          Aa
+          {t("Aa")}
         </ToolbarButton>
         <ToolbarButton
           size="sm"
           className="findbar-opt"
-          title="Whole word"
+          title={t("Whole word")}
           pressed={opts.wholeWord}
           onClick={() => setOpts({ ...opts, wholeWord: !opts.wholeWord })}
         >
-          W
+          {t("W")}
         </ToolbarButton>
         <ToolbarButton
           size="sm"
           className="findbar-opt"
-          title="Regular expression"
+          title={t("Regular expression")}
           pressed={opts.regex}
           onClick={() => setOpts({ ...opts, regex: !opts.regex })}
         >
@@ -2507,15 +2514,15 @@ function FindReplace({
           title={mode === "replace" ? "Hide replace" : "Show replace"}
           onClick={() => setMode(mode === "replace" ? "find" : "replace")}
         >
-          Replace
+          {t("Replace")}
         </ToolbarButton>
-        <IconButton size="sm" className="tool-btn" icon={<span>✕</span>} title="Close (Esc)" label="Close (Esc)" onClick={onClose} />
+        <IconButton size="sm" className="tool-btn" icon={<span>✕</span>} title={t("Close (Esc)")} label={t("Close (Esc)")} onClick={onClose} />
       </div>
       {mode === "replace" && (
         <div className="findbar-row">
           <TextField
             className="findbar-input"
-            placeholder="Replace with"
+            placeholder={t("Replace with")}
             value={replaceWith}
             onChange={(e) => setReplaceWith(e.target.value)}
             onKeyDown={(e) => {
@@ -2524,13 +2531,13 @@ function FindReplace({
                 onClose();
               }
             }}
-            aria-label="Replace with"
+            aria-label={t("Replace with")}
           />
           <Button variant="ghost" size="sm" className="tool-btn" onClick={replaceOne}>
-            Replace
+            {t("Replace")}
           </Button>
           <Button variant="ghost" size="sm" className="tool-btn" onClick={replaceAll}>
-            Replace all
+            {t("Replace all")}
           </Button>
         </div>
       )}
@@ -3500,7 +3507,7 @@ function CanvasEditor({
     }
   }
 
-  if (!info) return <div className="center muted">Rendering…</div>;
+  if (!info) return <div className="center muted">{t("Rendering…")}</div>;
 
   const caret = effSel?.caret ?? null;
   const rects = effSel?.rects ?? [];
@@ -3523,7 +3530,7 @@ function CanvasEditor({
       tabIndex={0}
       role="textbox"
       aria-multiline="true"
-      aria-label="Document canvas"
+      aria-label={t("Document canvas")}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -3632,7 +3639,7 @@ function ContextMenu({
         {inTable && (
           <>
             <div className="ctx-sep" />
-            <div className="ctx-head">Table</div>
+            <div className="ctx-head">{t("Table")}</div>
             {item("Insert Row Above", "insertAbove", () => onCommand("table.insertRowAbove"))}
             {item("Insert Row Below", "insertBelow", () => onCommand("table.insertRowBelow"))}
             {item("Insert Column Left", "insertLeft", () => onCommand("table.insertColumnLeft"))}
@@ -3691,7 +3698,7 @@ function a11yHeadingLevel(style?: string): 1 | 2 | 3 | 4 | null {
 
 function DocA11yText({ blocks }: { blocks: InspectBlock[] }) {
   return (
-    <div className="doc-a11y" role="document" aria-label="Document text">
+    <div className="doc-a11y" role="document" aria-label={t("Document text")}>
       {blocks.map((b, i) => {
         if (b.type === "table") {
           return (
