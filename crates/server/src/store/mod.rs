@@ -52,6 +52,10 @@ pub struct StoredDoc {
     pub bytes: Vec<u8>,
     /// Optimistic-concurrency version. Becomes an opaque `Rev` in step 2.
     pub version: i64,
+    /// The file0 document this was opened from (content-plane origin), or `None`
+    /// for a document created or uploaded directly in word0. Lets the save path
+    /// write back to file0 — see `crate::file0`.
+    pub file0_id: Option<Uuid>,
 }
 
 /// New bytes to persist for a document, plus the metadata stored alongside them.
@@ -85,6 +89,9 @@ pub struct DocSummary {
     /// `created_at` rendered as text (`YYYY-MM-DD HH:MM:SS…`), as the API returns it.
     pub created_at: String,
     pub version: i64,
+    /// The file0 document this was opened from (content-plane origin), or `None`.
+    /// The SPA shows "Save to suite" only when it is set.
+    pub file0_id: Option<Uuid>,
 }
 
 /// A backing store for document bytes, addressed by tenant + document id. The

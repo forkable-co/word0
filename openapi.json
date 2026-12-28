@@ -1302,6 +1302,14 @@
           "created_at": {
             "type": "string"
           },
+          "file0_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set when this document was opened from a file0 library document (its\ncontent-plane origin). The SPA shows \"Save to suite\" only when present;\nsee `crate::file0::save`."
+          },
           "format": {
             "type": "string"
           },

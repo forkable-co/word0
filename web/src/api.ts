@@ -369,6 +369,15 @@ export const api = {
   listDocuments: () => json<DocumentSummary[]>("GET", "/v1/documents"),
   getDocument: (id: string) => json<DocumentSummary>("GET", `/v1/documents/${id}`),
 
+  /** Write the document's current bytes back onto the file0 document it was
+   *  opened from (edit in place over the content plane). Only valid for a
+   *  document with a `file0_id`; file0 enforces `edit` on the target. */
+  saveToSuite: (id: string) =>
+    json<{ file0_id: string; format: string; bytes: number }>(
+      "POST",
+      `/v1/documents/${id}/save-to-suite`,
+    ),
+
   /** The stored document's raw .docx bytes — used to seed the client-side engine
    *  (and the open-format export). */
   async rawDoc(id: string): Promise<Uint8Array> {

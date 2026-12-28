@@ -196,6 +196,11 @@ pub struct DocumentSummary {
     /// Optimistic-concurrency token; pass it back on a write to guard against a
     /// concurrent edit (see `routes::commands`).
     version: i64,
+    /// Set when this document was opened from a file0 library document (its
+    /// content-plane origin). The SPA shows "Save to suite" only when present;
+    /// see `crate::file0::save`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file0_id: Option<Uuid>,
 }
 
 fn summary(d: &crate::store::DocSummary) -> DocumentSummary {
@@ -208,6 +213,7 @@ fn summary(d: &crate::store::DocSummary) -> DocumentSummary {
         word_count: d.word_count,
         created_at: d.created_at.clone(),
         version: d.version,
+        file0_id: d.file0_id,
     }
 }
 
