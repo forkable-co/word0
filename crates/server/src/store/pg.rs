@@ -29,6 +29,7 @@ fn to_summary(r: &sqlx::postgres::PgRow) -> DocSummary {
         word_count: r.get("word_count"),
         created_at: r.get("created_at"),
         version: r.get("version"),
+        file0_id: r.get("file0_id"),
     }
 }
 
@@ -36,7 +37,7 @@ fn to_summary(r: &sqlx::postgres::PgRow) -> DocSummary {
 impl DocumentStore for PgStore {
     async fn read(&self, tenant: Uuid, id: Uuid) -> Result<Option<StoredDoc>> {
         let mut tx = zero_tenant::begin_tenant(&self.pool, tenant).await?;
-        let row = sqlx::query("select title, format, bytes, version from documents where id = $1")
+        let row = sqlx::query("select title, format, bytes, version, file0_id from documents where id = $1")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?;
@@ -46,13 +47,14 @@ impl DocumentStore for PgStore {
             format: r.get("format"),
             bytes: r.get("bytes"),
             version: r.get("version"),
+            file0_id: r.get("file0_id"),
         }))
     }
 
     async fn head(&self, tenant: Uuid, id: Uuid) -> Result<Option<DocSummary>> {
         let mut tx = zero_tenant::begin_tenant(&self.pool, tenant).await?;
         let row = sqlx::query(
-            "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
+            "select id, title, format, byte_len, word_count, created_at::text as created_at, version, file0_id \
              from documents where id = $1",
         )
         .bind(id)
@@ -65,7 +67,7 @@ impl DocumentStore for PgStore {
     async fn list(&self, tenant: Uuid) -> Result<Vec<DocSummary>> {
         let mut tx = zero_tenant::begin_tenant(&self.pool, tenant).await?;
         let rows = sqlx::query(
-            "select id, title, format, byte_len, word_count, created_at::text as created_at, version \
+            "select id, title, format, byte_len, word_count, created_at::text as created_at, version, file0_id \
              from documents order by created_at desc",
         )
         .fetch_all(&mut *tx)

@@ -453,6 +453,26 @@ function Editor({
       }
     }
   }, [id, docs]);
+  // Write the open document's current bytes back onto the file0 document it was
+  // opened from (edit in place over the content plane). Only offered when the
+  // document has a `file0_id`; file0 enforces `edit` on the target.
+  const saveToSuite = useCallback(async () => {
+    if (!id) return;
+    setNotice(null);
+    setError(null);
+    try {
+      await api.saveToSuite(id);
+      setNotice(t("Saved to the suite library."));
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.status === 403
+            ? t("You don't have permission to edit that document in the suite library.")
+            : err.message
+          : t("Couldn't save to the suite library."),
+      );
+    }
+  }, [id]);
   const [dialog, setDialog] = useState<
     | "font"
     | "paragraph"
@@ -1240,6 +1260,7 @@ function Editor({
             setBackstage(false);
           }}
           onSaveLocal={saveLocal}
+          onSaveToSuite={saveToSuite}
           canLocalFiles={supportsFileSystemAccess()}
           onError={setError}
           onClose={() => setBackstage(false)}
@@ -2046,6 +2067,7 @@ function Backstage({
   onUpload,
   onOpenLocal,
   onSaveLocal,
+  onSaveToSuite,
   canLocalFiles,
   onError,
   onClose,
@@ -2062,6 +2084,9 @@ function Backstage({
   onOpenLocal: () => void;
   /** Save the open document back to its disk file, or Save As if none. */
   onSaveLocal: () => void;
+  /** Write the open document back to its originating file0 document (edit in
+   *  place over the content plane). Shown only when it has a `file0_id`. */
+  onSaveToSuite: () => void;
   /** Whether the File System Access pickers are available in this browser. */
   canLocalFiles: boolean;
   onError: (msg: string) => void;
@@ -2110,6 +2135,11 @@ function Backstage({
         {id && canLocalFiles && (
           <Button variant="link" className="backstage-link" onClick={onSaveLocal}>
             {t("Save to file")}
+          </Button>
+        )}
+        {id && current?.file0_id && (
+          <Button variant="link" className="backstage-link" onClick={onSaveToSuite}>
+            {t("Save to suite")}
           </Button>
         )}
         {id && (

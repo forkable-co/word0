@@ -570,6 +570,13 @@ export interface components {
             /** Format: int32 */
             byte_len: number;
             created_at: string;
+            /**
+             * Format: uuid
+             * @description Set when this document was opened from a file0 library document (its
+             *     content-plane origin). The SPA shows "Save to suite" only when present;
+             *     see `crate::file0::save`.
+             */
+            file0_id?: string | null;
             format: string;
             /** Format: uuid */
             id: string;

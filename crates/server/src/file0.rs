@@ -9,10 +9,13 @@
 //! (`view` on the document). This is the same client shape pdf0 uses; file0 owns the
 //! document and its renditions, word0 is an editor over a copy it imports.
 //!
-//! "Open" imports a copy rather than editing in place: word0's editing model is its
-//! own stored document (live collaborative sessions, write-behind). Editing a file0
-//! document in place — writing a `docx` rendition back, as pdf0 does for `pdf` — is a
-//! follow-on once word0's save path can target a file0 rendition.
+//! `open` imports a copy: word0's editing model is its own stored document (live
+//! collaborative sessions, write-behind), and the import carries the file0 document's
+//! id (`file0_id`) so the copy remembers its content-plane origin. `save` then edits
+//! that file0 document **in place** — it serialises word0's current bytes and writes
+//! them back as a rendition onto the originating file0 document (as pdf0 writes a
+//! `pdf` rendition), with provenance. file0 still owns the document and enforces
+//! `edit`; word0 is an editor over the content plane.
 
 use std::sync::Arc;
 
@@ -22,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use tower_sessions::Session;
 use uuid::Uuid;
 use wordcraft_doc::StoryRef;
+use zero_authz::ObjectRef;
 
 use crate::auth::require_user;
 use crate::authz;
@@ -30,6 +34,9 @@ use crate::routes::AppState;
 
 /// The source rendition word0 reads from a file0 document (its uploaded bytes).
 const SOURCE: &str = "original";
+/// The capability recorded as the producer of a rendition word0 writes back (its
+/// lineage in file0): an edit saved from word0.
+const CAPABILITY: &str = "doc.edit";
 /// Session key holding the caller's raw Keycloak token, stashed at `/enter` so word0
 /// can act on file0 as that user. (Shared name with the other suite clients.)
 pub const S_TOKEN: &str = "id0_token";
@@ -87,6 +94,58 @@ impl Client {
         check(resp.status())?;
         Ok(resp.bytes().await.map_err(net)?.to_vec())
     }
+
+    /// A document's renditions, used to find the `original`'s id for lineage.
+    async fn list_renditions(&self, token: &str, doc: Uuid) -> Result<Vec<RenditionInfo>> {
+        let resp = self
+            .http
+            .get(self.url(&format!("/v1/documents/{doc}/renditions")))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(net)?;
+        check(resp.status())?;
+        resp.json().await.map_err(net)
+    }
+
+    /// Create or replace a rendition on a file0 document, recording its lineage
+    /// (producer capability + the source rendition it derives from). Needs `edit`
+    /// on the document, enforced by file0.
+    async fn put_rendition(&self, token: &str, doc: Uuid, r: NewRendition<'_>) -> Result<()> {
+        let mut req = self
+            .http
+            .put(self.url(&format!("/v1/documents/{doc}/renditions/{}", r.format)))
+            .bearer_auth(token)
+            .header("x-produced-by", r.produced_by)
+            .header("x-content-type", r.content_type);
+        if let Some(src) = r.derived_from {
+            req = req.header("x-derived-from", src.to_string());
+        }
+        let resp = req.body(r.bytes).send().await.map_err(net)?;
+        check(resp.status())?;
+        Ok(())
+    }
+}
+
+/// One rendition, as file0's `/renditions` endpoint lists it (word0 reads only the
+/// id, to record lineage, and the format, to find the source).
+#[derive(Deserialize)]
+struct RenditionInfo {
+    id: Uuid,
+    format: String,
+}
+
+/// A rendition to write back to file0: the bytes plus the metadata file0 records.
+struct NewRendition<'a> {
+    /// Rendition format key (the word0 document's stored format, e.g. `docx`).
+    format: &'a str,
+    /// MIME type stored in the rendition's meta.
+    content_type: &'a str,
+    bytes: Vec<u8>,
+    /// Producer capability, for lineage.
+    produced_by: &'a str,
+    /// Source rendition this derives from, when known.
+    derived_from: Option<Uuid>,
 }
 
 /// The configured client plus the caller's token, or an error when file0 isn't
@@ -158,8 +217,8 @@ pub async fn open(
 
     let mut tx = zero_tenant::begin_tenant(&state.pool, user.tenant_id).await?;
     let new_id: Uuid = sqlx::query_scalar(
-        "insert into documents (tenant_id, title, format, byte_len, word_count, bytes) \
-         values ($1, $2, $3, $4, $5, $6) returning id",
+        "insert into documents (tenant_id, title, format, byte_len, word_count, bytes, file0_id) \
+         values ($1, $2, $3, $4, $5, $6, $7) returning id",
     )
     .bind(user.tenant_id)
     .bind(&title)
@@ -167,6 +226,7 @@ pub async fn open(
     .bind(byte_len as i32)
     .bind(words as i32)
     .bind(bytes.as_slice())
+    .bind(id)
     .fetch_one(&mut *tx)
     .await?;
     authz::grant_user(
@@ -181,6 +241,93 @@ pub async fn open(
     tx.commit().await?;
 
     Ok(Json(OpenedDocument { id: new_id, title }))
+}
+
+/// What `save` wrote back to the content plane.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct SavedToSuite {
+    /// The file0 document the rendition was written onto.
+    pub file0_id: Uuid,
+    /// The rendition format written (the document's stored format, e.g. `docx`).
+    pub format: String,
+    /// Size of the bytes written, in bytes.
+    pub bytes: usize,
+}
+
+/// `POST /v1/documents/{id}/save-to-suite` — write word0's current bytes for a
+/// document back onto the file0 document it was opened from, as a rendition of the
+/// document's stored format (`docx`, `md`, …) — "edit in place" over the content
+/// plane, the same write-back pdf0 does for `pdf`.
+///
+/// The caller must be able to `view` the word0 document (its own copy), and file0
+/// enforces `edit` on the originating document (a `403` surfaces unchanged). A
+/// document that was not opened from file0 (no `file0_id`) is a `400`; a word0 that
+/// isn't configured as a file0 client is a `404`.
+pub async fn save(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<Uuid>,
+) -> Result<Json<SavedToSuite>> {
+    let user = require_user(&session).await?;
+    let (client, token) = ctx(&state, &session).await?;
+
+    // Capture unsaved edits first (write-behind), exactly as the raw/export path
+    // does, so we save the document's current state.
+    crate::routes::live::flush_if_dirty(&state, user.tenant_id, id).await?;
+
+    // The caller must be able to view their own word0 document.
+    let mut tx = zero_tenant::begin_tenant(&state.pool, user.tenant_id).await?;
+    let engine = authz::engine_for(&state.authz, &mut tx, user.tenant_id).await?;
+    let can_view = engine.check(
+        user.tenant_id,
+        user.user_id,
+        authz::VIEW,
+        &ObjectRef::new(authz::DOCUMENT, id),
+    );
+    tx.commit().await?;
+    if !can_view {
+        return Err(AppError::NotFound);
+    }
+
+    let doc = state
+        .store
+        .read(user.tenant_id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let file0_id = doc.file0_id.ok_or(AppError::BadRequest(
+        "document was not opened from the suite library",
+    ))?;
+
+    // Record lineage: the rendition derives from the file0 document's `original`
+    // (best-effort — provenance is optional at file0).
+    let derived_from = client
+        .list_renditions(&token, file0_id)
+        .await?
+        .into_iter()
+        .find(|r| r.format == SOURCE)
+        .map(|r| r.id);
+
+    let content_type = crate::doc_format::content_type(&doc.format).to_string();
+    let n = doc.bytes.len();
+    client
+        .put_rendition(
+            &token,
+            file0_id,
+            NewRendition {
+                format: &doc.format,
+                content_type: &content_type,
+                bytes: doc.bytes,
+                produced_by: CAPABILITY,
+                derived_from,
+            },
+        )
+        .await?;
+
+    Ok(Json(SavedToSuite {
+        file0_id,
+        format: doc.format,
+        bytes: n,
+    }))
 }
 
 /// A network/transport failure talking to file0.
