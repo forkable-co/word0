@@ -61,6 +61,10 @@ pub struct AppState {
     /// id0's JWKS). `None` → password login only. The `bearer_auth` middleware
     /// reads this; everything else is unchanged.
     pub id0: Option<std::sync::Arc<crate::id0::Verifier>>,
+    /// When set, word0 is a client of file0 (the suite document service): the
+    /// `/v1/file0/*` routes browse and open documents from the shared content plane.
+    /// `None` → those routes return empty/404 and the SPA hides the suite library.
+    pub file0: Option<std::sync::Arc<crate::file0::Client>>,
 }
 
 /// Build the session-manager layer.
@@ -80,6 +84,7 @@ pub fn router(
     sessions: SessionManagerLayer<MemoryStore>,
     web_dist: &str,
     id0: Option<std::sync::Arc<crate::id0::Verifier>>,
+    file0: Option<std::sync::Arc<crate::file0::Client>>,
 ) -> Router {
     let state = AppState {
         store,
@@ -92,6 +97,7 @@ pub fn router(
         ),
         authz: crate::authz::AuthzCache::new(AUTHZ_CACHE_TTL),
         id0,
+        file0,
     };
 
     // The built SPA under /app: real files in /app/assets/* are served from disk;
@@ -131,6 +137,8 @@ pub fn router(
         .route("/v1/auth/me", get(crate::auth::me))
         .route("/v1/suite", get(crate::id0::suite))
         .route("/enter", get(crate::id0::enter))
+        .route("/v1/file0/documents", get(crate::file0::library))
+        .route("/v1/file0/documents/{id}/open", post(crate::file0::open))
         .route("/v1/convert", post(convert::convert))
         .route("/v1/openapi.json", get(crate::openapi::openapi_json))
         .route(

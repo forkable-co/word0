@@ -16,6 +16,7 @@ mod commands;
 mod config;
 mod doc_format;
 mod error;
+mod file0;
 mod id0;
 mod live;
 mod openapi;
@@ -109,8 +110,15 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    // Optional file0 client: when FILE0_URL is set, word0 can browse and open
+    // documents from the suite content plane. Default: off (suite library absent).
+    let file0 = cfg.file0_url.as_ref().map(|url| {
+        tracing::info!("file0 client enabled: suite library at {url}");
+        std::sync::Arc::new(file0::Client::new(url.clone()))
+    });
+
     let sessions = routes::session_layer(cfg.secure_cookies);
-    let app = routes::router(pool, live, store, sessions, &cfg.web_dist, id0);
+    let app = routes::router(pool, live, store, sessions, &cfg.web_dist, id0, file0);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr)
         .await
