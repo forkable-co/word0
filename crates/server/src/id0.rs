@@ -259,6 +259,13 @@ pub async fn suite(session: Session) -> axum::Json<SuiteContext> {
 #[derive(Deserialize)]
 pub struct EnterQuery {
     token: String,
+    /// Optional deep-link: a file0 document id the shell asks word0 to open on
+    /// arrival (clicking a `.docx` in the file0 library routes here). Threaded onto
+    /// the post-login redirect as a query — a URL `#fragment` would be dropped across
+    /// the server redirect — and the SPA reads `?open=` to import + open it. Validated
+    /// as a uuid so it can't inject anything into the redirect target.
+    #[serde(default)]
+    open: Option<String>,
 }
 
 pub async fn enter(
@@ -272,7 +279,11 @@ pub async fn enter(
     {
         // Keep the raw token for later cross-app calls (opening a file0 document).
         let _ = session.insert(crate::file0::S_TOKEN, &q.token).await;
-        return Redirect::to("/app/").into_response();
+        let dest = match q.open.as_deref().and_then(|s| Uuid::parse_str(s).ok()) {
+            Some(id) => format!("/app/?open={id}"),
+            None => "/app/".to_string(),
+        };
+        return Redirect::to(&dest).into_response();
     }
     (StatusCode::UNAUTHORIZED, "id0 token rejected").into_response()
 }

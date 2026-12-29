@@ -196,6 +196,32 @@ function Workspace({ user, onLogout }: { user: AuthResponse; onLogout: () => voi
     void refresh();
   }, [refresh]);
 
+  // Deep-link from the suite shell: `/app/?open=<file0-doc-id>` (clicking a .docx in
+  // file0 routes here). Import that file0 document into word0 and open it — the same
+  // path File0Library uses — then strip the param so a reload doesn't re-import.
+  useEffect(() => {
+    const fileId = new URLSearchParams(window.location.search).get("open");
+    if (!fileId) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    void (async () => {
+      try {
+        const r = await fetch(`/v1/file0/documents/${encodeURIComponent(fileId)}/open`, {
+          method: "POST",
+          credentials: "include",
+        });
+        if (!r.ok) {
+          setListError(t("Couldn't open that document from the suite library."));
+          return;
+        }
+        const created = (await r.json()) as { id: string };
+        await refresh();
+        setSelected(created.id);
+      } catch {
+        setListError(t("Couldn't open that document from the suite library."));
+      }
+    })();
+  }, [refresh]);
+
   async function logout() {
     await api.logout().catch(() => {});
     onLogout();
