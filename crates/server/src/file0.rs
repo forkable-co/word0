@@ -239,6 +239,11 @@ pub async fn open(
     )
     .await?;
     tx.commit().await?;
+    // The owner grant just committed; drop the tenant's cached permission engine so
+    // the caller can open the new document immediately (otherwise a session/open
+    // within the cache TTL sees a stale engine and 404s — the "not found" seen when
+    // opening a file0 document straight after import).
+    state.authz.invalidate(user.tenant_id);
 
     Ok(Json(OpenedDocument { id: new_id, title }))
 }
