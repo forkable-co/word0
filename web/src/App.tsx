@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Button, Checkbox, IconButton, Select, Slider, Tabs, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
+import { Backstage, BackstageDoc, BackstageDocs, BackstageSectionHead, Button, Checkbox, IconButton, Select, Slider, Tabs, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -1266,7 +1266,7 @@ function Editor({
       </div>
 
       {backstage && (
-        <Backstage
+        <FileMenu
           id={id}
           doc={doc}
           title={title}
@@ -2082,7 +2082,7 @@ function File0Library({
   );
 }
 
-function Backstage({
+function FileMenu({
   id,
   doc,
   title,
@@ -2135,179 +2135,158 @@ function Backstage({
   const storedFormat = current?.format ?? "docx";
   const storedLossy = current?.lossy ?? false;
 
-  return (
-    <div className="backstage">
-      <nav className="backstage-nav">
-        <span className="brand-mark backstage-brand" aria-label={t("word0")}>
-          {t("word0")}<span className="brand-dot" aria-hidden>.</span>
-        </span>
-        <Button variant="ghost" className="backstage-back" onClick={onClose} title={t("Close (Esc)")}>
-          {t("← Back")}
-        </Button>
-        <Tabs
-          variant="line"
-          orientation="vertical"
-          label={t("Backstage")}
-          className="backstage-tabs"
-          items={[
-            { value: "home", label: "Home" },
-            { value: "new", label: "New" },
-            { value: "open", label: "Open" },
-            ...(id ? [{ value: "info", label: "Info" }] : []),
-          ]}
-          value={pane}
-          onValueChange={(v) => setPane(v as BackstagePane)}
+  const recents = (
+    <BackstageDocs>
+      {docs.map((d) => (
+        <BackstageDoc
+          key={d.id}
+          title={d.title || t("Untitled")}
+          meta={t("{n} words · v{version}", { n: d.word_count, version: d.version })}
+          active={d.id === id}
+          onClick={() => onSelect(d.id)}
         />
-        {id && canLocalFiles && (
-          <Button variant="link" className="backstage-link" onClick={onSaveLocal}>
-            {t("Save to file")}
-          </Button>
-        )}
-        {id && current?.file0_id && (
-          <Button variant="link" className="backstage-link" onClick={onSaveToSuite}>
-            {t("Save to suite")}
-          </Button>
-        )}
-        {id && (
-          <a className="backstage-link" href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>
-            {t("Download")}
-          </a>
-        )}
-        {pdfHref && (
-          <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
-            {t("Export PDF")}
-          </a>
-        )}
-        {pdfHref && (
-          <a className="backstage-link" href={pdfHref} target="_blank" rel="noreferrer">
-            {t("Print / Open PDF")}
-          </a>
-        )}
-      </nav>
+      ))}
+      {docs.length === 0 && <li className="muted empty">{t("No documents yet.")}</li>}
+    </BackstageDocs>
+  );
 
-      <div className="backstage-body">
-        {pane === "home" && (
-          <div className="backstage-pane">
-            <h1 className="start-greeting">{greeting()}</h1>
-            <div className="start-section-head">
-              <h2>{t("New")}</h2>
+  return (
+    <Backstage
+      product={t("word0")}
+      accent="#2563eb"
+      sections={[
+        { key: "home", label: t("Home") },
+        { key: "new", label: t("New") },
+        { key: "open", label: t("Open") },
+        ...(id ? [{ key: "info", label: t("Info") }] : []),
+      ]}
+      active={pane}
+      onSelect={(v) => setPane(v as BackstagePane)}
+      onBack={onClose}
+      backLabel={t("Back")}
+      railFooter={
+        <>
+          {id && canLocalFiles && (
+            <button type="button" onClick={onSaveLocal}>{t("Save to file")}</button>
+          )}
+          {id && current?.file0_id && (
+            <button type="button" onClick={onSaveToSuite}>{t("Save to suite")}</button>
+          )}
+          {id && (
+            <a href={api.downloadUrl(id)} download={`${title}.${storedFormat}`}>{t("Download")}</a>
+          )}
+          {pdfHref && (
+            <a href={pdfHref} download={`${title}.pdf`}>{t("Export PDF")}</a>
+          )}
+          {pdfHref && (
+            <a href={pdfHref} target="_blank" rel="noreferrer">{t("Print / Open PDF")}</a>
+          )}
+        </>
+      }
+    >
+      {pane === "home" && (
+        <>
+          <h1 className="ui-backstage-greeting">{greeting()}</h1>
+          <BackstageSectionHead
+            title={t("New")}
+            action={
               <Button variant="link" className="linklike" onClick={() => setPane("new")}>
                 {t("More templates →")}
               </Button>
-            </div>
-            <TemplateGallery limit={HOME_TEMPLATES} onCreated={onUpload} onError={onError} />
-            <h2>{t("Recent")}</h2>
-            <ul className="backstage-docs">
-              {docs.map((d) => (
-                <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
-                  <span className="title">{d.title || t("Untitled")}</span>
-                  <span className="meta">
-                    {t("{n} words · v{version}", { n: d.word_count, version: d.version })}
-                  </span>
-                </li>
-              ))}
-              {docs.length === 0 && <li className="muted empty">{t("No documents yet.")}</li>}
-            </ul>
-          </div>
-        )}
-        {pane === "info" && (
-          <div className="backstage-pane">
-            <h1>{title}</h1>
-            {doc ? (
-              <>
-                <dl className="info-grid">
-                  <dt>{t("Format")}</dt>
-                  <dd>{formatLabel(storedFormat)}</dd>
-                  <dt>{t("Words")}</dt>
-                  <dd>{doc.words}</dd>
-                  <dt>{t("Paragraphs")}</dt>
-                  <dd>{doc.paragraphs}</dd>
-                  <dt>{t("Version")}</dt>
-                  <dd>{doc.version}</dd>
-                  <dt>{t("Tenant")}</dt>
-                  <dd className="mono">{user.tenant_id}</dd>
-                </dl>
-                {storedLossy && (
-                  <p className="muted" role="note">
-                    {t(
-                      "This is a {format} file: saving keeps text and basic structure only — rich formatting (fonts, colours, page layout) isn't stored in this format. Download a copy as Word (.docx) to keep everything.",
-                      { format: formatLabel(storedFormat) },
+            }
+          />
+          <TemplateGallery limit={HOME_TEMPLATES} onCreated={onUpload} onError={onError} />
+          <BackstageSectionHead title={t("Recent")} />
+          {recents}
+        </>
+      )}
+      {pane === "info" && (
+        <>
+          <h1 className="ui-backstage-greeting">{title}</h1>
+          {doc ? (
+            <>
+              <dl className="info-grid">
+                <dt>{t("Format")}</dt>
+                <dd>{formatLabel(storedFormat)}</dd>
+                <dt>{t("Words")}</dt>
+                <dd>{doc.words}</dd>
+                <dt>{t("Paragraphs")}</dt>
+                <dd>{doc.paragraphs}</dd>
+                <dt>{t("Version")}</dt>
+                <dd>{doc.version}</dd>
+                <dt>{t("Tenant")}</dt>
+                <dd className="mono">{user.tenant_id}</dd>
+              </dl>
+              {storedLossy && (
+                <p className="muted" role="note">
+                  {t(
+                    "This is a {format} file: saving keeps text and basic structure only — rich formatting (fonts, colours, page layout) isn't stored in this format. Download a copy as Word (.docx) to keep everything.",
+                    { format: formatLabel(storedFormat) },
+                  )}
+                </p>
+              )}
+              {id && (
+                <div className="backstage-downloads">
+                  <h2>{t("Save a copy as")}</h2>
+                  <div className="download-formats">
+                    {DOWNLOAD_FORMATS.map((f) => (
+                      <a
+                        key={f.ext}
+                        className="backstage-link"
+                        href={api.downloadUrl(id, f.ext)}
+                        download={`${title}.${f.ext}`}
+                      >
+                        {t(f.label)}
+                      </a>
+                    ))}
+                    {pdfHref && (
+                      <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
+                        {t("PDF (.pdf)")}
+                      </a>
                     )}
-                  </p>
-                )}
-                {id && (
-                  <div className="backstage-downloads">
-                    <h2>{t("Save a copy as")}</h2>
-                    <div className="download-formats">
-                      {DOWNLOAD_FORMATS.map((f) => (
-                        <a
-                          key={f.ext}
-                          className="backstage-link"
-                          href={api.downloadUrl(id, f.ext)}
-                          download={`${title}.${f.ext}`}
-                        >
-                          {t(f.label)}
-                        </a>
-                      ))}
-                      {pdfHref && (
-                        <a className="backstage-link" href={pdfHref} download={`${title}.pdf`}>
-                          {t("PDF (.pdf)")}
-                        </a>
-                      )}
-                    </div>
                   </div>
-                )}
-              </>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="muted">{t("No document open.")}</p>
+          )}
+        </>
+      )}
+      {pane === "new" && (
+        <>
+          <h1 className="ui-backstage-greeting">{t("New document")}</h1>
+          <TemplateGallery onCreated={onUpload} onError={onError} />
+          <p className="muted">
+            {t("To open an existing file from your computer, use")} <strong>{t("File ▸ Open ▸ Browse")}</strong>.
+          </p>
+        </>
+      )}
+      {pane === "open" && (
+        <>
+          <h1 className="ui-backstage-greeting">{t("Open")}</h1>
+          <div className="ui-backstage-actions">
+            {canLocalFiles ? (
+              <Button variant="ghost" className="upload" onClick={onOpenLocal}>
+                {t("Browse your computer…")}
+              </Button>
             ) : (
-              <p className="muted">{t("No document open.")}</p>
+              <Uploader onCreated={onUpload} onError={onError} label={t("Browse your computer…")} />
             )}
           </div>
-        )}
-        {pane === "new" && (
-          <div className="backstage-pane">
-            <h1>{t("New document")}</h1>
-            <TemplateGallery onCreated={onUpload} onError={onError} />
-            <p className="muted">
-              {t("To open an existing file from your computer, use")} <strong>{t("File ▸ Open ▸ Browse")}</strong>.
-            </p>
-          </div>
-        )}
-        {pane === "open" && (
-          <div className="backstage-pane">
-            <h1>{t("Open")}</h1>
-            <div className="backstage-actions">
-              {canLocalFiles ? (
-                <Button variant="ghost" className="upload" onClick={onOpenLocal}>
-                  {t("Browse your computer…")}
-                </Button>
-              ) : (
-                <Uploader onCreated={onUpload} onError={onError} label={t("Browse your computer…")} />
-              )}
-            </div>
-            <p className="muted">
-              {canLocalFiles
-                ? t(
-                    "Open a file from your computer — edits save straight back to it, or pick a recent document.",
-                  )
-                : t("Open a file from your computer, or pick a recent document.")}
-            </p>
-            <h2>{t("Recent")}</h2>
-            <ul className="backstage-docs">
-              {docs.map((d) => (
-                <li key={d.id} className={d.id === id ? "on" : ""} onClick={() => onSelect(d.id)}>
-                  <span className="title">{d.title || t("Untitled")}</span>
-                  <span className="meta">
-                    {t("{n} words · v{version}", { n: d.word_count, version: d.version })}
-                  </span>
-                </li>
-              ))}
-              {docs.length === 0 && <li className="muted empty">{t("No documents yet.")}</li>}
-            </ul>
-            <File0Library onOpen={onUpload} onError={onError} />
-          </div>
-        )}
-      </div>
-    </div>
+          <p className="muted">
+            {canLocalFiles
+              ? t(
+                  "Open a file from your computer — edits save straight back to it, or pick a recent document.",
+                )
+              : t("Open a file from your computer, or pick a recent document.")}
+          </p>
+          <BackstageSectionHead title={t("Recent")} />
+          {recents}
+          <File0Library onOpen={onUpload} onError={onError} />
+        </>
+      )}
+    </Backstage>
   );
 }
 
