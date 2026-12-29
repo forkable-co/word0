@@ -122,6 +122,9 @@ pub async fn create(
     )
     .await?;
     tx.commit().await?;
+    // Drop the tenant's cached permission engine so the owner grant is visible at
+    // once (a check within the cache TTL would otherwise miss it).
+    st.authz.invalidate(user.tenant_id);
 
     Ok(Json(CreatedDocument {
         id,
@@ -780,6 +783,8 @@ async fn store_compare_result(
     .await?;
     authz::grant_user(&mut tx, user.tenant_id, authz::DOCUMENT, id, "owner", user.user_id).await?;
     tx.commit().await?;
+    // Make the owner grant visible immediately (see `create`).
+    st.authz.invalidate(user.tenant_id);
 
     let changes = report.get("changes").and_then(Value::as_u64).unwrap_or(0);
     let author = report
