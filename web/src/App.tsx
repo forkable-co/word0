@@ -897,8 +897,13 @@ function Editor({
 
   const title = docs.find((d) => d.id === id)?.title || (id ? t("Untitled") : t("No document open"));
 
+  // Match grid0/pdf0: with no document open (or the File menu requested) the whole
+  // view is the shared Backstage — not the editor chrome with a bespoke start screen.
+  const showMenu = backstage || !id;
   return (
     <div className="win">
+      {!showMenu && (
+        <>
       {/* Title bar: quick-access actions · document title · account */}
       <div className="titlebar">
         <div className="qat">
@@ -1264,8 +1269,10 @@ function Editor({
           )}
         </div>
       </div>
+        </>
+      )}
 
-      {backstage && (
+      {showMenu && (
         <FileMenu
           id={id}
           doc={doc}
@@ -2162,8 +2169,8 @@ function FileMenu({
       ]}
       active={pane}
       onSelect={(v) => setPane(v as BackstagePane)}
-      onBack={onClose}
-      backLabel={t("Back")}
+      onBack={id ? onClose : undefined}
+      backLabel={t("Back to document")}
       railFooter={
         <>
           {id && canLocalFiles && (
