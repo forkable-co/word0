@@ -32,7 +32,7 @@ import {
   type SessionState,
   type StyleInfo,
 } from "./api";
-import { Backstage, BackstageDoc, BackstageDocs, BackstageSectionHead, Button, Checkbox, IconButton, Select, Slider, Tabs, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
+import { Backstage, BackstageDoc, BackstageDocs, BackstageSectionHead, Button, Checkbox, CyclingGreeting, IconButton, Select, Slider, Tabs, Textarea, TextField, ToolbarButton } from "@forkable-co/ui";
 import { Ribbon } from "./Ribbon";
 import { Icon } from "./Icon";
 import { ClientEngine } from "./engine";
@@ -2193,7 +2193,7 @@ function FileMenu({
     >
       {pane === "home" && (
         <>
-          <h1 className="ui-backstage-greeting">{greeting()}</h1>
+          <h1 className="ui-backstage-greeting"><CyclingGreeting/></h1>
           <BackstageSectionHead
             title={t("New")}
             action={

@@ -24,8 +24,8 @@ importers:
         specifier: ^0.3.1
         version: 0.3.1
       '@forkable-co/ui':
-        specifier: ^0.10.1
-        version: 0.10.1(@forkable-co/tokens@0.3.1)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^0.11.0
+        version: 0.11.0(@forkable-co/tokens@0.3.1)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -125,8 +125,8 @@ packages:
   '@forkable-co/tokens@0.3.1':
     resolution: {integrity: sha512-MDWwwc6n04p3aTwBu7flzagpoC+lB8c670O4QAPbCjxDCDfGktxKOLJcDM8NHxSp1uLY5v8arhGXwef2Yy9RKg==}
 
-  '@forkable-co/ui@0.10.1':
-    resolution: {integrity: sha512-a7cwLtXwWbu4dNPUmOIlTKIKUW8NWmp4iI2kCCZv6SSqdnq7c9TE2ubfecyMuTXd5FBWdMkFJDuCADi1+Ob6oA==}
+  '@forkable-co/ui@0.11.0':
+    resolution: {integrity: sha512-lqslTjQ2bsX6x080BeA4xfEKYNmUGuz8phTqpFWXllVNZYM0DJLngh8E1zZiH8QEHFi+UptGD4TNXXyA9G2Ygg==}
     peerDependencies:
       '@forkable-co/tokens': '>=0.3.0'
       react: '>=19'
@@ -646,7 +646,7 @@ snapshots:
 
   '@forkable-co/tokens@0.3.1': {}
 
-  '@forkable-co/ui@0.10.1(@forkable-co/tokens@0.3.1)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@forkable-co/ui@0.11.0(@forkable-co/tokens@0.3.1)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@forkable-co/tokens': 0.3.1
