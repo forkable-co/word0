@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { autoMountSupportWidget } from "@forkable-co/ui";
 import { App } from "./App";
 import { LocaleProvider } from "./i18n";
 // Brand type system, bundled (self-hosted, no external request): IBM Plex Sans
@@ -31,6 +32,9 @@ try {
 } catch {
   /* ignore */
 }
+
+// Suite monitor widget: no-op unless configured (window.__TYPE0_WIDGET__).
+autoMountSupportWidget();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
