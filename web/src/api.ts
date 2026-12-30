@@ -378,6 +378,13 @@ export const api = {
       `/v1/documents/${id}/save-to-suite`,
     ),
 
+  /** Acquire/refresh the edit lock on the file0 document this one was opened from,
+   *  so a second editor is turned away (409) while this session edits it in place.
+   *  Heartbeated while the editor is open; released by `unlockSuite`. */
+  lockSuite: (id: string) => json<void>("POST", `/v1/documents/${id}/lock`),
+  /** Release the edit lock (idempotent). */
+  unlockSuite: (id: string) => json<void>("DELETE", `/v1/documents/${id}/lock`),
+
   /** The stored document's raw .docx bytes — used to seed the client-side engine
    *  (and the open-format export). */
   async rawDoc(id: string): Promise<Uint8Array> {
