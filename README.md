@@ -1,4 +1,14 @@
-# word0
+<p align="center">
+  <img src=".github/banner.svg" alt="word0 — word processor" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/word%20processor-2563eb?style=flat-square&labelColor=2563eb" alt="word processor">&nbsp;
+  <img src="https://img.shields.io/badge/license-MPL--2.0-2563eb?style=flat-square" alt="MPL-2.0">&nbsp;
+  <img src="https://img.shields.io/badge/deploy-self--hosted-16a34a?style=flat-square" alt="self-hosted">&nbsp;
+  <img src="https://img.shields.io/badge/stack-Rust%20·%20React%20·%20WASM-475569?style=flat-square" alt="Rust · React · WASM">&nbsp;
+  <a href="https://github.com/forkable-co/suite"><img src="https://img.shields.io/badge/%E2%AC%A2%20forkable%20suite-2563eb?style=flat-square&labelColor=0b1020" alt="part of the forkable suite"></a>
+</p>
 
 **A multi-tenant, self-hostable web word processor** — the [WordCraft][wordcraft]
 document engine driven server-side, with per-tenant isolation, per-document
@@ -116,3 +126,9 @@ word0 itself is licensed under the **[Mozilla Public License 2.0](LICENSE)**.
 [0-libs]: https://github.com/forkable-co/0-libs
 [Axum]: https://github.com/tokio-rs/axum
 [SQLx]: https://github.com/launchbadge/sqlx
+
+## Part of the forkable suite
+
+`word0` is one piece of the **[forkable suite](https://github.com/forkable-co/suite)** — a self-hostable alternative to Microsoft&nbsp;365 / Google&nbsp;Workspace, built for NGOs and the social sector. One sign-in (Keycloak), one content plane (file0), your server.
+
+[suite](https://github.com/forkable-co/suite) · [gateway](https://github.com/forkable-co/gateway) · [id0](https://github.com/forkable-co/id0) · [file0](https://github.com/forkable-co/file0) · [grid0](https://github.com/forkable-co/grid0) · [pdf0](https://github.com/forkable-co/pdf0) · [plan0](https://github.com/forkable-co/plan0) · [type0](https://github.com/forkable-co/type0)
