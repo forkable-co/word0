@@ -499,6 +499,34 @@ function Editor({
       );
     }
   }, [id]);
+
+  // While a file0-linked document is open, edit it in place: hold file0's edit lock
+  // for the session (so a second editor is turned away), autosave the current bytes
+  // back to the suite library periodically — not only on demand — and heartbeat the
+  // lease. Closing the document (or unmount) flushes a final save and releases.
+  const activeFile0Id = id ? docs.find((d) => d.id === id)?.file0_id : undefined;
+  useEffect(() => {
+    if (!id || !activeFile0Id) return;
+    let alive = true;
+    void api.lockSuite(id).catch((err) => {
+      if (alive && err instanceof ApiError && err.status === 409) {
+        setError(
+          t(
+            "Someone else is editing this document in the suite library; your changes won't be saved back until they finish.",
+          ),
+        );
+      }
+    });
+    const heartbeat = window.setInterval(() => void api.lockSuite(id).catch(() => {}), 30000);
+    const autosave = window.setInterval(() => void api.saveToSuite(id).catch(() => {}), 15000);
+    return () => {
+      alive = false;
+      window.clearInterval(heartbeat);
+      window.clearInterval(autosave);
+      void api.saveToSuite(id).catch(() => {});
+      void api.unlockSuite(id).catch(() => {});
+    };
+  }, [id, activeFile0Id]);
   const [dialog, setDialog] = useState<
     | "font"
     | "paragraph"

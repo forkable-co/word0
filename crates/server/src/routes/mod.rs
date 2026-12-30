@@ -140,6 +140,10 @@ pub fn router(
         .route("/v1/file0/documents", get(crate::file0::library))
         .route("/v1/file0/documents/{id}/open", post(crate::file0::open))
         .route("/v1/documents/{id}/save-to-suite", post(crate::file0::save))
+        .route(
+            "/v1/documents/{id}/lock",
+            post(crate::file0::lock).delete(crate::file0::unlock),
+        )
         .route("/v1/convert", post(convert::convert))
         .route("/v1/openapi.json", get(crate::openapi::openapi_json))
         .route(
