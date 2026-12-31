@@ -10,7 +10,15 @@ import { I18n } from "@0/i18n";
 import localesIndex from "./generated/locales.json";
 
 export type LocaleInfo = { locale: string; name: string };
-export const LOCALES: LocaleInfo[] = localesIndex as LocaleInfo[];
+const ALL_LOCALES = localesIndex as LocaleInfo[];
+// Install-time locale selection: a turnkey deployment can restrict which languages
+// it offers. The server injects `window.__SUITE_LOCALES__` (from the SUITE_LOCALES
+// env) with the locale codes this install enables; unset => every embedded locale is
+// offered. English is always available (it is the key, not a catalog).
+const ENABLED = (globalThis as { __SUITE_LOCALES__?: string[] }).__SUITE_LOCALES__;
+export const LOCALES: LocaleInfo[] = Array.isArray(ENABLED)
+  ? ALL_LOCALES.filter((l) => ENABLED.includes(l.locale))
+  : ALL_LOCALES;
 
 /** A generated chunk: the embedded (locale, commonTsv, appTsv) tuples for one locale (+ its base). */
 type Chunk = { embedded: [string, string, string][] };
