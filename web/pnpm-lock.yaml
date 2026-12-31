@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@0/i18n':
-        specifier: github:forkable-co/0-ui#b1ada7e8869ecf52ce4093a76c2c4228245f2e47&path:packages/i18n
-        version: https://codeload.github.com/forkable-co/0-ui/tar.gz/b1ada7e8869ecf52ce4093a76c2c4228245f2e47#path:packages/i18n
+        specifier: github:forkable-co/0-ui#4f081549f50cd714735405fb5880ffd35a7b293e&path:packages/i18n
+        version: '@forkable-co/i18n@https://codeload.github.com/forkable-co/0-ui/tar.gz/4f081549f50cd714735405fb5880ffd35a7b293e#path:packages/i18n(react@19.3.1)'
       '@fontsource/archivo':
         specifier: ^5.3.1
         version: 5.3.1
@@ -56,10 +56,6 @@ importers:
         version: 8.4.2
 
 packages:
-
-  '@0/i18n@https://codeload.github.com/forkable-co/0-ui/tar.gz/b1ada7e8869ecf52ce4093a76c2c4228245f2e47#path:packages/i18n':
-    resolution: {path: packages/i18n, tarball: https://codeload.github.com/forkable-co/0-ui/tar.gz/b1ada7e8869ecf52ce4093a76c2c4228245f2e47}
-    version: 0.1.0
 
   '@babel/code-frame@7.29.17':
     resolution: {integrity: sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA==}
@@ -121,6 +117,15 @@ packages:
 
   '@fontsource/ibm-plex-sans@5.3.1':
     resolution: {integrity: sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA==}
+
+  '@forkable-co/i18n@https://codeload.github.com/forkable-co/0-ui/tar.gz/4f081549f50cd714735405fb5880ffd35a7b293e#path:packages/i18n':
+    resolution: {path: packages/i18n, tarball: https://codeload.github.com/forkable-co/0-ui/tar.gz/4f081549f50cd714735405fb5880ffd35a7b293e}
+    version: 0.1.0
+    peerDependencies:
+      react: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@forkable-co/tokens@0.3.1':
     resolution: {integrity: sha512-MDWwwc6n04p3aTwBu7flzagpoC+lB8c670O4QAPbCjxDCDfGktxKOLJcDM8NHxSp1uLY5v8arhGXwef2Yy9RKg==}
@@ -586,8 +591,6 @@ packages:
 
 snapshots:
 
-  '@0/i18n@https://codeload.github.com/forkable-co/0-ui/tar.gz/b1ada7e8869ecf52ce4093a76c2c4228245f2e47#path:packages/i18n': {}
-
   '@babel/code-frame@7.29.17':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.17
@@ -643,6 +646,10 @@ snapshots:
   '@fontsource/ibm-plex-mono@5.3.2': {}
 
   '@fontsource/ibm-plex-sans@5.3.1': {}
+
+  '@forkable-co/i18n@https://codeload.github.com/forkable-co/0-ui/tar.gz/4f081549f50cd714735405fb5880ffd35a7b293e#path:packages/i18n(react@19.3.1)':
+    optionalDependencies:
+      react: 19.3.1
 
   '@forkable-co/tokens@0.3.1': {}
 

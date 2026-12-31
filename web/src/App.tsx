@@ -977,7 +977,8 @@ function Editor({
           {doc && <span className="doc-title-state">— {busy ? t("Saving…") : t("Saved")}</span>}
         </div>
         <div className="account">
-          <LocalePicker className="locale-picker" />
+          {/* Standalone only: the suite shell owns the account chrome + language setting. */}
+          {!EMBEDDED && <LocalePicker className="locale-picker" />}
           <ThemeToggle />
           <Button
             variant="ghost"
