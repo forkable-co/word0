@@ -540,6 +540,21 @@ button.link:hover {
 /* The ribbon dropdowns are the kit Select (.ui-select); only their widths are
  * app-specific — border, padding, typography and the popup come from the kit. */
 .fb-select { font-size: 0.82rem; }
+/* Language picker — a native <select> (kept independent of the component kit), so
+   style it to sit in the account bar like the app's other controls. */
+.locale-picker {
+  font: inherit;
+  font-size: 0.82rem;
+  color: inherit;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.25rem 0.5rem;
+  max-width: 11rem;
+  cursor: pointer;
+}
+.locale-picker:hover { border-color: var(--accent); }
+.locale-picker:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fb-font {
   width: 130px;
 }

@@ -44,6 +44,9 @@ struct Id0Claims {
     email: String,
     #[serde(default)]
     name: String,
+    /// Suite-wide language preference (Keycloak suiteLocale -> `locale` claim); empty when unset.
+    #[serde(default)]
+    locale: String,
     #[serde(default)]
     organization: HashMap<String, OrgClaim>,
 }
@@ -214,6 +217,7 @@ async fn establish(
     let _ = session.insert(S_ENT, &org.entitlements).await;
     let _ = session.insert(S_EMAIL, &claims.email).await;
     let _ = session.insert(S_NAME, &claims.name).await;
+    let _ = session.insert(S_LOCALE, &claims.locale).await;
 
     crate::auth::set_session(session, CurrentUser { user_id, tenant_id: org_id }).await
 }
@@ -222,6 +226,7 @@ async fn establish(
 const S_ENT: &str = "id0_ent";
 const S_EMAIL: &str = "id0_email";
 const S_NAME: &str = "id0_name";
+const S_LOCALE: &str = "id0_locale";
 
 /// `GET /v1/suite` — the signed-in user's cross-product context: profile, active
 /// org, and the products the org is entitled to (so an in-app shell can render the
@@ -234,6 +239,8 @@ pub struct SuiteContext {
     email: Option<String>,
     name: Option<String>,
     products: Vec<String>,
+    /// The user's suite-wide language preference (`locale` claim), for the SPA to default to.
+    locale: Option<String>,
 }
 
 pub async fn suite(session: Session) -> axum::Json<SuiteContext> {
@@ -241,12 +248,18 @@ pub async fn suite(session: Session) -> axum::Json<SuiteContext> {
     let products: Vec<String> = session.get(S_ENT).await.unwrap_or(None).unwrap_or_default();
     let email: Option<String> = session.get(S_EMAIL).await.unwrap_or(None);
     let name: Option<String> = session.get(S_NAME).await.unwrap_or(None);
+    let locale: Option<String> = session
+        .get::<String>(S_LOCALE)
+        .await
+        .unwrap_or(None)
+        .filter(|s| !s.is_empty());
     axum::Json(SuiteContext {
         authenticated: org.is_some(),
         org,
         email,
         name,
         products,
+        locale,
     })
 }
 

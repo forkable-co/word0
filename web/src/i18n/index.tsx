@@ -1,18 +1,23 @@
-// React wiring for the i18n runtime: a provider that picks the initial locale
-// (saved → browser → English), lazy-loads its catalog chunk, and remounts the
-// tree on change so every `t()` call re-evaluates. Components import `t`/`tc`/
-// `tn` directly from here; `useLocale()` drives the language picker.
+// React wiring for the i18n runtime: a provider that resolves the initial locale,
+// lazy-loads its catalog chunk, and remounts the tree on change so every `t()`
+// call re-evaluates. Components import `t`/`tc`/`tn` directly from here;
+// `useLocale()` drives the language picker.
 //
-// The picker is a native <select> (no kit dependency) so i18n stays independent
-// of the component-kit version.
+// Initial locale priority (first that resolves to an offered locale wins):
+//   1. a local override the user picked on THIS device (localStorage), used
+//      only when standalone — in the suite shell the preference below wins;
+//   2. the suite-wide preference on the user's token (GET /v1/suite .locale) —
+//      set once in the suite shell, honoured by every app;
+//   3. the browser's language;
+//   4. English.
+//
+// The picker is the shared `@0/i18n/react` LanguagePicker (one styled control
+// across the suite); it writes only the local override. In the suite shell the
+// gateway owns the account chrome and the language setting, so apps render their
+// own picker only when standalone (not embedded).
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { LanguagePicker } from "@0/i18n/react";
 import { LOCALES, activeLocale, loadLocale, t, type LocaleInfo } from "./runtime";
 
 export { t, tc, tn, LOCALES, activeLocale } from "./runtime";
@@ -35,35 +40,64 @@ export function useLocale(): Ctx {
   return useContext(LocaleCtx);
 }
 
-function pickInitial(): string {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved && (saved === "en" || LOCALES.some((l) => l.locale === saved)))
-    return saved;
-  const nav = navigator.language?.toLowerCase() ?? "en";
-  const exact = LOCALES.find((l) => l.locale === nav);
+/** Resolve a candidate code to an offered locale (exact, then base for a region), or null. */
+function resolve(code: string | null | undefined): string | null {
+  if (!code) return null;
+  const c = code.toLowerCase();
+  if (c === "en") return "en";
+  const exact = LOCALES.find((l) => l.locale === c);
   if (exact) return exact.locale;
-  const base = LOCALES.find((l) => nav.startsWith(l.locale + "-") || nav === l.locale);
-  return base?.locale ?? "en";
+  const base = LOCALES.find((l) => c.startsWith(l.locale + "-") || c === l.locale);
+  return base?.locale ?? null;
 }
 
-/** Language picker. Renders nothing when no non-English catalog is available. */
+/** The user's suite-wide language preference from their token, or null. Best-effort. */
+async function suitePreference(): Promise<string | null> {
+  try {
+    const res = await fetch("/v1/suite", { headers: { accept: "application/json" } });
+    if (!res.ok) return null;
+    const ctx = (await res.json()) as { locale?: string | null };
+    return ctx.locale ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// True when running inside the suite shell's iframe. Cross-origin access to
+// window.top throws, which itself means we're embedded.
+const EMBEDDED = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
+/** The initial locale, by the priority documented above. */
+async function pickInitial(): Promise<string> {
+  // A device-local override applies only when the app runs standalone. In the
+  // suite shell (embedded) the suite-wide preference is authoritative, so a stale
+  // standalone choice can't override what the user set in the shell.
+  if (!EMBEDDED) {
+    const override = resolve(localStorage.getItem(STORAGE_KEY));
+    if (override) return override;
+  }
+  const pref = resolve(await suitePreference());
+  if (pref) return pref;
+  return resolve(navigator.language) ?? "en";
+}
+
+/** Language picker (shared, styled). Renders nothing when no non-English locale is offered. */
 export function LocalePicker({ className }: { className?: string }) {
   const { locale, setLocale, locales } = useLocale();
-  if (locales.length === 0) return null;
   return (
-    <select
-      className={className}
+    <LanguagePicker
       value={locale}
-      onChange={(e) => setLocale(e.target.value)}
-      aria-label={t("Language")}
-    >
-      <option value="en">English</option>
-      {locales.map((l) => (
-        <option key={l.locale} value={l.locale}>
-          {l.name}
-        </option>
-      ))}
-    </select>
+      onChange={setLocale}
+      locales={locales}
+      label={t("Language")}
+      className={className}
+    />
   );
 }
 
@@ -80,16 +114,14 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    apply(pickInitial(), false);
+    void pickInitial().then((l) => apply(l, false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!ready) return null; // brief: avoids a flash of English before the chunk loads
 
   return (
-    <LocaleCtx.Provider
-      value={{ locale, setLocale: (l) => apply(l, true), locales: LOCALES }}
-    >
+    <LocaleCtx.Provider value={{ locale, setLocale: (l) => apply(l, true), locales: LOCALES }}>
       {/* key remounts the tree on language change so all t() calls re-run */}
       <div key={locale} style={{ display: "contents" }}>
         {children}
