@@ -4,7 +4,8 @@
 // `useLocale()` drives the language picker.
 //
 // Initial locale priority (first that resolves to an offered locale wins):
-//   1. a local override the user picked on THIS device (localStorage);
+//   1. a local override the user picked on THIS device (localStorage), used
+//      only when standalone — in the suite shell the preference below wins;
 //   2. the suite-wide preference on the user's token (GET /v1/suite .locale) —
 //      set once in the suite shell, honoured by every app;
 //   3. the browser's language;
@@ -62,10 +63,25 @@ async function suitePreference(): Promise<string | null> {
   }
 }
 
+// True when running inside the suite shell's iframe. Cross-origin access to
+// window.top throws, which itself means we're embedded.
+const EMBEDDED = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
 /** The initial locale, by the priority documented above. */
 async function pickInitial(): Promise<string> {
-  const override = resolve(localStorage.getItem(STORAGE_KEY));
-  if (override) return override;
+  // A device-local override applies only when the app runs standalone. In the
+  // suite shell (embedded) the suite-wide preference is authoritative, so a stale
+  // standalone choice can't override what the user set in the shell.
+  if (!EMBEDDED) {
+    const override = resolve(localStorage.getItem(STORAGE_KEY));
+    if (override) return override;
+  }
   const pref = resolve(await suitePreference());
   if (pref) return pref;
   return resolve(navigator.language) ?? "en";
