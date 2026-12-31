@@ -66,6 +66,14 @@ function embeddedFor(localesDir, locale) {
 function build() {
   const dir = resolveDir();
   const localesDir = dir && join(dir, "locales");
+  if (process.env.I18N_STRICT === "1" && !(localesDir && existsSync(localesDir))) {
+    console.error(
+      "i18n-build: I18N_STRICT=1 but no 0-i18n source found. Point ZERO_I18N_DIR at a 0-i18n " +
+        "checkout (release images clone it at .0-i18n-ref). A release build must embed catalogs, " +
+        "not ship English-only.",
+    );
+    process.exit(1);
+  }
   const index = [];
   const chunks = {}; // locale -> { embedded }
 
