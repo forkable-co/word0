@@ -34,6 +34,10 @@ spec:
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
+            {{- with (.Values.global).i18n }}{{- if .locales }}
+            - name: SUITE_LOCALES
+              value: {{ join "," .locales | quote }}
+            {{- end }}{{- end }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
