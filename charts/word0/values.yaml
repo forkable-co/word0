@@ -6,6 +6,22 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
+# --- i18n (central serving) -----------------------------------------------------
+# The image bakes NO translation catalogs. When a catalog tag is set, an
+# init-container (the 0-i18n catalog image) extracts the enabled locales into a
+# volume the server serves at /app/i18n and the SPA fetches lazily — so adding a
+# language is a value flip + tag bump, never an app rebuild. Airgap: mirror the
+# one catalog image. Off (no tag) => English only.
+#
+# The suite umbrella drives this from `global.i18n` (ref = the catalog image tag,
+# locales = the enabled set); these are the standalone fallbacks.
+i18n:
+  catalog:
+    repository: ghcr.io/forkable-co/0-i18n
+    tag: "" # set (or global.i18n.ref) to turn central serving on
+    pullPolicy: IfNotPresent
+  # locales: [en, mi]   # standalone fallback for global.i18n.locales; empty => all
+
 replicaCount: 1
 
 # NOTE: word0 currently uses an in-memory session store, so sessions are
