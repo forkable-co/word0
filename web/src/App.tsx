@@ -60,7 +60,7 @@ import {
   DefineNumberDialog,
   CompareDialog,
 } from "./dialogs";
-import { t, tn } from "./i18n";
+import { t, tn, LocalePicker } from "./i18n";
 
 // When word0 runs inside the suite shell (the gateway renders it in an iframe), the
 // shell already provides the suite brand + account/sign-out; rendering our own
@@ -977,6 +977,7 @@ function Editor({
           {doc && <span className="doc-title-state">— {busy ? t("Saving…") : t("Saved")}</span>}
         </div>
         <div className="account">
+          <LocalePicker className="locale-picker" />
           <ThemeToggle />
           <Button
             variant="ghost"
