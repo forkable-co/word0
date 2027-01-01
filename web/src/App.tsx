@@ -76,6 +76,43 @@ const EMBEDDED = (() => {
   }
 })();
 
+// Read the OS clipboard for a paste, preferring rich `text/html` so the engine's
+// full paste path runs (source formatting, hyperlinks, lists, tables, the
+// sentence-spacing fixup) instead of the plain-text-only path. Falls back to
+// plain text when HTML isn't offered or the async `read()` API is unavailable or
+// blocked (e.g. Firefox gates `read()`). Returns null when the clipboard can't be
+// read at all; `{ text: "" }` for an empty clipboard. Callers route a result with
+// `html` through `edit.paste` and a text-only result through `edit.pasteText`.
+async function readClipboardForPaste(): Promise<{ html?: string; text: string } | null> {
+  const clip = navigator.clipboard;
+  if (clip?.read) {
+    try {
+      const items = await clip.read();
+      let html: string | undefined;
+      let text = "";
+      for (const item of items) {
+        if (html === undefined && item.types.includes("text/html")) {
+          html = await (await item.getType("text/html")).text();
+        }
+        if (!text && item.types.includes("text/plain")) {
+          text = await (await item.getType("text/plain")).text();
+        }
+      }
+      if (html !== undefined || text) return { html, text };
+    } catch {
+      // Permission denied or read() unsupported for these types — try readText().
+    }
+  }
+  if (clip?.readText) {
+    try {
+      return { text: await clip.readText() };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function App() {
   const [user, setUser] = useState<AuthResponse | null>(null);
   const [checking, setChecking] = useState(true);
@@ -786,22 +823,25 @@ function Editor({
   // The canvas edits rapidly; it updates doc directly and surfaces its own errors.
   const onCanvasState = useCallback((s: SessionState) => setDoc(s), []);
 
-  // The ribbon's Paste button must behave like Ctrl+V: the engine's `edit.paste`
-  // reads the engine's *internal* clipboard, which is empty unless the user copied
-  // within this session (so clicking it after an OS-level copy errored). Read the
-  // OS clipboard — the button click is the user gesture that permits it — and
-  // insert it as text via edit.pasteText. Mirrors the canvas's clipboardPaste.
+  // The ribbon's Paste button must behave like Ctrl+V. The engine's `edit.paste`
+  // reads the *internal* clipboard, which is empty unless the user copied within
+  // this session; instead we read the OS clipboard (the button click is the user
+  // gesture that permits it) and hand the engine the HTML via `edit.paste` so the
+  // full paste path runs — source formatting, links, lists, tables. Plain text
+  // falls back to `edit.pasteText`. Mirrors the canvas's clipboardPaste.
   const pasteOsClipboard = useCallback(() => {
-    if (!navigator.clipboard?.readText) {
+    if (!navigator.clipboard?.read && !navigator.clipboard?.readText) {
       setError(t("Pasting from the clipboard isn't available in this browser."));
       return;
     }
-    navigator.clipboard
-      .readText()
-      .then((text) => {
-        if (text) void run("edit.pasteText", { text });
-      })
-      .catch(() => setError(t("Clipboard access was blocked — allow it to paste.")));
+    void readClipboardForPaste().then((clip) => {
+      if (!clip) {
+        setError(t("Clipboard access was blocked — allow it to paste."));
+        return;
+      }
+      if (clip.html) void run("edit.paste", { html: clip.html, text: clip.text });
+      else if (clip.text) void run("edit.pasteText", { text: clip.text });
+    });
   }, [run]);
 
   // Insert ▸ Pictures. With no params the engine's insert.picture emits a
@@ -3340,19 +3380,23 @@ function CanvasEditor({
     [effSel, enqueue, onError],
   );
 
-  // Paste: read the OS clipboard (the keydown is the user gesture) and insert it
-  // as text, letting the engine turn newlines into paragraphs.
+  // Paste: read the OS clipboard (the keydown is the user gesture), preferring
+  // rich HTML so the engine's full paste path runs (source formatting, links,
+  // lists, tables); plain text falls back to edit.pasteText, letting the engine
+  // turn newlines into paragraphs.
   const clipboardPaste = useCallback(() => {
-    if (!navigator.clipboard?.readText) {
+    if (!navigator.clipboard?.read && !navigator.clipboard?.readText) {
       onError("Pasting from the clipboard isn't available in this browser.");
       return;
     }
-    navigator.clipboard
-      .readText()
-      .then((text) => {
-        if (text) enqueue("edit.pasteText", { text });
-      })
-      .catch(() => onError("Clipboard access was blocked — allow it to paste."));
+    void readClipboardForPaste().then((clip) => {
+      if (!clip) {
+        onError("Clipboard access was blocked — allow it to paste.");
+        return;
+      }
+      if (clip.html) enqueue("edit.paste", { html: clip.html, text: clip.text });
+      else if (clip.text) enqueue("edit.pasteText", { text: clip.text });
+    });
   }, [enqueue, onError]);
 
   // Typed text: merge into a pending `text.insert` at the tail if there is one.
