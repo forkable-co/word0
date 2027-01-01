@@ -465,6 +465,9 @@ function Editor({
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"pages" | "text" | "pdf">("pages");
   const [findMode, setFindMode] = useState<"find" | "replace" | null>(null);
+  // Remembered across the find bar's open/close so reopening Find pre-fills and
+  // selects the last query (the bar itself unmounts when findMode is null).
+  const [lastFindQuery, setLastFindQuery] = useState("");
   const [zoom, setZoom] = useState(1);
   const [pageCount, setPageCount] = useState(0);
   const [backstage, setBackstage] = useState(false);
@@ -1104,6 +1107,9 @@ function Editor({
           mode={findMode}
           setMode={setFindMode}
           run={run}
+          docVersion={doc.version}
+          initialQuery={lastFindQuery}
+          onQueryChange={setLastFindQuery}
           onClose={() => setFindMode(null)}
         />
       )}
@@ -2587,14 +2593,23 @@ function FindReplace({
   mode,
   setMode,
   run,
+  docVersion,
+  initialQuery = "",
+  onQueryChange,
   onClose,
 }: {
   mode: "find" | "replace";
   setMode: (m: "find" | "replace") => void;
   run: (command: string, params: unknown, label?: string) => Promise<SessionState | null>;
+  // The live document version: the match count is re-counted when it changes, so
+  // results don't go stale after an edit or a replace (cf. WordCraft #4891).
+  docVersion?: number;
+  // Seed + report the query so it survives the bar's open/close (see App).
+  initialQuery?: string;
+  onQueryChange?: (q: string) => void;
   onClose: () => void;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [replaceWith, setReplaceWith] = useState("");
   const [opts, setOpts] = useState<FindOpts>({ matchCase: false, wholeWord: false, regex: false });
   const [status, setStatus] = useState<string>("");
@@ -2631,7 +2646,7 @@ function FindReplace({
     }, 250);
     return () => window.clearTimeout(debounce.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, opts.matchCase, opts.wholeWord, opts.regex]);
+  }, [query, opts.matchCase, opts.wholeWord, opts.regex, docVersion]);
 
   async function step(dir: 1 | -1) {
     if (!query) return;
@@ -2675,7 +2690,10 @@ function FindReplace({
           className="findbar-input"
           placeholder={t("Find")}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            onQueryChange?.(e.target.value);
+          }}
           onKeyDown={onFindKeyDown}
           aria-label={t("Find")}
         />
