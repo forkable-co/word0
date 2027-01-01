@@ -3362,18 +3362,33 @@ function CanvasEditor({
     [engine, pump],
   );
 
-  // Copy/cut: the engine returns the selected text; bridge it to the OS
-  // clipboard. Guarded on a real selection (edit.copy/cut are disabled without
-  // one). Cut also deletes the selection server-side (bumps the version).
+  // Copy/cut: the engine returns the selection as text and (when it can be
+  // exported) as HTML. Bridge both to the OS clipboard so lists, links, tables
+  // and equations survive a paste into other programs — text/plain alone drops
+  // them. Falls back to writeText when the rich write is unavailable or blocked.
+  // Guarded on a real selection (edit.copy/cut are disabled without one). Cut
+  // also deletes the selection server-side (bumps the version).
   const clipboardCopy = useCallback(
     (cut: boolean) => {
       if (!effSel || effSel.collapsed) return;
       enqueue(cut ? "edit.cut" : "edit.copy", {}, (state) => {
-        const text = (state.result as { text?: string } | undefined)?.text;
-        if (text && navigator.clipboard?.writeText) {
-          navigator.clipboard
-            .writeText(text)
-            .catch(() => onError("Couldn't write to the system clipboard."));
+        const r = state.result as { text?: string; html?: string } | undefined;
+        const text = r?.text;
+        if (!text) return;
+        const clip = navigator.clipboard;
+        const plainFallback = () =>
+          clip?.writeText?.(text).catch(() => onError("Couldn't write to the system clipboard."));
+        if (r?.html && clip?.write && typeof ClipboardItem !== "undefined") {
+          clip
+            .write([
+              new ClipboardItem({
+                "text/html": new Blob([r.html], { type: "text/html" }),
+                "text/plain": new Blob([text], { type: "text/plain" }),
+              }),
+            ])
+            .catch(plainFallback);
+        } else {
+          plainFallback();
         }
       });
     },
