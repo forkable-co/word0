@@ -270,21 +270,24 @@ impl DocCtx {
                 let Some(o) = para.object_at(off) else {
                     continue;
                 };
-                if !o.is_drawing() || o.ink().is_some() {
-                    continue;
-                }
-                if o.frame().is_some_and(|(_, _, f)| f.hidden) {
+                if !is_listed_drawing(o) {
                     continue;
                 }
                 let title = o.frame().map(|(_, _, f)| f.alt.title.clone()).unwrap_or_default();
                 let anchor = Pos::new(StoryRef::Body, path.clone(), off);
                 let focus = Pos::new(StoryRef::Body, path.clone(), off + OBJ.len_utf8());
                 objects.push(json!({
+                    // Position in this list; the embedded-file route addresses an
+                    // object by it (both walk the body with `is_listed_drawing`).
+                    "index": objects.len(),
                     "kind": object_kind(o),
                     "description": o.alt_text(),
                     "title": title,
                     "decorative": o.is_decorative(),
                     "floating": o.is_floating(),
+                    // Save-name of the file this object carries, or null if none;
+                    // the pane offers a Download action when present.
+                    "embedded": embedded_name(doc, o),
                     "select": { "anchor": anchor, "focus": focus },
                 }));
             }
@@ -680,6 +683,99 @@ fn object_kind(o: &wordcraft_doc::InlineObject) -> &'static str {
         O::Group { .. } => "group",
         _ => "object",
     }
+}
+
+/// The relationship an embedded object's own file is reached by: the file as it
+/// was (a workbook, a document), not wrapped in OLE storage.
+const EMBEDDED_PACKAGE_REL: &str = "/relationships/package";
+/// The relationship of an object kept in OLE storage, or of a linked one.
+const EMBEDDED_OLE_REL: &str = "/relationships/oleObject";
+
+/// The Alt-Text pane's object filter: a visible, non-ink drawing.
+/// [`DocCtx::document_objects`] and the embedded-file route ([`embedded_file_at`])
+/// walk the body with this same predicate, so an object's position in that walk
+/// is a stable index both agree on.
+fn is_listed_drawing(o: &wordcraft_doc::InlineObject) -> bool {
+    o.is_drawing() && o.ink().is_none() && !o.frame().is_some_and(|(_, _, f)| f.hidden)
+}
+
+/// Why a listed object has no embedded file to hand back.
+pub enum EmbeddedError {
+    /// No listed drawing at that index.
+    OutOfRange,
+    /// The object exists but its file can't be saved (the engine's own reason).
+    Unsupported(&'static str),
+}
+
+/// The embedded file a drawing holds — its save-name and bytes — resolved from
+/// the document's `passthrough` parts. Mirrors WordCraft's `object.saveEmbedded`
+/// (`embedded_file`), but purely in memory over the public document model: the
+/// headless server hands the file back over HTTP instead of writing it to disk.
+fn embedded_file<'a>(
+    doc: &'a Document,
+    o: &wordcraft_doc::InlineObject,
+) -> Result<(String, &'a Arc<Vec<u8>>), &'static str> {
+    use wordcraft_doc::InlineObject as O;
+    let O::Image { ole: Some(object), .. } = o else {
+        return Err("this object holds no embedded file");
+    };
+    if object.is_odf_object() {
+        return Err("files embedded in OpenDocument files can't be saved yet");
+    }
+    let package = object
+        .refs
+        .iter()
+        .filter(|r| !r.external && r.kind.ends_with(EMBEDDED_PACKAGE_REL))
+        .find_map(|r| {
+            let part = r.target.trim_start_matches('/');
+            doc.passthrough.get(part).map(|bytes| (part.to_string(), bytes))
+        });
+    if let Some((part, bytes)) = package {
+        let name = part.rsplit('/').next().unwrap_or(&part).to_string();
+        return Ok((name, bytes));
+    }
+    let ole = object.refs.iter().filter(|r| r.kind.ends_with(EMBEDDED_OLE_REL));
+    match ole.map(|r| r.external).reduce(|a, b| a || b) {
+        Some(true) => Err("this object is linked to a file outside the document, not stored in it"),
+        Some(false) => Err("this object is stored in an older format whose file can't be saved yet"),
+        None => Err("this picture holds no embedded file"),
+    }
+}
+
+/// The name of the embedded file a listed drawing holds, if any — for the
+/// Alt-Text pane to offer a Download action. `None` when the object carries no
+/// savable file.
+fn embedded_name(doc: &Document, o: &wordcraft_doc::InlineObject) -> Option<String> {
+    embedded_file(doc, o).ok().map(|(name, _)| name)
+}
+
+/// The embedded file of the `index`-th listed drawing (the Alt-Text pane's walk
+/// order, see [`is_listed_drawing`]), for the embedded-file route. Clones the
+/// bytes `Arc` (cheap).
+pub fn embedded_file_at(doc: &Document, index: usize) -> Result<(String, Arc<Vec<u8>>), EmbeddedError> {
+    use wordcraft_doc::Pos;
+    let mut seen = 0usize;
+    for path in doc.para_paths(StoryRef::Body) {
+        let probe = Pos::new(StoryRef::Body, path.clone(), 0);
+        let Some(para) = doc.para_at(&probe) else {
+            continue;
+        };
+        for off in para.object_offsets() {
+            let Some(o) = para.object_at(off) else {
+                continue;
+            };
+            if !is_listed_drawing(o) {
+                continue;
+            }
+            if seen == index {
+                return embedded_file(doc, o)
+                    .map(|(name, bytes)| (name, Arc::clone(bytes)))
+                    .map_err(EmbeddedError::Unsupported);
+            }
+            seen += 1;
+        }
+    }
+    Err(EmbeddedError::OutOfRange)
 }
 
 /// Word's `More >>` Compare/Combine settings, as [`DocCtx::compare_into`] takes
@@ -1860,6 +1956,10 @@ mod tests {
         assert_eq!(objs.len(), 1, "one drawing listed: {out}");
         assert_eq!(objs[0]["kind"], json!("shape"));
         assert_eq!(objs[0]["description"], json!(""));
+        // The embedded-file route addresses objects by this index, and a shape
+        // carries no savable file (so the pane offers no Download for it).
+        assert_eq!(objs[0]["index"], json!(0));
+        assert_eq!(objs[0]["embedded"], json!(null));
         assert!(
             objs[0]["select"]["anchor"].is_object() && objs[0]["select"]["focus"].is_object(),
             "a select range to pass to select.range: {out}"
@@ -1884,6 +1984,15 @@ mod tests {
             .await
             .expect("re-read");
         assert_eq!(after["objects"][0]["description"], json!("A blue ellipse"));
+    }
+
+    #[test]
+    fn embedded_file_at_reports_out_of_range_when_there_is_no_such_object() {
+        // A document with no drawings: any index is out of range (the route maps
+        // this to 404). The happy path (resolving bytes from `passthrough`)
+        // mirrors WordCraft's own `embedded_file`, covered in the engine.
+        let doc = Document::new();
+        assert!(matches!(embedded_file_at(&doc, 0), Err(EmbeddedError::OutOfRange)));
     }
 
     #[tokio::test]
