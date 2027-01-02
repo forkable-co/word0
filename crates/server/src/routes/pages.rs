@@ -15,7 +15,7 @@
 //! non-viewable document.
 
 use axum::extract::{Path, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 use tower_sessions::Session;
@@ -266,6 +266,63 @@ pub async fn document_inspect(
         .run("document.inspect", &serde_json::json!({ "text": true }))
         .map_err(|e| AppError::Internal(anyhow::anyhow!("document.inspect failed: {e}")))?;
     Ok(axum::Json(model))
+}
+
+/// Make an embedded file's stored name safe to put in a `Content-Disposition`
+/// header: no quotes, backslashes or control characters (the name comes from the
+/// document's relationship parts — controlled, but treat it as untrusted).
+fn header_safe_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() || c == '"' || c == '\\' { '_' } else { c })
+        .collect();
+    if cleaned.trim().is_empty() {
+        "embedded.bin".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// `GET /v1/documents/{id}/objects/{index}/embedded` — the file an embedded
+/// object carries (a workbook, a document…), handed back as a download. `index`
+/// is the object's position in `document.objects` (the Alt-Text pane's list).
+/// A pure read over the stored bytes: the file already lives in the document's
+/// `passthrough`, so this bypasses WordCraft's filesystem `object.saveEmbedded`
+/// and streams the bytes in memory, the same stateless pattern as the other
+/// reads here.
+#[utoipa::path(
+    get, path = "/v1/documents/{id}/objects/{index}/embedded", tag = "documents",
+    params(
+        ("id" = Uuid, Path, description = "Document id"),
+        ("index" = usize, Path, description = "Object index, as listed by document.objects"),
+    ),
+    responses(
+        (status = 200, description = "The embedded file's bytes", body = Vec<u8>),
+        (status = 400, description = "The object carries no savable embedded file"),
+        (status = 404, description = "Document not viewable, or no object at that index"),
+    ),
+)]
+pub async fn document_embedded(
+    State(st): State<AppState>,
+    session: Session,
+    Path((id, index)): Path<(Uuid, usize)>,
+) -> Result<impl IntoResponse> {
+    let user = require_user(&session).await?;
+    // Reflect unsaved live edits (write-behind), matching the other reads here.
+    crate::routes::live::flush_if_dirty(&st, user.tenant_id, id).await?;
+    let (doc, _version) = load_viewable(&st, &user, id).await?;
+    let (name, bytes) = crate::commands::embedded_file_at(&doc, index).map_err(|e| match e {
+        crate::commands::EmbeddedError::OutOfRange => AppError::NotFound,
+        crate::commands::EmbeddedError::Unsupported(why) => AppError::BadRequest(why),
+    })?;
+    let disposition = format!("attachment; filename=\"{}\"", header_safe_filename(&name));
+    Ok((
+        [
+            (CONTENT_TYPE, "application/octet-stream".to_string()),
+            (CONTENT_DISPOSITION, disposition),
+        ],
+        bytes.to_vec(),
+    ))
 }
 
 #[cfg(test)]

@@ -172,11 +172,15 @@ export type ObjectBox = {
  *  (`document.objects`), for the Alt-Text pane. `select` is the range to pass to
  *  `select.range` before writing alt text with `object.altText`. */
 export type DocObject = {
+  /** Position in the list; the embedded-file endpoint addresses an object by it. */
+  index: number;
   kind: string;
   description: string;
   title: string;
   decorative: boolean;
   floating: boolean;
+  /** Save-name of the file this object carries, or null if it holds none. */
+  embedded: string | null;
   select: { anchor: Pos; focus: Pos };
 };
 
@@ -432,6 +436,12 @@ export const api = {
     return format
       ? `/v1/documents/${id}/download?format=${encodeURIComponent(format)}`
       : `/v1/documents/${id}/download`;
+  },
+
+  /** URL for the file an embedded object carries (`index` as listed by
+   *  `documentObjects`). Navigate/anchor to it; the browser downloads the file. */
+  embeddedUrl(id: string, index: number): string {
+    return `/v1/documents/${id}/objects/${index}/embedded`;
   },
 
   /** Compare/Combine the document `id` (the original) against another stored

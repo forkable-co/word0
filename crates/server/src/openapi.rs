@@ -44,6 +44,7 @@ use crate::{
         pages::page_info,
         pages::page_png,
         pages::document_inspect,
+        pages::document_embedded,
         documents::add_grant,
         documents::remove_grant,
         commands::list_commands,

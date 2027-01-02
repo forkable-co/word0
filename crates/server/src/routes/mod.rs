@@ -168,6 +168,10 @@ pub fn router(
         .route("/v1/documents/{id}/pages/{page}", get(pages::page_png))
         .route("/v1/documents/{id}/inspect", get(pages::document_inspect))
         .route(
+            "/v1/documents/{id}/objects/{index}/embedded",
+            get(pages::document_embedded),
+        )
+        .route(
             "/v1/documents/{id}/grants",
             post(documents::add_grant).delete(documents::remove_grant),
         )

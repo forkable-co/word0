@@ -1264,6 +1264,7 @@ function Editor({
 
         {altTextOpen && id && doc && (
           <AltTextPane
+            docId={id}
             objects={objects}
             busy={busy}
             onSelect={(o) => void run("select.range", o.select)}
@@ -1751,12 +1752,14 @@ function A11yPane({
 // readers or marked decorative — without in-canvas object selection. Writing
 // selects the object's range (`select.range`) then runs `object.altText`.
 function AltTextPane({
+  docId,
   objects,
   busy,
   onSelect,
   onApply,
   onClose,
 }: {
+  docId: string;
   objects: DocObject[];
   busy: boolean;
   onSelect: (o: DocObject) => void;
@@ -1778,6 +1781,7 @@ function AltTextPane({
               key={i}
               object={o}
               busy={busy}
+              embeddedHref={o.embedded ? api.embeddedUrl(docId, o.index) : null}
               onSelect={() => onSelect(o)}
               onApply={(text, decorative) => onApply(o, text, decorative)}
             />
@@ -1793,11 +1797,13 @@ function AltTextPane({
 function AltTextRow({
   object,
   busy,
+  embeddedHref,
   onSelect,
   onApply,
 }: {
   object: DocObject;
   busy: boolean;
+  embeddedHref: string | null;
   onSelect: () => void;
   onApply: (text: string, decorative: boolean) => void;
 }) {
@@ -1819,6 +1825,11 @@ function AltTextRow({
         <Button variant="link" className="link" disabled={busy} onClick={onSelect}>
           {t("Show")}
         </Button>
+        {embeddedHref && object.embedded && (
+          <a className="link alt-text-embedded" href={embeddedHref} download={object.embedded}>
+            {t("Download file")}
+          </a>
+        )}
       </div>
       <Checkbox
         className="alt-text-decorative"
